@@ -106,7 +106,7 @@ function Card({ p, team, tagName, bulk, picked, onClick }: { p: LibPhoto; team: 
     <button type="button" className={`lib-card ${picked ? 'is-picked' : ''}`} onClick={onClick} aria-pressed={bulk ? picked : undefined} aria-label={p.description || p.alt || p.originalName || 'Photo'}>
       <span className="lib-thumb">
         <img src={p.preview} alt="" loading="lazy" />
-        <span className="lib-badges">{team && isNew(p) && <span className="pill pill-orange">New from client</span>}{p.driveUrl && <span className="pill pill-blue">Drive</span>}</span>
+        <span className="lib-badges">{team && isNew(p) && <span className="pill pill-orange">New from client</span>}</span>
         {bulk && <span className="lib-check" aria-hidden>{picked ? '✓' : ''}</span>}
       </span>
       {team && <span className="lib-tags">{p.tagIds.length ? p.tagIds.map((t) => <span key={t} className="pill">{tagName.get(t)}</span>) : <span className="sm">No tags</span>}</span>}

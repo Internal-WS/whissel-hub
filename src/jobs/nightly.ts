@@ -1,8 +1,7 @@
 // The nightly pull: Search Console, GA4, Google Ads and Meta for every active client with that account linked.
-// Run: pnpm jobs:nightly [--only=gsc,ga4,google,meta,sheets,docs,photos] [--client=<slug>] [--days=35]
+// Run: pnpm jobs:nightly [--only=gsc,ga4,google,meta,sheets,docs] [--client=<slug>] [--days=35]
 // While SHEETS_SYNC=on is in .env it also brings the SEO deliverables in from the Google Sheets (sheetsSync.ts),
 // and, when DOCS_FROM=YYYY-MM is set too, the article text from each deliverable's Google Doc (docs.ts).
-// Every client with a Google Drive photo folder also gets new photos copied into its image library (driveImages.ts).
 // A client's first pull goes back further (16 months of search numbers, 13 months of ads) so the charts start full.
 // Errors are saved on the client (shown on its Connections page) and never stop the other clients.
 import { and, eq } from 'drizzle-orm'
@@ -15,7 +14,6 @@ import { googleAdsReady, syncGoogleAds } from './googleAds'
 import { metaReady, syncMeta } from './meta'
 import { syncSheets } from './sheetsSync'
 import { syncDocs } from './docs'
-import { syncDrivePhotos } from '../lib/driveImages'
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]
 const only = arg('only')?.split(',')
@@ -71,15 +69,7 @@ async function main() {
     if (seo.ran) await db.update(clients).set({ analyticsError: seo.error, ...(seo.ok ? { analyticsSyncedAt: new Date() } : {}) }).where(eq(clients.id, c.id))
     const ads = await runGroup(c, ADS, !c.adsSyncedAt)
     if (ads.ran) await db.update(clients).set({ adsError: ads.error, ...(ads.ok ? { adsSyncedAt: new Date() } : {}) }).where(eq(clients.id, c.id))
-    let photosFailed = false
-    if (c.driveFolderId && want('photos')) {
-      if (!googleReady()) console.log('  Drive photos: skipped, the Google sign-in isn’t set up on the server yet')
-      else try {
-        const r = await syncDrivePhotos(db, c.id)
-        console.log(`  Drive photos: ${r.added} new${r.skipped ? `, ${r.skipped} left for the next run` : ''}${r.failed.length ? `, ${r.failed.length} couldn't be copied` : ''}`)
-      } catch (e) { console.error(`  Drive photos failed: ${e instanceof Error ? e.message : e}`); photosFailed = true }
-    }
-    if (seo.error || ads.error || photosFailed) failed++
+    if (seo.error || ads.error) failed++
   }
   if (process.env.SHEETS_SYNC === 'on' && want('sheets')) {
     try {

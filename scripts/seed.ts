@@ -99,6 +99,7 @@ async function main() {
 
   await seedTasks(team)
   await seedStrategy(team)
+  await seedImages(team, client.id)
   console.log(`Seeded ${data.clients.length} clients, ${data.deals.length} other pipeline deals and ${team.length + 1} logins.`)
 }
 
@@ -311,6 +312,35 @@ async function seedStrategy(team: User[]) {
       { sectionId: secs[0].id, clientId: c.id, authorId: jaden.id, authorName: 'Jaden', fromTeam: true, body: 'Updated the goals after our call on the 3rd.', resolvedAt: new Date(), resolvedBy: jaden.id },
     ])
   }
+}
+
+// sample photos for the image library: plain coloured pictures made on the spot (no real photos), a few tags,
+// one client upload nobody has tagged yet, and two of them on a deliverable
+async function seedImages(team: User[], clientUserId: string) {
+  const { default: sharp } = await import('sharp')
+  const { saveLibraryFile } = await import('../src/lib/library')
+  const c = await db.query.clients.findFirst({ where: (t, { eq }) => eq(t.slug, 'k1speed') })
+  if (!c) return
+  const tags = await db.insert(s.imageTags).values(['Track', 'Karts', 'Events', 'Team'].map((name, sort) => ({ clientId: c.id, name, sort }))).returning()
+  const samples: { colour: string; desc: string; alt?: string; tags: number[]; fromClient?: boolean }[] = [
+    { colour: '#ff7a1a', desc: 'Main track from the viewing deck', alt: 'Indoor go-kart track with orange barriers', tags: [0] },
+    { colour: '#2a6fdb', desc: 'Row of electric karts at the start line', alt: 'Electric go-karts lined up at the start', tags: [1] },
+    { colour: '#1f9d6b', desc: 'Birthday party room set up', tags: [2] },
+    { colour: '#8b3fd1', desc: 'Staff photo at the front desk', alt: 'K1 Speed staff smiling at the front desk', tags: [3] },
+    { colour: '#d63a3a', desc: 'Corporate group after a race', tags: [2, 3] },
+    { colour: '#d9a404', desc: 'New photos from the weekend league', tags: [], fromClient: true },
+  ]
+  const ids: string[] = []
+  for (const x of samples) {
+    const buf = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: x.colour } }).jpeg().toBuffer()
+    const saved = await saveLibraryFile(c.id, buf)
+    const [img] = await db.insert(s.libraryImages).values({ clientId: c.id, ...saved, originalName: `${x.desc.toLowerCase().replace(/\W+/g, '-')}.jpg`, description: x.desc, altText: x.alt ?? null,
+      fromClient: !!x.fromClient, uploadedBy: x.fromClient ? clientUserId : team[0].id }).returning()
+    ids.push(img.id)
+    if (x.tags.length) await db.insert(s.libraryImageTags).values(x.tags.map((t) => ({ imageId: img.id, tagId: tags[t].id })))
+  }
+  const blog = await db.query.contentItems.findFirst({ where: (t, { and, eq }) => and(eq(t.clientId, c.id), eq(t.kind, 'blog')) })
+  if (blog) await db.insert(s.contentImages).values([{ itemId: blog.id, imageId: ids[0], altText: samples[0].alt, featured: true, sort: 1 }, { itemId: blog.id, imageId: ids[1], sort: 2 }])
 }
 
 main().then(() => sql.end()).catch(async (e) => { console.error(e); await sql.end(); process.exit(1) })

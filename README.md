@@ -59,9 +59,8 @@ Edit `src/db/schema.ts`, then `pnpm db:generate` (writes a migration in `drizzle
 
 ## Still to come
 
-- SEO Hub extras: the image library and images on deliverables (needs file storage: Cloudinary or S3), AI notes, and the bot API for the writer and Grok (WordPress)
+- SEO Hub extras: the bot API for the writer and Grok (WordPress)
 - Marketing Hub extras: Meta and Google lead-form webhooks (the website-form address is done)
-- Client portal extras: the image library (needs file storage)
-- Nightly jobs: AIclicks, TikTok, Drive photos; lead intake webhooks (Search Console, GA4, Google Ads and Meta are done: `pnpm jobs:nightly`, setup in `docs/connect-apis.md`)
+- Nightly jobs: AIclicks, TikTok; lead intake webhooks (Search Console, GA4, Google Ads and Meta are done: `pnpm jobs:nightly`, setup in `docs/connect-apis.md`)
 - Moving the data over from the current hub (Supabase)
 - Sentry (`SENTRY_DSN` is reserved in `.env.example`)

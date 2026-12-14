@@ -80,8 +80,6 @@ export const clients = pgTable('clients', {
   adsSyncedAt: timestamp('ads_synced_at', { withTimezone: true }),
   adsError: text('ads_error'),
   driveFolderId: text('drive_folder_id'),
-  photosSyncedAt: timestamp('photos_synced_at', { withTimezone: true }), // last Drive photo sync (src/lib/driveImages.ts)
-  photosSyncError: text('photos_sync_error'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -142,7 +140,6 @@ export const onboardingSteps = pgTable('onboarding_steps', {
 
 // ───────────────────────────────────────────── deliverables (SEO and Marketing)
 // status only changes through src/lib/workflow.ts, which enforces the QA order (writer → Mark → Jaden → client)
-export type PageImage = { src: string; alt: string; from: string; featured?: boolean }
 export const contentItems = pgTable('content_items', {
   id: uuid('id').primaryKey().defaultRandom(),
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
@@ -162,8 +159,6 @@ export const contentItems = pgTable('content_items', {
   linkedUrl: text('linked_url'), // the page a GBP post points to
   docUrl: text('doc_url'),
   liveUrl: text('live_url'),
-  pageImages: jsonb('page_images').$type<PageImage[]>(), // the images on the live page (src/jobs/pageImages.ts), saved copies under /media
-  pageImagesAt: timestamp('page_images_at', { withTimezone: true }),
   refreshStatus: text('refresh_status'),
   indexStatus: text('index_status').notNull().default('unknown'),
   publishDate: date('publish_date'),
@@ -409,13 +404,9 @@ export const libraryImages = pgTable('library_images', {
   description: text('description'),
   fromClient: boolean('from_client').notNull().default(false), // a client uploaded it in the portal
   uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
-  driveFileId: text('drive_file_id'),
-  driveName: text('drive_name'),
-  driveUrl: text('drive_url'),
   archivedAt: timestamp('archived_at', { withTimezone: true }), // deleted (the file is kept)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index('library_images_client').on(t.clientId, t.createdAt),
-  uniqueIndex('library_images_drive').on(t.clientId, t.driveFileId).where(sql`${t.driveFileId} is not null`)])
+}, (t) => [index('library_images_client').on(t.clientId, t.createdAt)])
 
 export const imageTags = pgTable('image_tags', {
   id: uuid('id').primaryKey().defaultRandom(),

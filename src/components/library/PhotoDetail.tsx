@@ -20,7 +20,7 @@ export function PhotoDetail({ p, tags, team, onClose }: { p: LibPhoto; tags: Lib
   const run = (fn: () => Promise<unknown>) => start(async () => { setErr(''); try { await fn(); router.refresh() } catch (e) { setErr(e instanceof Error ? e.message : 'That didn’t save.') } })
   const save = (field: 'description' | 'altText', v: string) => { if (v.trim() !== (field === 'altText' ? p.alt : p.description)) run(() => updatePhoto(p.id, field, v)) }
   const remove = () => {
-    if (!confirm(p.driveUrl ? 'Remove this photo from the hub? The original stays in Google Drive.' : 'Delete this photo? It’s also taken off any deliverable using it.')) return
+    if (!confirm('Delete this photo? It’s also taken off any deliverable using it.')) return
     run(async () => { await deletePhoto(p.id); onClose() })
   }
   const copy = async () => { await navigator.clipboard.writeText(new URL(p.full, location.origin).href); setCopied(true); setTimeout(() => setCopied(false), 1500) }
@@ -59,9 +59,8 @@ export function PhotoDetail({ p, tags, team, onClose }: { p: LibPhoto; tags: Lib
           {err && <p className="note-bad m-0">{err}</p>}
           <div className="flex flex-wrap gap-2">
             <a className="btn btn-sm" href={p.full} target="_blank" rel="noopener noreferrer">Open full size</a>
-            {p.driveUrl && <a className="btn btn-sm" href={p.driveUrl} target="_blank" rel="noopener noreferrer">Open in Drive</a>}
             {team && <button type="button" className="btn btn-sm" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>}
-            {p.mine && <button type="button" className="btn btn-sm btn-danger" onClick={remove} disabled={busy}>{p.driveUrl ? 'Remove from hub' : 'Delete'}</button>}
+            {p.mine && <button type="button" className="btn btn-sm btn-danger" onClick={remove} disabled={busy}>Delete</button>}
           </div>
         </div>
       </div>

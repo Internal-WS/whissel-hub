@@ -64,6 +64,20 @@
       "when": 1797025866659,
       "tag": "0008_image_library",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797026537639,
+      "tag": "0009_drop_page_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797027497415,
+      "tag": "0010_drop_drive_sync",
+      "breakpoints": true
     }
   ]
 }

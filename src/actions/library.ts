@@ -1,15 +1,22 @@
 'use server'
-// The image library: uploads (team and client), tags, photo details, deliverable images and the Drive sync.
+// The image library: uploads (team and client), tags, photo details and deliverable images.
 // Every action checks who's asking first: the team (requireAgency) or, for client uploads and edits, portal membership.
-import { redirect } from 'next/navigation'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { clients, contentImages, contentItems, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
+import { contentImages, contentItems, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
 import { requireAgency, requireUser } from '@/lib/perm'
-import { withFlash } from '@/lib/flash'
-import { ImageError, saveLibraryFile, sniff } from '@/lib/library'
-import { saveToDrive, syncDrivePhotos, tagId } from '@/lib/driveImages'
-import { googleReady } from '@/jobs/google'
+import { ImageError, saveLibraryFile } from '@/lib/library'
+
+// a tag by name for this client, made if it doesn't exist yet (names match without caring about case)
+async function tagId(clientId: string, name: string) {
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 60)
+  const find = () => db.select({ id: imageTags.id }).from(imageTags).where(and(eq(imageTags.clientId, clientId), sql`lower(${imageTags.name}) = lower(${clean})`))
+  const have = await find()
+  if (have[0]) return have[0].id
+  const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${imageTags.sort}), 0) + 1` }).from(imageTags).where(eq(imageTags.clientId, clientId))
+  const [row] = await db.insert(imageTags).values({ clientId, name: clean, sort: n }).onConflictDoNothing().returning({ id: imageTags.id })
+  return row?.id ?? (await find())[0].id
+}
 
 type Who = { me: Awaited<ReturnType<typeof requireUser>>; team: boolean }
 const fail = (why: string) => ({ ok: false as const, why })
@@ -44,17 +51,11 @@ export async function uploadPhoto(clientId: string, fd: FormData) {
     const bytes = Buffer.from(await file.arrayBuffer())
     const saved = await saveLibraryFile(clientId, bytes)
     const name = (file.name || 'photo').replace(/[\\/]/g, '_').slice(0, 200)
-    const client = await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { driveFolderId: true } })
-    // also into the client's Drive folder, when there is one; the photo is kept in the hub even if Drive says no
-    let drive: Awaited<ReturnType<typeof saveToDrive>> | null = null, driveNote: string | null = null
-    if (client?.driveFolderId && googleReady()) {
-      try { drive = await saveToDrive(client.driveFolderId, name, bytes, `image/${sniff(bytes)}`) } catch (e) { driveNote = e instanceof Error ? e.message : String(e) }
-    }
     const [img] = await db.insert(libraryImages).values({
-      clientId, ...saved, originalName: name, description: clean(fd.get('note'), 500), fromClient: !who.team, uploadedBy: who.me.id, ...(drive ?? {}),
+      clientId, ...saved, originalName: name, description: clean(fd.get('note'), 500), fromClient: !who.team, uploadedBy: who.me.id,
     }).returning({ id: libraryImages.id })
     if (itemId) await attach(itemId, clientId, [img.id])
-    return { ok: true as const, id: img.id, driveNote }
+    return { ok: true as const, id: img.id }
   } catch (e) {
     return fail(e instanceof ImageError ? e.message : e instanceof Error && /Body exceeded/i.test(e.message) ? 'over 25 MB' : e instanceof Error ? e.message : 'couldn’t be saved')
   }
@@ -66,7 +67,7 @@ export async function updatePhoto(id: string, field: 'description' | 'altText', 
   return { ok: true as const }
 }
 
-// deleted from the hub (kept on disk; a Drive photo stays in Drive and won't be copied in again)
+// deleted from the hub (the file stays on disk)
 export async function deletePhoto(id: string) {
   await canEdit(id)
   await db.transaction(async (tx) => {
@@ -106,7 +107,7 @@ export async function setTag(imageIds: string[], tag: string, on: boolean) {
 export async function addTagToPhoto(imageId: string, name: string) {
   const clientId = await teamClientOfImages([imageId])
   if (!clean(name, 60)) return { ok: true as const }
-  await db.insert(libraryImageTags).values({ imageId, tagId: await tagId(db, clientId, name) }).onConflictDoNothing()
+  await db.insert(libraryImageTags).values({ imageId, tagId: await tagId(clientId, name) }).onConflictDoNothing()
   return { ok: true as const }
 }
 
@@ -114,7 +115,7 @@ export async function addTagToPhoto(imageId: string, name: string) {
 export async function addTags(clientId: string, text: string) {
   await requireAgency()
   const names = [...new Set(text.split(/[\n,]/).map((s) => s.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 100)
-  for (const n of names) await tagId(db, clientId, n)
+  for (const n of names) await tagId(clientId, n)
   return { ok: true as const, added: names.length }
 }
 
@@ -145,20 +146,6 @@ export async function mergeTags(ids: string[], into: string) {
     await tx.delete(imageTags).where(inArray(imageTags.id, from))
   })
   return { ok: true as const }
-}
-
-// ── the "Sync from Drive" button
-export async function syncDriveAction(clientId: string, back: string) {
-  await requireAgency()
-  const to = /^\/(seo|marketing)\/clients\/[\w-]+\/images$/.test(back) ? back : '/'
-  let msg: string, key: 'ok' | 'err' = 'ok'
-  try {
-    const r = await syncDrivePhotos(db, clientId)
-    msg = r.added ? `${r.added} photo${r.added === 1 ? '' : 's'} added from Drive` : 'No new photos in Drive'
-    if (r.skipped) msg += `, ${r.skipped} more next time`
-    if (r.failed.length) { msg += `. ${r.failed.length} couldn’t be copied: ${r.failed[0]}`; key = 'err' }
-  } catch (e) { msg = `Couldn’t sync from Drive: ${e instanceof Error ? e.message : e}`; key = 'err' }
-  redirect(withFlash(to, key, msg))
 }
 
 // ── a deliverable's images (team only)

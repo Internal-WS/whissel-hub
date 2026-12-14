@@ -98,6 +98,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
       <ActionBox title={QA2}>
         <form action={finalAction.bind(null, id)} className="grid gap-3">
           {runFields}
+          {imgNote}
           <label>Notes<textarea name="comment" rows={3} placeholder="Required if you send it back" /></label>
           <div className="flex flex-wrap gap-2"><Submit name="decision" value="pass">{skipClient ? 'Approve' : 'Approve and send to client'}</Submit><Submit name="decision" value="fail" className="btn btn-danger">Send back to writer</Submit></div>
           {skipClient && <p className="sm">{c.name} doesn’t approve SEO work, so your approval is final.</p>}

@@ -19,6 +19,7 @@ Tailwind 4, pnpm. No Supabase. Hosted on a Contabo VPS (Caddy + systemd), deploy
 - `src/actions`: server actions (`work.ts` deliverables/QA/tasks/strategy, `leads.ts`, `portal.ts`). Agency actions live next to their pages.
 - `src/lib/aiReview.ts`: the AI check (the "AI checker" button on the Strategy tab makes a short brief; each deliverable is checked against it when it's sent to Mark, or with "Check with AI"). Needs `ANTHROPIC_API_KEY`.
 - `src/jobs`: the nightly pull (Search Console, GA4, Google Ads, Meta). Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`.
+- Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, saved under `UPLOADS_DIR/library/<clientId>`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
 - `src/lib/workflow.ts`: the only place a deliverable's status changes.
 - `src/lib/perm.ts` (`requireAgency`, `requireAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 
@@ -42,7 +43,8 @@ Tailwind 4, pnpm. No Supabase. Hosted on a Contabo VPS (Caddy + systemd), deploy
 
 ## Still to do
 1. Import screens for clients and content plans from the Google Sheets.
+   (The image library is done; it needs a writable `UPLOADS_DIR` on the server.)
 2. Nightly jobs: Search Console, GA4, Google Ads and Meta are done (`src/jobs`). Still to add: AIclicks, TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages and Analytics, search volume on the Plan page).
 3. Meta and Google lead-form webhooks (website forms already work).
 4. The connection for Grok and the writer to publish to WordPress.
-5. Images (Cloudinary or S3) and Sentry.
+5. Sentry. (Images are stored on the server's disk under `UPLOADS_DIR`; back that folder up with the database.)

@@ -7,7 +7,7 @@ import { portalPage, VISIBLE, CLIENT_LABEL } from '@/lib/portal'
 import { shortDay } from '@/lib/format'
 import { LIVE, monthLabel, itemName, typeLabel, when, words, pageKeyOf } from '@/lib/seo'
 import { Markdown } from '@/components/Markdown'
-import { PageImages } from '@/components/PageImages'
+import { itemImages } from '@/lib/libraryData'
 import { MarketingView } from '@/components/MarketingView'
 import { Serp, Ext } from '@/components/seo'
 import { Submit } from '@/components/Buttons'
@@ -25,10 +25,11 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
   const { client } = ctx, base = `/portal/${slug}`, run = (await searchParams).run === '1'
   const [i] = await db.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.clientId, client.id), inArray(contentItems.status, VISIBLE)))
   if (!i) notFound()
-  const [notes, metrics, waiting] = await Promise.all([
+  const [notes, metrics, waiting, imgs] = await Promise.all([
     db.select().from(comments).where(and(eq(comments.itemId, id), eq(comments.internal, false))).orderBy(asc(comments.createdAt)),
     i.liveUrl && LIVE.includes(i.status) ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, client.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
     run ? db.select({ id: contentItems.id }).from(contentItems).where(and(eq(contentItems.clientId, client.id), eq(contentItems.status, 'client_review'))) : Promise.resolve([]),
+    itemImages(id, client.id, true),
   ])
   const cur = STEPS.findIndex(([k]) => k === (LIVE.includes(i.status) ? 'live' : i.status === 'scheduled' ? 'approved' : i.status)), P = metrics[0]
   const mkView = ['ad', 'video', 'graphic'].includes(i.kind)
@@ -61,7 +62,12 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
               </>
             )}
           </article>
-          {!mkView && i.kind !== 'gbp' && <PageImages images={i.pageImages} at={i.pageImagesAt} liveUrl={i.liveUrl} team={false} />}
+          {imgs.length > 0 && (
+            <section className="panel">
+              <h2 className="mt-0 mb-3">Images</h2>
+              <div className="lib-grid">{imgs.map((im) => <a key={im.useId} href={im.full} target="_blank" rel="noopener noreferrer" className="lib-card"><span className="lib-thumb"><img src={im.preview} alt={im.alt} loading="lazy" />{im.featured && <span className="lib-badges"><span className="pill pill-orange">Featured</span></span>}</span></a>)}</div>
+            </section>
+          )}
           {!mkView && i.kind !== 'gbp' && (i.metaTitle || i.metaDescription) && <section><div className="boxh">How it could look on Google</div><Serp site={client.website} slug={i.urlSlug} title={i.metaTitle} desc={i.metaDescription} /></section>}
         </div>
         <aside className="grid gap-4">

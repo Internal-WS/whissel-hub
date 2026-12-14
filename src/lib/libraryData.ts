@@ -3,7 +3,7 @@
 import 'server-only'
 import { and, asc, count, desc, eq, exists, inArray, isNull, not } from 'drizzle-orm'
 import { db } from '@/db'
-import { clients, contentImages, contentItems, imageTags, libraryImages, libraryImageTags, users } from '@/db/schema'
+import { contentImages, contentItems, imageTags, libraryImages, libraryImageTags, users } from '@/db/schema'
 import { libraryUrl } from '@/lib/library'
 import { itemHref, itemName, monthLabel } from '@/lib/seo'
 import { VISIBLE } from '@/lib/portal'
@@ -12,7 +12,7 @@ export type LibTag = { id: string; name: string; count: number }
 export type LibPhoto = {
   id: string; preview: string; full: string; alt: string; description: string; originalName: string
   fromClient: boolean; addedBy: string; createdAt: string; width: number | null; height: number | null; size: number | null
-  driveUrl: string | null; tagIds: string[]; mine: boolean; uses: { id: string; name: string; href: string }[]
+  tagIds: string[]; mine: boolean; uses: { id: string; name: string; href: string }[]
 }
 export type LibraryData = { clientId: string; photos: LibPhoto[]; tags: LibTag[]; team: boolean }
 
@@ -30,7 +30,7 @@ export async function loadLibrary(clientId: string, opts: { team: boolean; meId:
     id: i.id, preview: libraryUrl(clientId, i.previewName), full: libraryUrl(clientId, i.fileName), alt: i.altText ?? '', description: i.description ?? '',
     originalName: i.originalName ?? '', fromClient: i.fromClient,
     addedBy: i.fromClient ? 'Added by the client' : `Added by Whissel${opts.team && (by || byEmail) ? ` · ${by || byEmail}` : ''}`,
-    createdAt: i.createdAt.toISOString(), width: i.width, height: i.height, size: i.sizeBytes, driveUrl: i.driveUrl,
+    createdAt: i.createdAt.toISOString(), width: i.width, height: i.height, size: i.sizeBytes,
     tagIds: opts.team ? links.filter((l) => l.imageId === i.id).map((l) => l.tagId) : [],
     mine: opts.team || (i.fromClient && i.uploadedBy === opts.meId),
     uses: uses.filter((u) => u.imageId === i.id).map((u) => ({ id: u.id, name: `${itemName(u)} · ${monthLabel(u.period)}`, href: itemHref(u) })),
@@ -46,10 +46,6 @@ export async function newFromClientCount(clientId: string) {
   const [r] = await db.select({ n: count() }).from(libraryImages).where(and(eq(libraryImages.clientId, clientId), eq(libraryImages.fromClient, true), isNull(libraryImages.archivedAt),
     not(exists(db.select({ x: libraryImageTags.tagId }).from(libraryImageTags).where(eq(libraryImageTags.imageId, libraryImages.id))))))
   return r?.n ?? 0
-}
-
-export async function driveInfo(clientId: string) {
-  return db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { name: true, driveFolderId: true, photosSyncedAt: true, photosSyncError: true } })
 }
 
 export type ItemImage = { useId: string; imageId: string; preview: string; full: string; alt: string; featured: boolean }

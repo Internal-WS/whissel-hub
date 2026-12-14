@@ -182,11 +182,40 @@
 /* images from the deliverables' Google Docs */
 .article .article-img { @apply my-4; }
 .article .article-img img { @apply h-auto max-w-full rounded-lg border border-line; }
-.img-grid { @apply grid grid-cols-2 gap-3 sm:grid-cols-3; }
-.img-grid figure { @apply m-0 min-w-0; }
-/* every picture the same 4:3 shape, cropped to fit, however big or tall the original is */
-.img-grid figure > a { @apply block aspect-[4/3] w-full overflow-hidden rounded-lg border border-line bg-panel-2; }
-.img-grid img { @apply block h-full w-full object-cover; }
-.img-grid figcaption { @apply mt-1.5; }
-.img-grid figcaption { @apply text-xs leading-snug text-muted; }
-.lib-grid { @apply lg:grid-cols-4; }
+
+/* ── image library */
+.note-warn { @apply rounded-lg bg-amber-bg px-3 py-2 text-sm text-amber; }
+.field-empty { border-color: var(--color-amber) !important; background: color-mix(in srgb, var(--color-amber) 8%, #1a1a1a) !important; }
+.lib-grid { @apply grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5; }
+.lib-grid-sm { @apply grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6; }
+.lib-card { @apply grid min-w-0 content-start gap-1.5 rounded-xl border border-transparent p-1 text-left; }
+.lib-card:hover .lib-thumb { @apply border-orange; }
+.lib-card:disabled { @apply cursor-default opacity-40; }
+.lib-card.is-picked .lib-thumb { @apply border-orange ring-2 ring-orange; }
+.lib-thumb { @apply relative block aspect-[4/3] w-full overflow-hidden rounded-lg border border-line bg-panel-2; }
+.lib-thumb img { @apply block h-full w-full object-cover; }
+.lib-badges { @apply absolute top-1.5 left-1.5 flex flex-wrap gap-1; }
+.lib-badges .pill { @apply shadow; }
+.lib-check { @apply absolute top-1.5 right-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-black/50 text-sm font-bold text-white; }
+.is-picked .lib-check { @apply border-orange bg-orange; }
+.lib-tags { @apply flex min-h-5 flex-wrap gap-1 overflow-hidden; max-height: 2.6rem; }
+.lib-tags .pill { @apply px-2 py-0 text-[10px] normal-case tracking-normal; }
+.lib-desc { @apply truncate text-xs text-muted; }
+.tag-toggle { @apply rounded-full border border-line bg-panel-2 px-3 py-1 text-xs font-semibold text-muted hover:border-orange disabled:opacity-50; }
+.tag-toggle.tag-on { @apply border-transparent text-white; background: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
+.tag-toggle.tag-some { @apply border-dashed border-orange text-orange-soft; }
+.bulk-bar { @apply sticky top-2 z-20 rounded-xl border border-orange bg-panel p-3 shadow-xl; }
+.upload-bar { @apply h-1.5 overflow-hidden rounded-full bg-panel-2; }
+.upload-bar span { @apply block h-full bg-orange transition-all; }
+.drop-veil { @apply pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/70; }
+.drop-veil div { @apply rounded-2xl border-2 border-dashed border-orange px-10 py-8 text-xl font-bold text-white; }
+.modal-veil { @apply fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/75 p-4; }
+.modal { @apply relative w-full rounded-2xl border border-line bg-panel p-5 shadow-2xl; }
+.modal-x { @apply absolute top-2 right-3 text-3xl leading-none text-muted hover:text-ink; }
+.modal-photo { @apply grid max-w-6xl gap-5 md:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]; }
+.photo-big { @apply grid min-h-0 place-items-center overflow-hidden rounded-xl bg-black; }
+.photo-big img { @apply max-h-[78vh] w-auto max-w-full object-contain; }
+.modal-picker { @apply flex max-h-[90vh] max-w-5xl flex-col; }
+.picker-body { @apply min-h-0 flex-1 overflow-y-auto; }
+.item-imgs { @apply m-0 grid list-none gap-3 p-0; }
+.item-imgs li { @apply grid grid-cols-[140px_minmax(0,1fr)] items-start gap-3; }
