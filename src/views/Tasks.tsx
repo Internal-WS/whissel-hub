@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { asc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { tasks, clients, contentItems } from '@/db/schema'
-import { requireAgency } from '@/lib/perm'
+import { requireSuperAdminPage } from '@/lib/perm'
 import { team } from '@/lib/seoData'
 import { itemName, itemHref, personName } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
@@ -15,7 +15,7 @@ const COLS = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']] as const
 
 // the team's task board (shared by both hubs; base is /seo/tasks or /marketing/tasks)
 export async function TaskBoard({ base, sp }: { base: string; sp: { who?: string; c?: string; new?: string; item?: string } }) {
-  const me = await requireAgency()
+  const me = await requireSuperAdminPage()
   const who = sp.who || 'mine', cslug = sp.c || ''
   const [people, cl, all] = await Promise.all([team(), db.select({ id: clients.id, slug: clients.slug, name: clients.name }).from(clients).where(eq(clients.active, true)).orderBy(clients.name), db.select().from(tasks).orderBy(asc(tasks.createdAt))])
   const client = cl.find((c) => c.slug === cslug)

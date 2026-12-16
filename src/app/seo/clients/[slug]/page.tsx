@@ -9,13 +9,14 @@ import { DRAFT, LIVE, REVIEW, SCHEDULED, TEAM_STAGES, seoTypes, thisMonth, toPer
 import { Change } from '@/components/Stat'
 import { DeliveryBar, BarLegend, MonthStep, monthQuery, StatusPill, IndexPill, Ext } from '@/components/seo'
 import { DueChip } from '@/components/Due'
+import { getMe, isSuperAdmin } from '@/lib/perm'
 
 export default async function SeoOverview({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ m?: string }> }) {
   const { slug } = await params, m = toPeriod((await searchParams).m) ?? thisMonth()
-  const client = await seoClient(slug), base = `/seo/clients/${slug}`
+  const client = await seoClient(slug), base = `/seo/clients/${slug}`, boss = isSuperAdmin(await getMe())
   const [items, perf, open, people] = await Promise.all([
     clientItems(client.id), performance(28),
-    db.select().from(tasks).where(and(eq(tasks.clientId, client.id), inArray(tasks.status, ['todo', 'doing']))),
+    boss ? db.select().from(tasks).where(and(eq(tasks.clientId, client.id), inArray(tasks.status, ['todo', 'doing']))) : Promise.resolve([]),
     team(),
   ])
   const inMonth = items.filter((i) => i.period === m), n = (l: string[]) => items.filter((i) => l.includes(i.status)).length
@@ -68,14 +69,14 @@ export default async function SeoOverview({ params, searchParams }: { params: Pr
             {live.slice(0, 6).map((i) => <tr key={i.id}><td><Link href={`/seo/items/${i.id}`} className="font-semibold no-underline hover:underline">{itemName(i)}</Link></td><td className="whitespace-nowrap text-muted">{cap(typeOne(client, i.kind))}</td><td>{i.kind === 'gbp' ? <span className="sm">—</span> : <IndexPill status={i.indexStatus} />}</td><td>{i.kind === 'gbp' ? <span className="sm">On Google</span> : <Ext url={i.liveUrl} />}</td></tr>)}
           </tbody></table> : <p className="text-muted">Nothing live yet.</p>}
         </section>
-        <section className="panel">
+        {boss && <section className="panel">
           <div className="mb-3 flex items-center justify-between gap-3"><h2 className="m-0">Open tasks{openTasks.length ? ` (${openTasks.length})` : ''}</h2><Link href={`/seo/tasks?who=all&c=${slug}`} className="btn btn-sm">Task board →</Link></div>
           <div className="grid gap-1">
             {openTasks.slice(0, 6).map((t) => <Link key={t.id} href={`/seo/tasks/${t.id}`} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm no-underline hover:bg-panel-2"><span className={`dot ${t.status === 'doing' ? 'bg-orange' : 'bg-muted'}`} /><span className="truncate">{t.title}</span><span className="ml-auto whitespace-nowrap text-xs text-muted">{personName(pmap.get(t.assigneeId ?? '')) || 'Unassigned'} <DueChip due={t.due} status={t.status} /></span></Link>)}
             {!openTasks.length && <p className="text-muted">No open tasks.</p>}
           </div>
           <Link href={`/seo/tasks?new=1&who=all&c=${slug}`} className="btn btn-sm mt-3">+ Add a task</Link>
-        </section>
+        </section>}
       </div>
     </>
   )

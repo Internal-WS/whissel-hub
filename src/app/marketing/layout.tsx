@@ -1,8 +1,8 @@
 import { Header } from '@/components/Header'
-import { requireAgency } from '@/lib/perm'
+import { requireAgency, isSuperAdmin } from '@/lib/perm'
 
 export default async function MarketingLayout({ children }: { children: React.ReactNode }) {
-  await requireAgency()
+  const me = await requireAgency()
   return (
     <>
       <Header hub="marketing" nav={[
@@ -10,7 +10,7 @@ export default async function MarketingLayout({ children }: { children: React.Re
         { href: '/marketing/qa', label: 'Quality Assurance' },
         { href: '/marketing/publishing', label: 'Publishing' },
         { href: '/marketing/leads', label: 'Leads' },
-        { href: '/marketing/tasks', label: 'Tasks' },
+        ...(isSuperAdmin(me) ? [{ href: '/marketing/tasks', label: 'Tasks' }] : []),
       ]} />
       <main className="wrap py-9">{children}</main>
     </>

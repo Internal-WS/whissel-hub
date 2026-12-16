@@ -8,8 +8,10 @@ import { itemName, itemHref, personName, when } from '@/lib/seo'
 import { TaskForm } from '@/components/TaskForm'
 import { Submit } from '@/components/Buttons'
 import { updateTask, deleteTask } from '@/actions/work'
+import { requireSuperAdminPage } from '@/lib/perm'
 
 export async function TaskPage({ id, base }: { id: string; base: string }) {
+  await requireSuperAdminPage()
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   const [t] = await db.select().from(tasks).where(eq(tasks.id, id))
   if (!t) notFound()

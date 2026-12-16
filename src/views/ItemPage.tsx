@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, clients, comments, qaReviews, approvals, statusLog, qaChecklists, tasks, pageMetrics, users } from '@/db/schema'
-import { requireAgency } from '@/lib/perm'
+import { requireAgency, isSuperAdmin } from '@/lib/perm'
 import { queue } from '@/lib/seoData'
 import { canUndo } from '@/lib/workflow'
 import { shortDay } from '@/lib/format'
@@ -39,7 +39,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
     db.select().from(qaReviews).where(eq(qaReviews.itemId, id)).orderBy(asc(qaReviews.createdAt)),
     db.select().from(approvals).where(eq(approvals.itemId, id)).orderBy(asc(approvals.createdAt)),
     db.select().from(qaChecklists).where(eq(qaChecklists.kind, i.kind)),
-    db.select().from(tasks).where(eq(tasks.itemId, id)).orderBy(asc(tasks.createdAt)),
+    isSuperAdmin(me) ? db.select().from(tasks).where(eq(tasks.itemId, id)).orderBy(asc(tasks.createdAt)) : Promise.resolve([]),
     i.liveUrl ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, c.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
     db.select({ id: users.id, name: users.name, email: users.email }).from(users),
     canUndo(me, id, i.status),
@@ -222,12 +222,12 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
               <div className="flex items-center justify-between gap-2"><label className="chk"><input type="checkbox" name="internal" defaultChecked />Team only</label><Submit className="btn btn-sm">Comment</Submit></div>
             </form>
           </section>
-          <section className="sidebox">
+          {isSuperAdmin(me) && <section className="sidebox">
             <h2>Tasks{itemTasks.length ? ` (${itemTasks.length})` : ''}</h2>
             {itemTasks.map((t) => <Link key={t.id} href={`${base}/tasks/${t.id}`} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline hover:bg-panel-2"><span className={`dot ${t.status === 'done' ? 'bg-green' : t.status === 'doing' ? 'bg-orange' : 'bg-muted'}`} /><span className={t.status === 'done' ? 'text-muted line-through' : ''}>{t.title}</span></Link>)}
             {!itemTasks.length && <p className="sm">No tasks for this one.</p>}
             <Link href={`${base}/tasks?new=1&item=${id}`} className="btn btn-sm mt-2">+ Add a task</Link>
-          </section>
+          </section>}
           <details className="sidebox">
             <summary className="boxh m-0 cursor-pointer">History ({history.length})</summary>
             <ul className="mt-3 grid gap-1.5">{history.map((h, n) => <li key={n} className="text-[13px] text-muted"><b className="text-ink">{when(h.at)}</b> · {h.text}</li>)}</ul>

@@ -53,6 +53,12 @@ export async function requireSuperAdmin() {
   if (!isSuperAdmin(me)) throw new Error('Only a super admin can do this.')
   return me
 }
+// pages only super admins may open (the task board): anyone else gets "not found"
+export async function requireSuperAdminPage() {
+  const me = await requireAgency()
+  if (!isSuperAdmin(me)) notFound()
+  return me
+}
 export const isAdmin = (me: Pick<User, 'agencyRole'> | null) => me?.agencyRole === 'admin' || me?.agencyRole === 'super_admin'
 export const isSuperAdmin = (me: Pick<User, 'agencyRole'> | null) => me?.agencyRole === 'super_admin'
 

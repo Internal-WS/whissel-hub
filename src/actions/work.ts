@@ -9,7 +9,7 @@ import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs } from '@/db/schema'
-import { requireAgency } from '@/lib/perm'
+import { requireAgency, requireSuperAdmin } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
 import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, aiReady, itemText, lastAiReview, makeBrief, reviewHash } from '@/lib/aiReview'
@@ -250,14 +250,14 @@ function readTask(fd: FormData) {
   return { title: str(fd, 'title').slice(0, 200), notes: orNull(str(fd, 'notes')), clientId: isId(client) ? client : null, assigneeId: who || null, itemId: isId(item) ? item : null, due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null }
 }
 export async function createTask(back: string, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireSuperAdmin()
   const t = readTask(fd)
   if (!t.title) return fail(back, 'Give the task a name.')
   await db.insert(tasks).values({ ...t, createdBy: me.id })
   return done(back.replace(/[?&]new=1/, ''), 'Task added')
 }
 export async function updateTask(id: string, base: string, fd: FormData) {
-  await requireAgency()
+  await requireSuperAdmin()
   const t = readTask(fd), status = (['todo', 'doing', 'done'] as const).find((s) => s === str(fd, 'status')) ?? 'todo'
   if (!t.title) return fail(`${base}/${id}`, 'Give the task a name.')
   const [was] = await db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, id))
@@ -265,12 +265,12 @@ export async function updateTask(id: string, base: string, fd: FormData) {
   return done(`${base}/${id}`, 'Task saved')
 }
 export async function moveTask(id: string, status: 'todo' | 'doing' | 'done', back: string) {
-  await requireAgency()
+  await requireSuperAdmin()
   await db.update(tasks).set({ status, updatedAt: new Date(), doneAt: status === 'done' ? new Date() : null }).where(eq(tasks.id, id))
   return done(back, status === 'done' ? 'Done ✓' : 'Moved')
 }
 export async function deleteTask(id: string, base: string) {
-  await requireAgency()
+  await requireSuperAdmin()
   await db.delete(tasks).where(eq(tasks.id, id))
   return done(base, 'Task deleted')
 }

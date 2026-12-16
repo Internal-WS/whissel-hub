@@ -38,6 +38,8 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
 - Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
   (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
+- **Only super admins see and change tasks** (the task board, task pages, and the task panels on client and deliverable
+  pages): pages use `requireSuperAdminPage`, task actions `requireSuperAdmin`.
 - **Only super admins manage people** (create, edit, deactivate, delete, passwords, roles: `requireSuperAdmin`), and there
   must always be one active super admin left.
 - Passwords exist only as scrypt hashes in `users.password_hash`. Never put a password in a URL, flash message, log,
