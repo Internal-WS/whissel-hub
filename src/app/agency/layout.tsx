@@ -1,8 +1,8 @@
 import { Header } from '@/components/Header'
-import { requireAgency } from '@/lib/perm'
+import { requireAgency, isSuperAdmin } from '@/lib/perm'
 
 export default async function AgencyLayout({ children }: { children: React.ReactNode }) {
-  await requireAgency()
+  const me = await requireAgency()
   return (
     <>
       <Header hub="agency" nav={[
@@ -10,6 +10,7 @@ export default async function AgencyLayout({ children }: { children: React.React
         { href: '/agency/analytics', label: 'Analytics' },
         { href: '/agency/pipeline', label: 'Pipeline' },
         { href: '/agency/onboarding', label: 'Onboarding' },
+        ...(isSuperAdmin(me) ? [{ href: '/agency/users', label: 'Users' }] : []),
       ]} />
       <main className="wrap py-9">{children}</main>
     </>

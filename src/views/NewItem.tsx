@@ -14,7 +14,7 @@ export async function NewItem({ hub, slug, type }: { hub: Hub; slug: string; typ
     <div className="max-w-3xl">
       <h2 className="mb-4 text-[32px]">Add {t.one}</h2>
       <form action={createItem.bind(null, client.id, kind)} className="panel grid gap-4">
-        <ItemFields kind={kind} i={{ period: addMonths(thisMonth(), 1) }} />
+        <ItemFields kind={kind} i={{ period: addMonths(thisMonth(), 1) }} clientId={client.id} />
         <div className="flex gap-2"><Submit>Add {t.one}</Submit><Link href={`${HUB_BASE[hub]}/clients/${slug}/${type}`} className="btn">Cancel</Link></div>
       </form>
     </div>

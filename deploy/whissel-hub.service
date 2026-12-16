@@ -1,0 +1,20 @@
+# The hub itself: `pnpm start` on 127.0.0.1:3000, behind Caddy (see README.md, "Install on a server").
+# Copy to /etc/systemd/system/, change User and WorkingDirectory if yours differ, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now whissel-hub
+# After an update:  sudo systemctl restart whissel-hub
+# See the output:   journalctl -u whissel-hub -n 100
+[Unit]
+Description=Whissel Hub
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=whissel
+WorkingDirectory=/srv/whissel-hub
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env pnpm start -H 127.0.0.1 -p 3000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

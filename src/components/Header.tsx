@@ -16,9 +16,12 @@ export function Header({ hub, nav }: { hub: 'seo' | 'marketing' | 'agency'; nav:
           <HubSwitcher current={hub} />
         </div>
         <Suspense><NavLinks items={nav} /></Suspense>
-        <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }}>
-          <button className="btn btn-sm border-line bg-[#1a1a1a]">Sign out</button>
-        </form>
+        <div className="flex items-center gap-2">
+          <Link href="/account" className="btn btn-sm border-line bg-[#1a1a1a]">Your account</Link>
+          <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }}>
+            <button className="btn btn-sm border-line bg-[#1a1a1a]">Sign out</button>
+          </form>
+        </div>
       </div>
     </header>
   )

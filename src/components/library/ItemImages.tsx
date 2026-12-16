@@ -6,7 +6,7 @@ import type { ItemImage, LibraryData } from '@/lib/libraryData'
 import { ACCEPT, filterPhotos, isNew, plural, useUploader } from './shared'
 
 // A deliverable's Images panel (team): choose from the library or upload, alt text per image, featured, remove.
-export function ItemImages({ itemId, clientId, images }: { itemId: string; clientId: string; images: ItemImage[] }) {
+export function ItemImages({ itemId, clientId, images, inArticle = 0 }: { itemId: string; clientId: string; images: ItemImage[]; inArticle?: number }) {
   const router = useRouter(), [busy, start] = useTransition(), [picking, setPicking] = useState(false), [err, setErr] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const { upload, progress } = useUploader(clientId, { itemId })
@@ -23,7 +23,7 @@ export function ItemImages({ itemId, clientId, images }: { itemId: string; clien
           <button type="button" className="btn btn-sm" disabled={!!progress} onClick={() => fileRef.current?.click()}>{progress ? `Uploading ${progress.done} of ${progress.total}…` : '+ Upload'}</button>
         </div>
       </div>
-      {!images.length ? <p className="note-warn mb-0">No image yet.</p> : noAlt > 0 && <p className="note-warn mb-3">{plural(noAlt, 'image')} missing alt text.</p>}
+      {!images.length ? (inArticle ? <p className="sm mb-0">No featured image yet. The article has {plural(inArticle, 'image')} of its own.</p> : <p className="note-warn mb-0">No image yet.</p>) : noAlt > 0 && <p className="note-warn mb-3">{plural(noAlt, 'image')} missing alt text.</p>}
       {images.length > 0 && (
         <ul className="item-imgs">
           {images.map((im) => (

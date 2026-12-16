@@ -14,6 +14,7 @@ import { googleAdsReady, syncGoogleAds } from './googleAds'
 import { metaReady, syncMeta } from './meta'
 import { syncSheets } from './sheetsSync'
 import { syncDocs } from './docs'
+import { flushReports, monitored, reportError, reportWarning } from './sentry'
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]
 const only = arg('only')?.split(',')
@@ -75,19 +76,20 @@ async function main() {
     try {
       const r = await syncSheets({ write: true, only: slug })
       console.log(`Sheets: ${r.added} new deliverables, ${r.updated} updated (${r.statusChanged} status changes)${r.keptHubEdits ? `, ${r.keptHubEdits} edited in the hub kept` : ''}.`)
-    } catch (e) { console.log(`Sheets failed: ${e instanceof Error ? e.message : e}`); failed++ }
+    } catch (e) { console.log(`Sheets failed: ${e instanceof Error ? e.message : e}`); reportError(e, 'sheets'); failed++ }
   }
   if (process.env.SHEETS_SYNC === 'on' && process.env.DOCS_FROM && want('docs')) {
     try {
       const r = await syncDocs({ write: true, from: process.env.DOCS_FROM, only: slug })
       console.log(`Docs: ${r.read} read, ${r.updated} deliverables updated${r.keptHubEdits ? ` (${r.keptHubEdits} edited in the hub: only empty fields)` : ''}${r.failed.length ? `, ${r.failed.length} couldn't be opened` : ''}.`)
-    } catch (e) { console.log(`Docs failed: ${e instanceof Error ? e.message : e}`); failed++ }
+    } catch (e) { console.log(`Docs failed: ${e instanceof Error ? e.message : e}`); reportError(e, 'docs'); failed++ }
   }
   console.log(`Done: ${list.length} clients, ${failed} with errors.`)
+  if (failed) reportWarning('Nightly pull: some pulls failed (see the clients\' Connections pages)', { failed, clients: list.length })
   return failed
 }
 
-main()
+monitored(main)
   .then((failed) => { process.exitCode = failed ? 1 : 0 })
-  .catch((e) => { console.error(e); process.exitCode = 1 })
-  .finally(() => pg.end())
+  .catch((e) => { console.error(e); reportError(e, 'nightly'); process.exitCode = 1 })
+  .finally(async () => { await flushReports(); await pg.end() })

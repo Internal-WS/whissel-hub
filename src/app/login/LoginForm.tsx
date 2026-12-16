@@ -1,0 +1,18 @@
+'use client'
+import { useActionState } from 'react'
+import { login, type LoginState } from './actions'
+
+export function LoginForm() {
+  const [state, action, pending] = useActionState<LoginState, FormData>(login, {})
+  return (
+    <form action={action} className="panel grid w-full max-w-sm gap-4 p-7">
+      <img src="/brand/whissel-logo.svg" alt="Whissel Strategies" className="h-8 w-auto justify-self-start" />
+      <h1 className="text-5xl">Sign in</h1>
+      {state.error && <p role="alert" className="rounded-lg bg-red-bg px-3 py-2 text-sm text-red">{state.error}</p>}
+      <label>Username or email<input name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={state.username} autoFocus maxLength={254} /></label>
+      <label>Password<input name="password" type="password" required autoComplete="current-password" maxLength={800} /></label>
+      <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+      <p className="sm">Forgot your password? Ask a Whissel super admin to reset it.</p>
+    </form>
+  )
+}

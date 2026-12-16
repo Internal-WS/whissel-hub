@@ -41,5 +41,8 @@ yarn-error.log*
 next-env.d.ts
 !.env.example
 
-# images saved from the Google Docs (UPLOADS_DIR)
+# uploaded files when UPLOADS_DIR is the default ./storage
 /storage/
+
+# data exports for moving to another database (pnpm data:export): client data and keys, never commit
+/migration-data/

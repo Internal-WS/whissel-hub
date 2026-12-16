@@ -32,6 +32,24 @@ export async function syncSheets(opts: { write: boolean; only?: string; log?: (l
     const hubMoved = new Set((existing.length ? await db.selectDistinct({ id: statusLog.itemId }).from(statusLog)
       .where(and(inArray(statusLog.itemId, existing.map((e) => e.id)), ne(statusLog.via, 'sheets'))) : []).map((t) => t.id))
 
+    // A row's key comes from its tab and cells, so renaming a tab, filling in a keyword or changing "Month 1" to a date
+    // gives an old row a new key. Before calling a row new, match it to an imported deliverable no row claimed this run,
+    // with the same type and title (then the same keyword, for rows that gained a title column), same month first,
+    // and move that one to the new key instead of adding a copy.
+    const rekeyed = new Set<string>()
+    const claimed = new Set(rows.flatMap((r) => byKey.get(r.key)?.id ?? []))
+    const orphans = existing.filter((e) => !claimed.has(e.id))
+    for (const field of ['title', 'keyword'] as const) {
+      for (const r of rows) {
+        const label = r[field] && same(r[field])
+        if (byKey.has(r.key) || !label) continue
+        const pool = orphans.filter((e) => !rekeyed.has(e.id) && e.kind === r.kind && e[field] && same(e[field]) === label)
+        if (!pool.length) continue
+        const it = pool.find((e) => e.period === r.period && (r.slot == null || e.slot === r.slot)) ?? pool[0]
+        byKey.set(r.key, it); rekeyed.add(it.id)
+      }
+    }
+
     report(log, c.name, rows, skipped, byKey)
     const fresh = rows.filter((r) => !byKey.has(r.key))
     res.added += fresh.length
@@ -47,7 +65,7 @@ export async function syncSheets(opts: { write: boolean; only?: string; log?: (l
         const want = fields(r), edited = !it.importedAt || it.updatedAt > it.importedAt
         if (edited) res.keptHubEdits++
         // edited in the hub: only fill what's empty there
-        const set: Partial<typeof contentItems.$inferInsert> = {}
+        const set: Partial<typeof contentItems.$inferInsert> = rekeyed.has(it.id) ? { importKey: r.key } : {}
         for (const f of [...DETAILS, ...(r.kind === 'gbp' ? GMB_DETAILS : [])] as (keyof typeof want)[]) {
           const v = want[f] as string | number | null, cur = it[f as keyof typeof it]
           if (v === cur) continue
@@ -69,6 +87,9 @@ export async function syncSheets(opts: { write: boolean; only?: string; log?: (l
   }
   return res
 }
+
+// titles compared without case, punctuation or extra spaces
+const same = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 const fields = (r: Row) => ({
   kind: r.kind, period: r.period, category: r.category, keyword: r.keyword, title: r.title, docUrl: r.docUrl, liveUrl: r.liveUrl, indexStatus: r.indexStatus, refreshStatus: r.refreshStatus,

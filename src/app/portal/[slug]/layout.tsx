@@ -31,6 +31,7 @@ export default async function PortalLayout({ children, params }: { children: Rea
           <div className="flex items-center gap-2">
             {ctx.accounts.length > 1 && <AccountSwitch accounts={ctx.accounts} current={slug} />}
             {team && <Link href={`/agency/clients/${slug}`} className="btn btn-sm border-line bg-[#1a1a1a]">Back to team view</Link>}
+            {!team && <Link href="/account" className="btn btn-sm border-line bg-[#1a1a1a]">Your account</Link>}
             <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }}><button className="btn btn-sm border-line bg-[#1a1a1a]">Sign out</button></form>
           </div>
         </div>

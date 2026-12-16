@@ -13,6 +13,7 @@ import { requireAgency } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
 import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, aiReady, itemText, lastAiReview, makeBrief, reviewHash } from '@/lib/aiReview'
+import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
 import { WorkflowError, moveItem, qaReview, finalReview, marketingReview, clientDecision, undoLast } from '@/lib/workflow'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
@@ -30,7 +31,20 @@ async function step<T>(back: string, fn: () => Promise<T>): Promise<T> {
 }
 
 // ───────────────────────────── adding and editing deliverables
-function readFields(fd: FormData, kind: string) {
+class FieldError extends Error {}
+
+// the article from the editor (sent only when it changed): cleaned, then stored with its Markdown copy.
+// undefined = leave the article as it is.
+function readArticle(fd: FormData, scope: ImageScope) {
+  const raw = fd.get('contentJson')
+  if (typeof raw !== 'string' || !raw) return undefined
+  if (raw.length > 5_000_000) throw new FieldError('The article is too long to save. Split it, or take out pasted formatting.')
+  let json: unknown
+  try { json = JSON.parse(raw) } catch { throw new FieldError('The article didn’t come through. Reload the page and try again (copy your text first).') }
+  return storedArticle(sanitizeDoc(json, scope))
+}
+
+function readFields(fd: FormData, kind: string, scope: ImageScope) {
   const live = str(fd, 'liveUrl')
   const o = {
     keyword: orNull(str(fd, 'keyword')), title: orNull(str(fd, 'title')), category: orNull(str(fd, 'category')), period: toPeriod(str(fd, 'period')),
@@ -39,14 +53,16 @@ function readFields(fd: FormData, kind: string) {
     linkedUrl: cleanUrl(str(fd, 'linkedUrl')), liveUrl: live.includes('\n') ? live : cleanUrl(live),
     refreshStatus: orNull(str(fd, 'refreshStatus')),
     indexStatus: ['unknown', 'pending', 'indexed', 'not_indexed', 'quota_exceeded'].includes(str(fd, 'indexStatus')) ? str(fd, 'indexStatus') : 'unknown',
-    content: fd.has('content') ? String(fd.get('content') ?? '').replace(/\s+$/, '') || null : undefined,
+    content: fd.has('content') ? String(fd.get('content') ?? '').replace(/\s+$/, '') || null : undefined as string | null | undefined,
+    contentJson: fd.has('content') ? null : undefined, // a plain-text script (videos) has no editor copy
     metaTitle: fd.has('metaTitle') ? orNull(str(fd, 'metaTitle')) : undefined,
     metaDescription: fd.has('metaDescription') ? orNull(str(fd, 'metaDescription')) : undefined,
     docUrl: fd.has('docUrl') ? cleanUrl(str(fd, 'docUrl')) : undefined,
     urlSlug: fd.has('urlSlug') ? orNull(str(fd, 'urlSlug').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')) : undefined,
   }
   if (kind === 'gbp') { o.keyword = null; o.title = null }
-  return o
+  const article = readArticle(fd, scope)
+  return article ? { ...o, ...article } : o
 }
 
 export async function createItem(clientId: string, kind: string, fd: FormData) {
@@ -54,7 +70,8 @@ export async function createItem(clientId: string, kind: string, fd: FormData) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) })
   if (!c || !KIND_PATH[kind]) return fail('/seo', 'That client or type doesn’t exist.')
   const back = `${HUB_BASE[hubOf(kind)]}/clients/${c.slug}/${KIND_PATH[kind]}`
-  const f = readFields(fd, kind)
+  let f: ReturnType<typeof readFields>
+  try { f = readFields(fd, kind, { clientId }) } catch (e) { if (e instanceof FieldError) return fail(`${back}/new`, e.message); throw e }
   if (kind !== 'gbp' && !f.keyword && !f.title) return fail(`${back}/new`, isMkt(kind) ? 'Give it a name.' : 'Give it a keyword or a title.')
   const [it] = await db.insert(contentItems).values({ ...f, clientId, kind, createdBy: me.id }).returning({ id: contentItems.id })
   return done(itemHref({ id: it.id, kind }), 'Added')
@@ -64,7 +81,9 @@ export async function updateItem(id: string, fd: FormData) {
   await requireAgency()
   const it = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) })
   if (!it) return fail('/seo', 'That deliverable no longer exists.')
-  await db.update(contentItems).set({ ...readFields(fd, it.kind), updatedAt: new Date() }).where(eq(contentItems.id, id))
+  let f: ReturnType<typeof readFields>
+  try { f = readFields(fd, it.kind, { clientId: it.clientId, itemId: it.id }) } catch (e) { if (e instanceof FieldError) return fail(`${itemHref(it)}?tab=edit`, e.message); throw e }
+  await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(eq(contentItems.id, id))
   return done(itemHref(it), 'Saved')
 }
 

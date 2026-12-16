@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { pipelineDeals, clients } from '@/db/schema'
-import { requireAgency, requireAdmin } from '@/lib/perm'
+import { requireAgency, requireAdmin, isAdmin } from '@/lib/perm'
 import { cleanUrl, today, LOST_REASONS } from '@/lib/format'
 
 const done = (path: string, msg: string): never => { revalidatePath('/agency', 'layout'); redirect(`${path}?ok=${encodeURIComponent(msg)}`) }
@@ -70,7 +70,7 @@ export async function loseDeal(id: string, fd: FormData) {
     .where(eq(pipelineDeals.id, id)).returning({ clientId: pipelineDeals.clientId })
   const archive = fd.get('archive') === 'on' && d?.clientId
   if (archive) {
-    if (me.agencyRole !== 'admin') fail(`/agency/pipeline/${id}`, 'Only an admin can archive a client.')
+    if (!isAdmin(me)) fail(`/agency/pipeline/${id}`, 'Only an admin can archive a client.')
     await db.update(clients).set({ active: false }).where(eq(clients.id, d.clientId!))
   }
   done(`/agency/pipeline/${id}`, archive ? 'Marked lost and archived in the hub' : 'Marked lost')

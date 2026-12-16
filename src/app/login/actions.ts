@@ -1,0 +1,30 @@
+'use server'
+import { AuthError } from 'next-auth'
+import { signIn } from '@/auth'
+
+export type LoginState = { error?: string; username?: string }
+
+const MESSAGES: Record<string, string> = {
+  missing: 'Enter your username and password.',
+  invalid: 'That username or password isn’t right.',
+  locked: 'Too many wrong tries. Wait 15 minutes and try again, or ask a Whissel super admin to unlock your login.',
+  rate: 'Too many sign-in tries from here. Wait 15 minutes and try again.',
+  disabled: 'This login has been turned off. Ask Whissel Strategies if you still need access.',
+}
+
+export async function login(_prev: LoginState, fd: FormData): Promise<LoginState> {
+  const username = String(fd.get('username') ?? '').trim().slice(0, 254)
+  const password = String(fd.get('password') ?? '')
+  if (!username || !password) return { error: MESSAGES.missing, username }
+  try {
+    // on success this redirects (by throwing Next's redirect, which must not be caught here)
+    await signIn('credentials', { username, password, redirectTo: '/' })
+  } catch (e) {
+    if (e instanceof AuthError) {
+      const code = 'code' in e && typeof e.code === 'string' ? e.code : ''
+      return { error: MESSAGES[code] ?? MESSAGES.invalid, username }
+    }
+    throw e
+  }
+  return {}
+}

@@ -1,13 +1,17 @@
 'use server'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { clients, clientMembers, users, pipelineDeals, onboardingSteps, type ContentType } from '@/db/schema'
 import { requireAgency, requireAdmin } from '@/lib/perm'
 import { KIND_LABEL, cleanUrl, isMkt, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
+import { cleanEmail, cleanUsername, emailProblem, usernameFromEmail, usernameProblem, usernameTaken } from '@/lib/accounts'
+import { audit } from '@/lib/audit'
+import { hashPassword } from '@/lib/password'
+import { passwordProblem } from '@/lib/loginRules'
 
 const done = (path: string, msg: string): never => { revalidatePath('/agency', 'layout'); redirect(`${path}?ok=${encodeURIComponent(msg)}`) }
 const fail = (path: string, msg: string): never => redirect(`${path}?err=${encodeURIComponent(msg)}`)
@@ -66,26 +70,48 @@ export async function saveSources(id: string, fd: FormData) {
   done(`${base(slug)}/connections`, 'Saved. Numbers arrive with the next nightly pull.')
 }
 
-// ── portal logins
+// ── portal logins. A new email gets a client login with a username and a first password (they choose their own when
+// they first sign in); an email that already has a login just gets access to this client.
 export async function addMember(clientId: string, fd: FormData) {
-  await requireAdmin()
+  const me = await requireAdmin()
   const slug = await slugOf(clientId), back = `${base(slug)}/access`
-  const email = String(fd.get('email') || '').trim().toLowerCase(), role = fd.get('role') === 'viewer' ? 'viewer' : 'approver'
-  if (!z.email().safeParse(email).success) fail(back, 'That doesn’t look like an email address.')
-  let user = await db.query.users.findFirst({ where: eq(users.email, email) })
-  if (user?.agencyRole) fail(back, 'That person is on the Whissel team, so they already see everything.')
-  if (!user) [user] = await db.insert(users).values({ email, name: String(fd.get('name') || '').trim() || null }).returning()
+  const email = cleanEmail(fd.get('email')), role = fd.get('role') === 'viewer' ? 'viewer' : 'approver'
+  const emailBad = emailProblem(email)
+  if (emailBad) fail(back, emailBad)
+  const [found] = await db.select({ id: users.id, username: users.username, name: users.name, agencyRole: users.agencyRole, deactivatedAt: users.deactivatedAt })
+    .from(users).where(eq(sql`lower(${users.email})`, email)).limit(1)
+  if (found?.agencyRole) fail(back, 'That person is on the Whissel team, so they already see everything.')
+  if (found?.deactivatedAt) fail(back, 'That login is turned off. A super admin can turn it back on in Users.')
+  let user = found
+  if (!user) {
+    const name = String(fd.get('name') || '').trim().slice(0, 120) || null, password = String(fd.get('password') ?? '')
+    const username = cleanUsername(fd.get('username')) || await usernameFromEmail(email)
+    const bad = usernameProblem(username) ?? (password ? passwordProblem(password, { username, email, name }) : 'Give them a first password (Make one makes a strong one).')
+    if (bad) fail(back, bad)
+    if (await usernameTaken(username)) fail(back, 'That username is taken. Pick another.')
+    ;[user] = await db.insert(users).values({ email, name, username, passwordHash: await hashPassword(password), mustChangePassword: true, passwordChangedAt: new Date() })
+      .returning({ id: users.id, username: users.username, name: users.name, agencyRole: users.agencyRole, deactivatedAt: users.deactivatedAt })
+    await audit(me, 'user.create', user, { role: 'Client login', from: 'Portal access' })
+  }
   await db.insert(clientMembers).values({ clientId, userId: user!.id, role }).onConflictDoUpdate({ target: [clientMembers.clientId, clientMembers.userId], set: { role } })
-  done(back, `${email} can sign in to the portal with an email link`)
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { name: true } })
+  await audit(me, 'user.access_add', user!, { client: c?.name, access: role })
+  done(back, found ? `${found.username} can now open this account` : `${user!.username} can sign in to the portal. Give them their password separately.`)
 }
 export async function setMemberRole(clientId: string, userId: string, fd: FormData) {
-  await requireAdmin()
-  await db.update(clientMembers).set({ role: fd.get('role') === 'viewer' ? 'viewer' : 'approver' }).where(and(eq(clientMembers.clientId, clientId), eq(clientMembers.userId, userId)))
+  const me = await requireAdmin()
+  const role = fd.get('role') === 'viewer' ? 'viewer' : 'approver'
+  await db.update(clientMembers).set({ role }).where(and(eq(clientMembers.clientId, clientId), eq(clientMembers.userId, userId)))
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, username: true, name: true } })
+  if (u) await audit(me, 'user.access_role', u, { clientId, access: role })
   done(`${base(await slugOf(clientId))}/access`, 'Access updated')
 }
 export async function removeMember(clientId: string, userId: string) {
-  await requireAdmin()
+  const me = await requireAdmin()
   await db.delete(clientMembers).where(and(eq(clientMembers.clientId, clientId), eq(clientMembers.userId, userId)))
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, username: true, name: true } })
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { name: true } })
+  if (u) await audit(me, 'user.access_remove', u, { client: c?.name })
   done(`${base(await slugOf(clientId))}/access`, 'Portal access removed')
 }
 

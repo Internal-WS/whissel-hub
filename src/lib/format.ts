@@ -26,6 +26,7 @@ export const shortDay = (d: string | Date | null | undefined) =>
   d ? new Date(typeof d === 'string' && d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: TZ }) : '—'
 export const longDay = (d: string | Date | null | undefined) =>
   d ? new Date(typeof d === 'string' && d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: TZ }) : '—'
+export const fmtBytes = (n: number | null | undefined) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 export const ago = (d: Date | string | null | undefined) => {
   if (!d) return 'never'
   const m = Math.round((Date.now() - new Date(d).getTime()) / 60000)

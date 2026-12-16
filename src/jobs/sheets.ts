@@ -117,7 +117,7 @@ export function readTab(tab: string, kind: string, rows: any[]): Row[] {
     for (const i of monthCols) if (r[i] && monthOf(r[i].text)) lastByCol.set(i, r[i])
     const lastMonth = monthCols.map((i) => lastByCol.get(i)).find(Boolean)
     lastCategory = first(r, 'category') ?? lastCategory
-    if (!text || /^(month|post)\s*#?\d+$/i.test(text)) continue // a month heading on its own row, or a section heading
+    if (!text || /^(month|post)\s*#?\d+$|^20\d\d$/i.test(text.trim())) continue // a month or year heading on its own row, or a section heading
     const rawStatus = statusCell?.text ?? ''
     const live = r.find((c, i) => roles[i] === 'live' && (c.link || /^(https?:\/\/|[\w-]+\.\w{2,}\/)/i.test(c.text)))
     const liveUrl = live ? (live.link ?? (live.text.startsWith('http') ? live.text : `https://${live.text}`)) : null
@@ -172,8 +172,9 @@ function placeYears(out: { month: [number, number | null] | null; status: string
 //   Type | Content/Title | Image | CTA | Blog/Services URL | GMB Post Link | Status | Month (a month name per post)
 // Months come from the post's "Month" row, else the block heading; headings with no month name ("Month 1") count
 // from `start`, the client's first month in their other tabs. With no Status row: a post link means posted,
-// A post link means posted, whatever the Status row says (the team adds the link once it's up). Without a link the
-// Status row is used as written; with no Status row, "Scheduled …" means scheduled and any other post is a draft.
+// A post link means posted, whatever the Status row says (the team adds the link once it's up). "Scheduled in Search
+// Atlas" in the link cell means scheduled, unless the Status row says posted. Otherwise the Status row is used as
+// written; with no Status row, a post is a draft.
 const GMB_ROWS: [RegExp, string][] = [
   [/^type/, 'type'], [/content|title|caption|copy/, 'text'], [/^cta|call to action|button/, 'cta'], [/post link|gmb link|live/, 'link'],
   [/url|link/, 'url'], [/^status/, 'status'], [/^month$|^date|^posted on/, 'month'],
@@ -199,7 +200,9 @@ export function readGmb(tab: string, rows: any[], start: string | null): Row[] {
       const linkUrl = link?.link ?? (/^https?:\/\//.test(link?.text ?? '') ? link!.text : null)
       // the team adds the post link once it's up, so a link means posted even when the Status row wasn't updated
       const said = statusOf(rawStatus)
-      const status = linkUrl ? (said && LIVE.includes(said) ? said : 'published') : said ?? (/schedul/i.test(link?.text ?? '') ? 'scheduled' : '')
+      // "Scheduled in Search Atlas" (or BrightLocal) in the link cell: scheduled, even when the Status row still says "Approved"
+      const scheduled = /schedul/i.test(link?.text ?? '')
+      const status = linkUrl ? (said && LIVE.includes(said) ? said : 'published') : scheduled && !(said && LIVE.includes(said)) ? 'scheduled' : said ?? ''
       const month = monthOf(at('month')?.text ?? '') ?? block.month
       const first = body.split(/\n/)[0].trim()
       out.push({

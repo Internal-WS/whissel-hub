@@ -1,0 +1,4 @@
+# pnpm settings for this repo (pnpm 10+ reads them from here).
+# esbuild (used by tsx and drizzle-kit) works without its install script, which only re-checks its binary.
+allowBuilds:
+  esbuild: false

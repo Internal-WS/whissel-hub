@@ -3,50 +3,44 @@ import {
   pgTable, pgEnum, text, timestamp, boolean, integer, uuid, jsonb, date, numeric, primaryKey, uniqueIndex, index,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import type { AdapterAccountType } from 'next-auth/adapters'
 
-// ───────────────────────────────────────────── people and sign-in (NextAuth tables + our roles)
-export const agencyRole = pgEnum('agency_role', ['admin', 'team'])
+// ───────────────────────────────────────────── people and sign-in (usernames and passwords, see src/auth.ts and src/lib/password.ts)
+// super_admin = manages users, roles and passwords; admin = clients, settings and portal access; team = everyone else at Whissel
+export const agencyRole = pgEnum('agency_role', ['super_admin', 'admin', 'team'])
 
 export const users = pgTable('users', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
   name: text('name'),
   email: text('email').notNull().unique(),
-  emailVerified: timestamp('email_verified', { mode: 'date' }),
-  image: text('image'),
-  // null = a client login; 'team' and 'admin' = Whissel staff
+  username: text('username').notNull(), // signs in with this or the email; unique whatever the case
+  passwordHash: text('password_hash'), // scrypt (src/lib/password.ts); null = can't sign in until a super admin sets one
+  mustChangePassword: boolean('must_change_password').notNull().default(false), // set when someone else chose the password
+  passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
+  sessionVersion: integer('session_version').notNull().default(0), // +1 signs the person out everywhere
+  failedLogins: integer('failed_logins').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }), // too many wrong passwords
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  deactivatedAt: timestamp('deactivated_at', { withTimezone: true }), // can't sign in; kept for history
+  // null = a client login; 'team', 'admin' and 'super_admin' = Whissel staff
   agencyRole: agencyRole('agency_role'),
   firstReviewer: boolean('first_reviewer').notNull().default(false), // SEO QA step 1 (Mark)
   finalReviewer: boolean('final_reviewer').notNull().default(false), // SEO QA step 2 (Jaden)
   marketingReviewer: boolean('marketing_reviewer').notNull().default(false), // Marketing QA (Diego)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('users_username').on(sql`lower(${t.username})`)])
 
-export const accounts = pgTable('accounts', {
-  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  type: text('type').$type<AdapterAccountType>().notNull(),
-  provider: text('provider').notNull(),
-  providerAccountId: text('provider_account_id').notNull(),
-  refresh_token: text('refresh_token'),
-  access_token: text('access_token'),
-  expires_at: integer('expires_at'),
-  token_type: text('token_type'),
-  scope: text('scope'),
-  id_token: text('id_token'),
-  session_state: text('session_state'),
-}, (t) => [primaryKey({ columns: [t.provider, t.providerAccountId] })])
-
-export const sessions = pgTable('sessions', {
-  sessionToken: text('session_token').primaryKey(),
-  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  expires: timestamp('expires', { mode: 'date' }).notNull(),
-})
-
-export const verificationTokens = pgTable('verification_tokens', {
-  identifier: text('identifier').notNull(),
-  token: text('token').notNull(),
-  expires: timestamp('expires', { mode: 'date' }).notNull(),
-}, (t) => [primaryKey({ columns: [t.identifier, t.token] })])
+// who changed what about people's accounts (made, edited, password reset, locked, deactivated, deleted). Super admins only.
+export const auditLog = pgTable('audit_log', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  actorId: text('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  actor: text('actor'), // name or username at the time, kept if that person is deleted
+  action: text('action').notNull(), // e.g. 'user.create', 'user.password_reset', 'user.locked'
+  targetUserId: text('target_user_id').references(() => users.id, { onDelete: 'set null' }),
+  target: text('target'), // username at the time
+  details: jsonb('details').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+}, (t) => [index('audit_log_target').on(t.targetUserId, t.at), index('audit_log_at').on(t.at)])
 
 // ───────────────────────────────────────────── clients
 export type ContentType = { kind: string; target?: number; label?: string }
@@ -139,6 +133,11 @@ export const onboardingSteps = pgTable('onboarding_steps', {
 }, (t) => [index('onboarding_steps_client').on(t.clientId, t.sort)])
 
 // ───────────────────────────────────────────── deliverables (SEO and Marketing)
+// an article as the editor saves it (Tiptap / ProseMirror JSON). Checked and cleaned by src/lib/article.ts before it's stored.
+export type ArticleMark = { type: string; attrs?: Record<string, unknown> }
+export type ArticleNode = { type: string; attrs?: Record<string, unknown>; content?: ArticleNode[]; marks?: ArticleMark[]; text?: string }
+export type ArticleDoc = { type: 'doc'; content: ArticleNode[]; md?: string } // md: fingerprint of the Markdown in `content` it was saved with
+
 // status only changes through src/lib/workflow.ts, which enforces the QA order (writer → Mark → Jaden → client)
 export const contentItems = pgTable('content_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -152,7 +151,8 @@ export const contentItems = pgTable('content_items', {
   category: text('category'),
   body: text('body'), // GBP post copy, or the brief for the writer
   cta: text('cta'),
-  content: text('content'), // the full article, in Markdown
+  content: text('content'), // the full article in Markdown (made from contentJson when the editor saves; the AI check and word counts read it)
+  contentJson: jsonb('content_json').$type<ArticleDoc>(), // the article as the editor saves it; null = older Markdown-only article
   metaTitle: text('meta_title'),
   metaDescription: text('meta_description'),
   urlSlug: text('url_slug'),
@@ -390,12 +390,40 @@ export const leads = pgTable('leads', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('leads_client_time').on(t.clientId, t.receivedAt), uniqueIndex('leads_external').on(t.clientId, t.externalId).where(sql`${t.externalId} is not null`)])
 
-// ───────────────────────────────────────────── each client's image library (files on disk under UPLOADS_DIR/library/<clientId>, see src/lib/library.ts)
+// ───────────────────────────────────────────── stored files (images and attachments). The bytes live in file storage
+// (the server's disk under UPLOADS_DIR, or S3: src/lib/storage.ts) at storage_key; this table is the database's record of them.
+export type FilePurpose = 'library' | 'library_preview' | 'attachment' | 'doc_image'
+export const files = pgTable('files', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  storageKey: text('storage_key').notNull().unique(), // e.g. library/<clientId>/<uuid>.webp, the same on disk and in S3
+  purpose: text('purpose').$type<FilePurpose>().notNull(),
+  contentType: text('content_type').notNull(),
+  sizeBytes: integer('size_bytes'),
+  sha256: text('sha256'),
+  originalName: text('original_name'),
+  clientId: uuid('client_id').references(() => clients.id, { onDelete: 'cascade' }),
+  uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('files_client').on(t.clientId, t.purpose)])
+
+// files attached to a deliverable (a PDF, a spreadsheet, a design). Team only unless client_visible.
+export const contentAttachments = pgTable('content_attachments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  itemId: uuid('item_id').notNull().references(() => contentItems.id, { onDelete: 'cascade' }),
+  fileId: uuid('file_id').notNull().references(() => files.id, { onDelete: 'cascade' }),
+  clientVisible: boolean('client_visible').notNull().default(false),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('content_attachments_item').on(t.itemId, t.createdAt), uniqueIndex('content_attachments_file').on(t.fileId)])
+
+// ───────────────────────────────────────────── each client's image library (stored under library/<clientId>/, see src/lib/library.ts)
 export const libraryImages = pgTable('library_images', {
   id: uuid('id').primaryKey().defaultRandom(),
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
   fileName: text('file_name').notNull(), // <uuid>.webp (or .gif), in library/<clientId>/
   previewName: text('preview_name').notNull(), // <uuid>-preview.jpg, about 600px
+  fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }), // the stored photo
+  previewFileId: uuid('preview_file_id').references(() => files.id, { onDelete: 'set null' }), // the stored preview
   originalName: text('original_name'),
   width: integer('width'),
   height: integer('height'),

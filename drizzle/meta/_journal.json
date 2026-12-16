@@ -78,6 +78,20 @@
       "when": 1797027497415,
       "tag": "0010_drop_drive_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797432541935,
+      "tag": "0011_passwords_files_editor",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797432578318,
+      "tag": "0012_drop_email_sign_in",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentImages, contentItems, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
 import { requireAgency, requireUser } from '@/lib/perm'
-import { ImageError, saveLibraryFile } from '@/lib/library'
+import { ImageError, libraryUrl, saveLibraryFile } from '@/lib/library'
 
 // a tag by name for this client, made if it doesn't exist yet (names match without caring about case)
 async function tagId(clientId: string, name: string) {
@@ -49,13 +49,13 @@ export async function uploadPhoto(clientId: string, fd: FormData) {
     if (!(file instanceof File) || !file.size) return fail('no file')
     if (itemId && !who.team) return fail('not allowed')
     const bytes = Buffer.from(await file.arrayBuffer())
-    const saved = await saveLibraryFile(clientId, bytes)
     const name = (file.name || 'photo').replace(/[\\/]/g, '_').slice(0, 200)
+    const saved = await saveLibraryFile(db, clientId, bytes, { uploadedBy: who.me.id, originalName: name })
     const [img] = await db.insert(libraryImages).values({
       clientId, ...saved, originalName: name, description: clean(fd.get('note'), 500), fromClient: !who.team, uploadedBy: who.me.id,
     }).returning({ id: libraryImages.id })
     if (itemId) await attach(itemId, clientId, [img.id])
-    return { ok: true as const, id: img.id }
+    return { ok: true as const, id: img.id, full: libraryUrl(clientId, saved.fileName) }
   } catch (e) {
     return fail(e instanceof ImageError ? e.message : e instanceof Error && /Body exceeded/i.test(e.message) ? 'over 25 MB' : e instanceof Error ? e.message : 'couldn’t be saved')
   }
@@ -215,4 +215,12 @@ export async function pickerLibrary(itemId: string) {
   const it = await teamItem(itemId), me = await requireAgency()
   const { loadLibrary } = await import('@/lib/libraryData')
   return loadLibrary(it.clientId, { team: true, meId: me.id })
+}
+
+// the same, by client (the article editor, which also works before the deliverable is saved)
+export async function pickerLibraryFor(clientId: string) {
+  const me = await requireAgency()
+  if (!/^[0-9a-f-]{36}$/i.test(clientId)) throw new Error('bad client')
+  const { loadLibrary } = await import('@/lib/libraryData')
+  return loadLibrary(clientId, { team: true, meId: me.id })
 }

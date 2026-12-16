@@ -10,9 +10,14 @@ import { shortDay } from '@/lib/format'
 import { HUB_BASE, KIND_PATH, PLAN_OPEN, QA1, QA2, QA1_NAME, QA2_NAME, MQA, MQA_NAME, hubOf, movesFor, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
 import { StatusPill, IndexPill, Stepper, Serp, Ext } from '@/components/seo'
 import { MarketingView } from '@/components/MarketingView'
-import { Markdown } from '@/components/Markdown'
+import { Article } from '@/components/Article'
+import { articleFor, docImages } from '@/lib/article'
 import { ItemImages } from '@/components/library/ItemImages'
 import { itemImages } from '@/lib/libraryData'
+import { ItemFiles } from '@/components/ItemFiles'
+import { itemAttachments } from '@/lib/fileData'
+import { ATTACHMENT_ACCEPT } from '@/lib/files'
+import { VISIBLE } from '@/lib/portal'
 import { ItemFields } from '@/components/ItemFields'
 import { Submit } from '@/components/Buttons'
 import { aiReady, itemText, lastAiReview, reviewHash } from '@/lib/aiReview'
@@ -28,7 +33,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   if (!row) notFound()
   const { i, c } = row
   const hub = hubOf(i.kind), base = HUB_BASE[hub], mk = hub === 'marketing'
-  const [notes, log, qas, apps, list, itemTasks, metrics, people, undo, ai, imgs] = await Promise.all([
+  const [notes, log, qas, apps, list, itemTasks, metrics, people, undo, ai, imgs, atts] = await Promise.all([
     db.select().from(comments).where(eq(comments.itemId, id)).orderBy(asc(comments.createdAt)),
     db.select().from(statusLog).where(eq(statusLog.itemId, id)).orderBy(asc(statusLog.id)),
     db.select().from(qaReviews).where(eq(qaReviews.itemId, id)).orderBy(asc(qaReviews.createdAt)),
@@ -40,14 +45,17 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
     canUndo(me, id, i.status),
     mk ? Promise.resolve(null) : lastAiReview(db, id),
     itemImages(id, c.id),
+    itemAttachments(id),
   ])
   const who = (uid: string | null) => personName(people.find((p) => p.id === uid)) || 'Someone'
   const skipClient = mk ? c.marketingClientApproval === false : c.seoClientApproval === false, checklist = list[0]?.items ?? []
   const editing = sp.tab === 'edit', here = `${base}/items/${id}`
   const lastQa = qas.at(-1), lastApp = apps.at(-1)
-  // image warnings, on the Images panel and with the QA checklist (videos don't need a photo)
-  const missingAlt = imgs.filter((x) => !x.alt).length
-  const imgWarn = [i.kind !== 'video' && !imgs.length && 'No image yet', missingAlt && `${missingAlt} image${missingAlt === 1 ? '' : 's'} missing alt text`].filter(Boolean) as string[]
+  // the article (the editor's copy, or the Markdown read the same way) and image warnings, on the Images panel and with
+  // the QA checklist (videos don't need a photo; images in the article count too)
+  const article = ['ad', 'video', 'graphic', 'gbp'].includes(i.kind) ? null : articleFor(i), inArticle = docImages(article)
+  const n = (k: number) => `${k} image${k === 1 ? '' : 's'}`, missingAlt = imgs.filter((x) => !x.alt).length, articleNoAlt = inArticle.filter((x) => !x.alt.trim()).length
+  const imgWarn = [i.kind !== 'video' && !imgs.length && !inArticle.length && 'No image yet', missingAlt && `${n(missingAlt)} missing alt text`, articleNoAlt && `${n(articleNoAlt)} in the article missing alt text`].filter(Boolean) as string[]
   const imgNote = imgWarn.length ? <p className="note-warn m-0">{imgWarn.join(' · ')} (see <a href="#images">Images</a>)</p> : null
   const run = sp.run === 'qa' || (sp.run === 'final' && !mk) ? sp.run : null
   const runFields = run ? <><input type="hidden" name="run" value={run} /><input type="hidden" name="c" value={sp.c ?? ''} /><input type="hidden" name="m" value={sp.m ?? ''} /></> : null
@@ -147,7 +155,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
         <div className="grid gap-4">
           {editing ? (
             <form action={updateItem.bind(null, id)} className="panel grid gap-4">
-              <ItemFields kind={i.kind} i={i} />
+              <ItemFields kind={i.kind} i={i} clientId={c.id} doc={article} />
               <div className="flex flex-wrap gap-2"><Submit>Save changes</Submit><Link href={here} className="btn">Cancel</Link></div>
             </form>
           ) : (
@@ -165,12 +173,13 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
                   <p className="sm mt-2 mb-6">{[i.keyword && (i.kind === 'landing' ? `Campaign: ${i.keyword}` : `Target search: “${i.keyword}”`), i.content && `${words(i.content).toLocaleString()} words`, i.publishDate && `Goes live ${shortDay(i.publishDate)}`].filter(Boolean).join(' · ')}</p>
                   {i.kind === 'landing' && i.docUrl && <p className="mb-4"><Ext url={i.docUrl} text="Open the design or copy doc ↗" /></p>}
                   {i.body && <div className="mb-6 rounded-lg bg-[#1b1b1b] px-4 py-3 text-sm"><div className="boxh mb-1">Brief</div><p className="whitespace-pre-line">{i.body}</p></div>}
-                  {i.content ? <Markdown text={i.content} /> : <p className="text-muted">No article text yet.</p>}
+                  {article ? <Article doc={article} /> : <p className="text-muted">No article text yet.</p>}
                 </>
               )}
             </article>
           )}
-          {!editing && <ItemImages itemId={id} clientId={c.id} images={imgs} />}
+          {!editing && <ItemImages itemId={id} clientId={c.id} images={imgs} inArticle={inArticle.length} />}
+          {!editing && <ItemFiles itemId={id} files={atts} accept={ATTACHMENT_ACCEPT} clientSees={VISIBLE.includes(i.status)} />}
           {!editing && (!mk || i.kind === 'landing') && (i.metaTitle || i.metaDescription) && <section><div className="boxh">How it could look on Google</div><Serp site={c.website} slug={i.urlSlug} title={i.metaTitle} desc={i.metaDescription} /></section>}
           {!editing && PLAN_OPEN.includes(i.status) && (
             <details className="text-sm"><summary className="sm cursor-pointer">Delete this {typeOne(c, i.kind)}</summary>

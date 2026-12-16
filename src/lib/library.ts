@@ -1,18 +1,17 @@
 // The image library's files: checked by their bytes, big photos shrunk to 2000px and turned into WebP (GIFs kept as
-// they are), plus a ~600px JPEG preview. Saved under UPLOADS_DIR/library/<clientId>/ and served by
-// src/app/media/library/[client]/[file]/route.ts to signed-in people only. Used by the hub and by the nightly job,
-// so nothing here may need Next.js.
+// they are), plus a ~600px JPEG preview. Stored under library/<clientId>/ (src/lib/storage.ts: the server's disk or S3),
+// each with a row in `files`, and served by src/app/media/library/[client]/[file]/route.ts to signed-in people only.
+// Used by the hub and the scripts, so nothing here may need Next.js.
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import sharp from 'sharp'
-import { uploadsDir, isItemId } from './media'
+import { isItemId } from './media'
+import { putFile, type Db } from './files'
 
 export const MAX_BYTES = 25 * 1024 * 1024
 export const MAX_FILES = 50
 const LONGEST = 2000, PREVIEW = 600
 
-export const libraryDir = (clientId: string) => path.join(uploadsDir(), 'library', clientId)
+export const libraryKey = (clientId: string, file: string) => `library/${clientId}/${file}`
 export const libraryUrl = (clientId: string, file: string) => `/media/library/${clientId}/${file}`
 export const isLibraryFile = (v: string) => /^[0-9a-f-]{36}(-preview)?\.(webp|gif|jpg)$/.test(v)
 export const LIBRARY_TYPES: Record<string, string> = { webp: 'image/webp', gif: 'image/gif', jpg: 'image/jpeg' }
@@ -30,15 +29,17 @@ export function sniff(b: Buffer): 'jpeg' | 'png' | 'webp' | 'gif' | 'avif' | nul
 
 export class ImageError extends Error {}
 
-export type SavedFile = { fileName: string; previewName: string; width: number | null; height: number | null; sizeBytes: number }
+export type SavedFile = {
+  fileName: string; previewName: string; width: number | null; height: number | null; sizeBytes: number; fileId: string; previewFileId: string
+}
 
-// check, shrink, convert and save one photo; throws ImageError with a short reason the person can read
-export async function saveLibraryFile(clientId: string, input: Buffer): Promise<SavedFile> {
+// check, shrink, convert and store one photo and its preview; throws ImageError with a short reason the person can read
+export async function saveLibraryFile(db: Db, clientId: string, input: Buffer, meta: { uploadedBy?: string | null; originalName?: string | null } = {}): Promise<SavedFile> {
   if (!isItemId(clientId)) throw new ImageError('bad client')
   if (input.length > MAX_BYTES) throw new ImageError('over 25 MB')
   const kind = sniff(input)
   if (!kind) throw new ImageError('not a JPEG, PNG, WebP, GIF or AVIF photo')
-  const id = randomUUID(), dir = libraryDir(clientId)
+  const id = randomUUID()
   let out: Buffer, ext: 'webp' | 'gif', width: number | null = null, height: number | null = null
   try {
     if (kind === 'gif') {
@@ -52,11 +53,8 @@ export async function saveLibraryFile(clientId: string, input: Buffer): Promise<
   } catch { throw new ImageError('the file is damaged or can’t be read') }
   const preview = await sharp(input, { animated: false }).rotate().resize({ width: PREVIEW, height: PREVIEW, fit: 'inside', withoutEnlargement: true })
     .flatten({ background: '#1a1a1a' }).jpeg({ quality: 78 }).toBuffer().catch(() => { throw new ImageError('couldn’t make a preview') })
-  await mkdir(dir, { recursive: true })
-  const fileName = `${id}.${ext}`, previewName = `${id}-preview.jpg`
-  await writeFile(path.join(dir, fileName), out)
-  await writeFile(path.join(dir, previewName), preview)
-  return { fileName, previewName, width, height, sizeBytes: out.length }
+  const fileName = `${id}.${ext}`, previewName = `${id}-preview.jpg`, owner = { clientId, uploadedBy: meta.uploadedBy ?? null }
+  const fileId = await putFile(db, { key: libraryKey(clientId, fileName), body: out, contentType: LIBRARY_TYPES[ext], purpose: 'library', originalName: meta.originalName ?? null, ...owner })
+  const previewFileId = await putFile(db, { key: libraryKey(clientId, previewName), body: preview, contentType: 'image/jpeg', purpose: 'library_preview', ...owner })
+  return { fileName, previewName, width, height, sizeBytes: out.length, fileId, previewFileId }
 }
-
-export const fmtBytes = (n: number | null) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)

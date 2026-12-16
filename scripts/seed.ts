@@ -3,10 +3,13 @@
 // Never run against the live database: the numbers are invented.
 import 'dotenv/config'
 import { readFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import * as s from '../src/db/schema'
+import { hashPassword } from '../src/lib/password'
+import { makePassword } from '../src/lib/loginRules'
 
 type SeedClient = {
   slug: string; name: string; website: string | null; logo: string | null; types: { kind: string; target?: number | null }[]
@@ -31,11 +34,14 @@ async function main() {
   const existing = await db.select({ id: s.clients.id }).from(s.clients).limit(1)
   if (existing.length) { console.log('Clients already exist: not seeding.'); return }
 
+  // every sample login gets the same password: SEED_PASSWORD if set, otherwise a random one printed at the end
+  const password = process.env.SEED_PASSWORD || makePassword((n) => randomBytes(n))
+  const passwordHash = await hashPassword(password), signedIn = { passwordHash, lastLoginAt: new Date() }
   const team = await db.insert(s.users).values([
-    { name: 'Jaden', email: 'jaden@whisselstrategies.com', agencyRole: 'admin', finalReviewer: true, emailVerified: new Date() },
-    { name: 'Mark', email: 'mark@whisselstrategies.com', agencyRole: 'team', firstReviewer: true, emailVerified: new Date() },
-    { name: 'Diego', email: 'diego@whisselstrategies.com', agencyRole: 'team', marketingReviewer: true, emailVerified: new Date() },
-    { name: 'Alex', email: 'alex@whisselstrategies.com', agencyRole: 'team', emailVerified: new Date() },
+    { name: 'Jaden', email: 'jaden@whisselstrategies.com', username: 'jaden', agencyRole: 'super_admin', finalReviewer: true, ...signedIn },
+    { name: 'Mark', email: 'mark@whisselstrategies.com', username: 'mark', agencyRole: 'team', firstReviewer: true, ...signedIn },
+    { name: 'Diego', email: 'diego@whisselstrategies.com', username: 'diego', agencyRole: 'team', marketingReviewer: true, ...signedIn },
+    { name: 'Alex', email: 'alex@whisselstrategies.com', username: 'alex', agencyRole: 'admin', ...signedIn },
   ]).returning()
   const [jaden, mark] = team
 
@@ -84,7 +90,7 @@ async function main() {
     pitchedOn: d.pitched_on, signedOn: d.signed_on, onboardedOn: d.onboarded_on, lostOn: d.lost_on, lostReason: d.lost_reason, notes: d.notes, ownerId: jaden.id })))
 
   // a sample client login on one account
-  const [client] = await db.insert(s.users).values({ name: 'Sam Lee', email: 'sam@example.com', emailVerified: new Date() }).returning()
+  const [client] = await db.insert(s.users).values({ name: 'Sam Lee', email: 'sam@example.com', username: 'sam', ...signedIn }).returning()
   const k1 = await db.query.clients.findFirst({ where: (t, { eq }) => eq(t.slug, 'k1speed') })
   if (k1) await db.insert(s.clientMembers).values({ clientId: k1.id, userId: client.id, role: 'approver' })
   // Sam also approves for Cottage Vacations (two accounts, so the portal shows the account switcher), which shares its report and leads
@@ -92,15 +98,17 @@ async function main() {
   if (cv) { await db.insert(s.clientMembers).values({ clientId: cv.id, userId: client.id, role: 'approver' }); await db.update(s.clients).set({ reportInPortal: true, leadsInPortal: true }).where(eq(s.clients.id, cv.id)) }
   // a client still onboarding: their portal shows only the onboarding checklist until their steps are done
   const ob = await db.query.clients.findFirst({ where: (t, { eq }) => eq(t.slug, 'northside-physio') })
-  if (ob) { const [pat] = await db.insert(s.users).values({ name: 'Pat Morgan', email: 'pat@example.com', emailVerified: new Date() }).returning(); await db.insert(s.clientMembers).values({ clientId: ob.id, userId: pat.id, role: 'approver' }) }
+  if (ob) { const [pat] = await db.insert(s.users).values({ name: 'Pat Morgan', email: 'pat@example.com', username: 'pat', passwordHash, mustChangePassword: true }).returning(); await db.insert(s.clientMembers).values({ clientId: ob.id, userId: pat.id, role: 'approver' }) }
   // a viewer: can see K1 Speed but not approve
-  const [viewer] = await db.insert(s.users).values({ name: 'Chris Viewer', email: 'chris@example.com', emailVerified: new Date() }).returning()
+  const [viewer] = await db.insert(s.users).values({ name: 'Chris Viewer', email: 'chris@example.com', username: 'chris', ...signedIn }).returning()
   if (k1) await db.insert(s.clientMembers).values({ clientId: k1.id, userId: viewer.id, role: 'viewer' })
 
   await seedTasks(team)
   await seedStrategy(team)
   await seedImages(team, client.id)
-  console.log(`Seeded ${data.clients.length} clients, ${data.deals.length} other pipeline deals and ${team.length + 1} logins.`)
+  console.log(`Seeded ${data.clients.length} clients, ${data.deals.length} other pipeline deals and ${team.length + 3} logins.`)
+  console.log(`Sign in as jaden (super admin), alex (admin), mark, diego, sam or chris (client logins); pat must choose a new password.`)
+  if (!process.env.SEED_PASSWORD) console.log(`Their password: ${password}`)
 }
 
 
@@ -333,7 +341,7 @@ async function seedImages(team: User[], clientUserId: string) {
   const ids: string[] = []
   for (const x of samples) {
     const buf = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: x.colour } }).jpeg().toBuffer()
-    const saved = await saveLibraryFile(c.id, buf)
+    const saved = await saveLibraryFile(db, c.id, buf, { uploadedBy: x.fromClient ? clientUserId : team[0].id })
     const [img] = await db.insert(s.libraryImages).values({ clientId: c.id, ...saved, originalName: `${x.desc.toLowerCase().replace(/\W+/g, '-')}.jpg`, description: x.desc, altText: x.alt ?? null,
       fromClient: !!x.fromClient, uploadedBy: x.fromClient ? clientUserId : team[0].id }).returning()
     ids.push(img.id)

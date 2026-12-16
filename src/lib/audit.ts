@@ -1,0 +1,21 @@
+// The account audit log: who made, changed, locked or removed whose login. Shown to super admins on each person's page.
+// Never put a password (or anything like one) in `details`.
+import 'server-only'
+import { db } from '@/db'
+import { auditLog } from '@/db/schema'
+
+type Person = { id: string; name?: string | null; username: string }
+
+export async function audit(actor: Person | null, action: string, target: Person | null, details: Record<string, unknown> = {}) {
+  await db.insert(auditLog).values({
+    actorId: actor?.id ?? null, actor: actor ? actor.name || actor.username : 'system',
+    action, targetUserId: target?.id ?? null, target: target?.username ?? null, details,
+  })
+}
+
+export const AUDIT_LABEL: Record<string, string> = {
+  'user.create': 'Login made', 'user.update': 'Details changed', 'user.role': 'Role or QA steps changed',
+  'user.password_reset': 'Password reset', 'user.password_change': 'Changed their own password', 'user.locked': 'Locked after too many wrong passwords',
+  'user.unlock': 'Unlocked', 'user.signout_all': 'Signed out everywhere', 'user.deactivate': 'Deactivated', 'user.reactivate': 'Reactivated',
+  'user.delete': 'Deleted', 'user.access_add': 'Given portal access', 'user.access_role': 'Portal access changed', 'user.access_remove': 'Portal access removed',
+}

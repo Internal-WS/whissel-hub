@@ -3,14 +3,18 @@
 The agency's internal hub plus a client portal. Read `README.md` first for the layout and setup.
 
 ## Stack
-Next.js 15 (App Router, TypeScript, server actions), PostgreSQL with Drizzle, NextAuth 5 (email links through Resend),
-Tailwind 4, pnpm. No Supabase. Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the server.
+Next.js 15 (App Router, TypeScript, server actions), PostgreSQL with Drizzle, NextAuth 5 (username and password, JWT
+sessions), Tiptap 3 (article editor), files on disk or in S3, Sentry (optional), Tailwind 4, pnpm. No Supabase.
+Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the server.
 
 ## Commands
-- `pnpm dev`: run locally at http://localhost:3000 (needs PostgreSQL and `.env`; without `RESEND_API_KEY` the sign-in link is printed in the terminal)
+- `pnpm dev`: run locally at http://localhost:3000 (needs PostgreSQL and `.env`; after `pnpm db:seed`, sign in as `jaden` with the password it printed, or `SEED_PASSWORD`)
 - `pnpm db:migrate` / `pnpm db:seed` (sample data, **local only, never on the server**)
 - Before every commit: `pnpm typecheck && pnpm lint && pnpm build`
-- `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,google,meta]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
+- `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
+- `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
+- `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
+- `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
 - Schema change: edit `src/db/schema.ts`, then `pnpm db:generate` (writes `drizzle/NNNN_*.sql`), then `pnpm db:migrate`. Commit the migration files.
 
 ## Where things are
@@ -19,16 +23,32 @@ Tailwind 4, pnpm. No Supabase. Hosted on a Contabo VPS (Caddy + systemd), deploy
 - `src/actions`: server actions (`work.ts` deliverables/QA/tasks/strategy, `leads.ts`, `portal.ts`). Agency actions live next to their pages.
 - `src/lib/aiReview.ts`: the AI check (the "AI checker" button on the Strategy tab makes a short brief; each deliverable is checked against it when it's sent to Mark, or with "Check with AI"). Needs `ANTHROPIC_API_KEY`.
 - `src/jobs`: the nightly pull (Search Console, GA4, Google Ads, Meta). Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`.
-- Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, saved under `UPLOADS_DIR/library/<clientId>`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
+- Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, stored under `library/<clientId>/`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
+- Files: `src/lib/storage.ts` (one API for disk or S3, `STORAGE_DRIVER`; the same keys either way: `library/…`, `images/<item>/…` for Docs images, `files/<client>/…` for attachments), `src/lib/files.ts` (every stored file gets a `files` row; types checked by their bytes), `src/lib/serveFile.ts` (serving: nosniff, sandbox CSP, signed S3 links). Attachments on deliverables: `src/components/ItemFiles.tsx`, `src/actions/files.ts`, downloads through `src/app/files/[id]`.
+- Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
+- Sign-in: `src/auth.ts` (Credentials + JWT; bumping `users.session_version` signs someone out everywhere), `src/lib/password.ts` (scrypt), `src/lib/login.ts` (lockout and throttling). People: `src/app/agency/users`, `src/lib/accounts.ts`, `scripts/users.ts`; changes are logged in `audit_log` (`src/lib/audit.ts`).
+- Sentry: `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/sentry.server.config.ts`; what may be sent is decided in `src/lib/sentryOptions.ts`. The nightly job uses `src/jobs/sentry.ts`.
 - `src/lib/workflow.ts`: the only place a deliverable's status changes.
-- `src/lib/perm.ts` (`requireAgency`, `requireAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
+- `src/lib/perm.ts` (`requireAgency`, `requireAdmin`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 
 ## Rules that must not break
 - **Every server action checks permissions first** (`requireAgency` / `requireAdmin` / portal membership). Pages are not the security boundary; actions are.
 - **QA order:** SEO = writer → Mark (first reviewer, checklist) → Jaden (final reviewer) → client → published. Marketing = writer → Diego (marketing reviewer, checklist) → client. Clients with approval turned off skip the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes).
 - **Clients only see work past internal QA** (`VISIBLE` in `src/lib/portal.ts`), never `internal` comments, team-only strategy sections, spam leads, lead notes or AI notes (`ai_reviews`). Viewers can't approve; approvers can.
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
-- Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data.
+- Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
+  (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
+- **Only super admins manage people** (create, edit, deactivate, delete, passwords, roles: `requireSuperAdmin`), and there
+  must always be one active super admin left.
+- Passwords exist only as scrypt hashes in `users.password_hash`. Never put a password in a URL, flash message, log,
+  audit entry or Sentry event.
+- Files are only served through the hub's routes after a permission check (clients: their own client's visible work).
+  Caddy never serves `UPLOADS_DIR`, and S3 buckets stay private.
+- Articles are saved only through `sanitizeDoc` + `storedArticle` (`src/lib/article.ts`); editor JSON is never trusted.
+  `content` (Markdown) is what the Sheets and Docs imports write; `content_json` is used only while its `md` fingerprint
+  matches `content`, so an import's change always shows.
+- Sentry never receives request bodies, cookies or secrets in addresses (`src/lib/sentryOptions.ts`,
+  `maxRequestBodySize: 'none'`).
 - Lead intake (`/api/leads?c=<slug>&k=<key>`) checks the client's secret key with a constant-time compare and flags spam rather than dropping it.
 - CSV downloads guard against spreadsheet formulas (cells starting with `= + - @`).
 
@@ -38,13 +58,19 @@ Tailwind 4, pnpm. No Supabase. Hosted on a Contabo VPS (Caddy + systemd), deploy
 - Reuse the shared components (`src/components`) and CSS classes in `src/app/globals.css` (`panel`, `stat`, `pill`, `btn`, `table`, `chips`).
 
 ## Decisions so far
+- **Sign-in (Phase 1):** username and password only. No email verification, codes or automated password recovery: a
+  super admin resets passwords. New passwords are changed at first sign-in (on by default).
+- **Roles:** `super_admin` (people, passwords, roles), `admin` (clients, settings, portal access), `team`.
+- **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
+- **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
+  (`content`), so the imports and the AI check keep working; one renderer everywhere.
 - The agency's existing data lives in **Google Sheets**, not a database. Bringing it in = import screens (leads already have one on each client's Leads tab; clients and content plans still need one).
 - **Data sources for the nightly jobs (not built yet):** free official APIs first (Search Console, GA4, Google Ads, Meta, Google Business Profile, AIclicks, Search Atlas for backlinks), **DataForSEO as the fallback** when a source isn't connected, fails or has no data (SERP ranks, keyword volume, LLM mentions, reviews, backlinks, traffic estimates). Store the source on every number, label estimates, never mix estimates into real totals, and cap DataForSEO spend per day.
 
 ## Still to do
 1. Import screens for clients and content plans from the Google Sheets.
-   (The image library is done; it needs a writable `UPLOADS_DIR` on the server.)
 2. Nightly jobs: Search Console, GA4, Google Ads and Meta are done (`src/jobs`). Still to add: AIclicks, TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages and Analytics, search volume on the Plan page).
 3. Meta and Google lead-form webhooks (website forms already work).
 4. The connection for Grok and the writer to publish to WordPress.
-5. Sentry. (Images are stored on the server's disk under `UPLOADS_DIR`; back that folder up with the database.)
+5. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
+   `pnpm storage:to-s3`), and the Sentry DSN. Until files move to S3, back up `UPLOADS_DIR` with the database.

@@ -2,9 +2,10 @@ import type { ReactNode } from 'react'
 
 // Markdown → React, safely: text is never treated as HTML. Supports headings, lists, quotes, tables, rules,
 // **bold**, *italic*, `code`, [links](https://…) (only http/https links become links) and ![images](/media/…)
-// (only images the hub saved itself, see src/lib/media.ts).
+// (only images the hub saved itself: src/lib/media.ts and the photo library). Deliverable articles use
+// src/components/Article.tsx instead, which reads Markdown the same way.
 const safeHref = (u: string) => (/^https?:\/\//i.test(u.trim()) ? u.trim() : null)
-const image = /^\s*!\[([^\]]*)\]\((\/media\/[\w-]+\/[\w.-]+)\)\s*$/
+const image = /^\s*!\[([^\]]*)\]\((\/media\/(?:library\/)?[\w-]+\/[\w.-]+)\)\s*$/
 
 function inline(text: string, key: string): ReactNode[] {
   const re = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|`([^`]+)`/g

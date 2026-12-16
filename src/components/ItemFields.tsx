@@ -1,5 +1,14 @@
 'use client'
+import dynamic from 'next/dynamic'
 import { useState } from 'react'
+import type { ArticleDoc } from '@/db/schema'
+
+// the editor (Tiptap) is only downloaded when an edit form opens, so viewing a deliverable stays light.
+// Saving before it has loaded leaves the article as it was (the form only sends the article once it's edited).
+const ArticleEditor = dynamic(() => import('./ArticleEditor').then((m) => m.ArticleEditor), {
+  ssr: false,
+  loading: () => <div className="editor"><div className="article editor-body text-muted">Loading the editor…</div></div>,
+})
 
 type Item = Partial<Record<'keyword' | 'title' | 'category' | 'body' | 'cta' | 'content' | 'metaTitle' | 'metaDescription' | 'urlSlug' | 'linkedUrl' | 'docUrl' | 'liveUrl' | 'refreshStatus' | 'indexStatus' | 'period', string | null>> & { slot?: number | null }
 
@@ -18,8 +27,8 @@ const Sel = ({ name, opts, value }: { name: string; opts: (string | [string, str
   <select name={name} defaultValue={value}>{opts.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option> })}</select>
 )
 
-// the edit fields for one deliverable (add and edit)
-export function ItemFields({ kind, i = {}, keywordLabel }: { kind: string; i?: Item; keywordLabel?: string }) {
+// the edit fields for one deliverable (add and edit). Pages and articles use the editor (doc = the article to start from).
+export function ItemFields({ kind, i = {}, keywordLabel, clientId, doc = null }: { kind: string; i?: Item; keywordLabel?: string; clientId: string; doc?: ArticleDoc | null }) {
   const v = (k: keyof Item) => String(i[k] ?? ''), month = i.period ? i.period.slice(0, 7) : ''
   if (kind === 'gbp') return (
     <>
@@ -71,7 +80,7 @@ export function ItemFields({ kind, i = {}, keywordLabel }: { kind: string; i?: I
       <label>Page title<input name="title" defaultValue={v('title')} /></label>
       {kind === 'blog' && <label>Category<input name="category" defaultValue={v('category')} /></label>}
       <label>Brief or notes for the writer<textarea name="body" rows={3} defaultValue={v('body')} /></label>
-      <label>Article <span className="sm">Markdown: ## for headings, - for lists, **bold**, [link](https://…)</span><textarea name="content" rows={18} defaultValue={v('content')} className="font-mono text-[14px]" /></label>
+      <div className="grid gap-1.5 text-sm font-semibold"><span>Article</span><ArticleEditor name="contentJson" doc={doc} clientId={clientId} /></div>
       <Counted name="metaTitle" label="Meta title" ideal={[30, 60]} value={v('metaTitle')} />
       <Counted name="metaDescription" label="Meta description" ideal={[120, 160]} rows={2} value={v('metaDescription')} />
       <label>URL slug<input name="urlSlug" defaultValue={v('urlSlug')} placeholder="family-go-karting-budget" /></label>

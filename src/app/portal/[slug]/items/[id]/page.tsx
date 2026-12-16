@@ -4,10 +4,12 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, comments, pageMetrics } from '@/db/schema'
 import { portalPage, VISIBLE, CLIENT_LABEL } from '@/lib/portal'
-import { shortDay } from '@/lib/format'
+import { fmtBytes, shortDay } from '@/lib/format'
 import { LIVE, monthLabel, itemName, typeLabel, when, words, pageKeyOf } from '@/lib/seo'
-import { Markdown } from '@/components/Markdown'
+import { Article } from '@/components/Article'
+import { articleFor } from '@/lib/article'
 import { itemImages } from '@/lib/libraryData'
+import { itemAttachments } from '@/lib/fileData'
 import { MarketingView } from '@/components/MarketingView'
 import { Serp, Ext } from '@/components/seo'
 import { Submit } from '@/components/Buttons'
@@ -25,11 +27,12 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
   const { client } = ctx, base = `/portal/${slug}`, run = (await searchParams).run === '1'
   const [i] = await db.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.clientId, client.id), inArray(contentItems.status, VISIBLE)))
   if (!i) notFound()
-  const [notes, metrics, waiting, imgs] = await Promise.all([
+  const [notes, metrics, waiting, imgs, atts] = await Promise.all([
     db.select().from(comments).where(and(eq(comments.itemId, id), eq(comments.internal, false))).orderBy(asc(comments.createdAt)),
     i.liveUrl && LIVE.includes(i.status) ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, client.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
     run ? db.select({ id: contentItems.id }).from(contentItems).where(and(eq(contentItems.clientId, client.id), eq(contentItems.status, 'client_review'))) : Promise.resolve([]),
     itemImages(id, client.id, true),
+    itemAttachments(id, true),
   ])
   const cur = STEPS.findIndex(([k]) => k === (LIVE.includes(i.status) ? 'live' : i.status === 'scheduled' ? 'approved' : i.status)), P = metrics[0]
   const mkView = ['ad', 'video', 'graphic'].includes(i.kind)
@@ -58,7 +61,7 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
               <>
                 <div className="font-sans text-[28px] leading-tight font-bold">{i.title || i.keyword}</div>
                 <p className="sm mt-2 mb-6">{[i.content && `${words(i.content).toLocaleString()} words`, i.publishDate && `Goes live ${shortDay(i.publishDate)}`].filter(Boolean).join(' · ')}</p>
-                {i.content ? <Markdown text={i.content} /> : <p className="text-muted">No text yet.</p>}
+                {i.content ? <Article doc={articleFor(i)} /> : <p className="text-muted">No text yet.</p>}
               </>
             )}
           </article>
@@ -66,6 +69,20 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
             <section className="panel">
               <h2 className="mt-0 mb-3">Images</h2>
               <div className="lib-grid">{imgs.map((im) => <a key={im.useId} href={im.full} target="_blank" rel="noopener noreferrer" className="lib-card"><span className="lib-thumb"><img src={im.preview} alt={im.alt} loading="lazy" />{im.featured && <span className="lib-badges"><span className="pill pill-orange">Featured</span></span>}</span></a>)}</div>
+            </section>
+          )}
+          {atts.length > 0 && (
+            <section className="panel">
+              <h2 className="mt-0 mb-3">Files</h2>
+              <ul className="m-0 list-none p-0">
+                {atts.map((f) => (
+                  <li key={f.id} className="flex flex-wrap items-center gap-2.5 border-b border-line py-2 last:border-b-0">
+                    <a href={`/files/${f.id}`} target="_blank" rel="noopener" className="min-w-0 flex-1 truncate font-semibold no-underline hover:underline">{f.name}</a>
+                    <span className="text-xs text-muted">{fmtBytes(f.size)}</span>
+                    <a href={`/files/${f.id}?download`} className="btn btn-sm btn-ghost">Download</a>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
           {!mkView && i.kind !== 'gbp' && (i.metaTitle || i.metaDescription) && <section><div className="boxh">How it could look on Google</div><Serp site={client.website} slug={i.urlSlug} title={i.metaTitle} desc={i.metaDescription} /></section>}

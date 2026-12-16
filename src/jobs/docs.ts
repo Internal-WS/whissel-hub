@@ -56,8 +56,10 @@ export async function syncDocs(opts: { write: boolean; from: string; to?: string
       if (edited) res.keptHubEdits++
       if (!opts.write) continue
       const now = new Date()
+      // new article text replaces the editor's copy (src/lib/article.ts reads the Markdown until someone edits it)
+      const write = set.content ? { ...set, contentJson: null } : set
       // same rule as the sheets sync: only an unedited deliverable gets stamped as synced
-      await db.update(contentItems).set(edited ? set : { ...set, importedAt: now, updatedAt: now }).where(eq(contentItems.id, it.id))
+      await db.update(contentItems).set(edited ? write : { ...write, importedAt: now, updatedAt: now }).where(eq(contentItems.id, it.id))
     }
   }
   await Promise.all([worker(), worker(), worker()])
@@ -73,7 +75,7 @@ async function placeImages(md: string, doc: any, itemId: string, fail: (why: str
   const urls = new Map<string, string | null>()
   for (const id of refs) {
     const uri = objects[id]?.inlineObjectProperties?.embeddedObject?.imageProperties?.contentUri
-    try { urls.set(id, uri ? await saveDocImage(itemId, id, uri) : null) } catch (e) { urls.set(id, null); fail(e instanceof Error ? e.message : String(e)) }
+    try { urls.set(id, uri ? await saveDocImage(db, itemId, id, uri) : null) } catch (e) { urls.set(id, null); fail(e instanceof Error ? e.message : String(e)) }
   }
   return md.replace(/!\[([^\]]*)\]\(gdoc-image:([^)\s]+)\)/g, (_, alt, id) => (urls.get(id) ? `![${alt}](${urls.get(id)})` : '')).replace(/\n{3,}/g, '\n\n')
 }
