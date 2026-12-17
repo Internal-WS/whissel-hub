@@ -176,6 +176,8 @@ function detailText(d: Record<string, unknown>) {
   if (typeof d.client === 'string') parts.push(d.client)
   if (typeof d.access === 'string') parts.push(d.access === 'viewer' ? 'view only' : 'can approve')
   if (Array.isArray(d.changed)) parts.push(`changed ${d.changed.join(', ')}`)
+  for (const k of ['step', 'workflow', 'type', 'owners'] as const) if (typeof d[k] === 'string') parts.push(d[k] as string)
+  if (typeof d.items === 'number') parts.push(`${d.items} ${d.items === 1 ? 'item' : 'items'}`)
   if (d.mustChange === true) parts.push('must change it')
   return parts.length ? ` · ${parts.join(' · ')}` : ''
 }

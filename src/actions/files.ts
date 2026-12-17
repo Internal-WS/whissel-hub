@@ -9,6 +9,7 @@ import { requireAgency, itemRights, type Me } from '@/lib/perm'
 import { ATTACHMENT_TYPES, INLINE_TYPES, MAX_ATTACHMENT, extOf, putFile, safeName } from '@/lib/files'
 import { sniff } from '@/lib/library'
 import { storage } from '@/lib/storage'
+import { logEvent } from '@/lib/events'
 
 const fail = (why: string) => ({ ok: false as const, why })
 const isUuid = (v: string) => z.uuid().safeParse(v).success
@@ -37,6 +38,7 @@ export async function uploadAttachment(itemId: string, fd: FormData) {
     if (INLINE_TYPES.has(type) && sniff(body) !== SNIFF[type]) return fail(`doesn’t look like a .${ext} image`)
     const fileId = await putFile(db, { key: `files/${item.clientId}/${randomUUID()}.${ext}`, body, contentType: type, purpose: 'attachment', clientId: item.clientId, uploadedBy: me.id, originalName: name })
     await db.insert(contentAttachments).values({ itemId, fileId, clientVisible: fd.get('clientVisible') === 'on', createdBy: me.id })
+    await logEvent(db, { itemId, type: 'file_added', byUser: me.id, note: name })
     return { ok: true as const }
   } catch (e) {
     return fail(e instanceof Error && /Body exceeded/i.test(e.message) ? 'over 25 MB' : 'couldn’t be saved')
@@ -59,9 +61,10 @@ export async function deleteAttachment(id: string) {
   const ok = await mayChange(me, id)
   if (ok === null) return { ok: true as const }
   if (!ok) return fail('you can’t change this deliverable')
-  const [row] = await db.select({ fileId: files.id, key: files.storageKey }).from(contentAttachments).innerJoin(files, eq(files.id, contentAttachments.fileId)).where(eq(contentAttachments.id, id))
+  const [row] = await db.select({ fileId: files.id, key: files.storageKey, itemId: contentAttachments.itemId, name: files.originalName }).from(contentAttachments).innerJoin(files, eq(files.id, contentAttachments.fileId)).where(eq(contentAttachments.id, id))
   if (!row) return { ok: true as const }
   await db.delete(files).where(eq(files.id, row.fileId)) // removes the attachment row too
+  await logEvent(db, { itemId: row.itemId, type: 'file_removed', byUser: me.id, note: row.name })
   await storage().remove(row.key).catch(() => {}) // a file left behind is harmless; the record is gone
   return { ok: true as const }
 }

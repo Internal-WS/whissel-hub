@@ -97,7 +97,7 @@ export const itemPage = (kind: string): PageKey => (isMkt(kind) ? 'marketing' : 
 // a page of one hub: the Marketing Hub has one level for everything in it
 export const hubPage = (hub: 'seo' | 'marketing', page: PageKey): PageKey => (hub === 'marketing' ? 'marketing' : page)
 
-const IN_QA = ['internal_qa', 'final_qa']
+const IN_QA = ['peer_qa', 'internal_qa', 'final_qa']
 // getting a deliverable live is publishing's job; every other move by hand is the writer's
 export const PUBLISH_MOVES = ['scheduled', 'published', 'optimized']
 

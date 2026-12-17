@@ -72,7 +72,7 @@ Leads already imported are skipped. Likely spam is flagged, never dropped.
 Every table and its links, as `pnpm data:export` writes them, parents first. "→" means the table points at that one.
 
 **People and access**
-- `users`: everyone who signs in. Team members have an `agency_role` (super_admin, admin, team); client logins have none.
+- `users`: everyone who signs in. Team members have an `agency_role` (super_admin or team); client logins have none.
   Holds `username` and `password_hash` (scrypt; never the password).
 - `client_members` → clients, users: which client logins see which client, as viewer or approver.
 - `audit_log` → users: who created, changed, locked or removed whom, and password resets.
@@ -83,12 +83,20 @@ Every table and its links, as `pnpm data:export` writes them, parents first. "�
 - `onboarding_steps` → clients, users · `pipeline_deals` → clients, users
 
 **Deliverables**
-- `content_items` → clients, users: every deliverable (articles, pages, GBP posts, ads, videos, graphics).
-- `status_log` → content_items, users: every status change, for the history and the 10-minute undo.
+- `content_items` → clients, users, workflows, workflow_steps: every deliverable (articles, pages, GBP posts, ads, videos,
+  graphics), with the workflow, version and step an SEO deliverable is on.
+- `status_log` → content_items, users: every status change, for the History and the 10-minute undo.
+- `item_events` → content_items, users: the rest of each deliverable's History (added, edited fields, team notes, images,
+  files, live URL). Team only.
 - `qa_reviews`, `approvals`, `comments`, `ai_reviews` → content_items, clients, users
-- `qa_checklists`: the checklist for each deliverable type. Standalone; migration 0001 adds the defaults.
+- `qa_checklists`: the checklist for each deliverable type and QA step (`qa1`, `qa2`, `marketing`). Standalone;
+  migrations 0001 and 0015 add the defaults.
 - `content_images` → content_items, library_images: library photos chosen for a deliverable.
 - `content_attachments` → content_items, files, users: files attached to a deliverable, and whether the client sees them.
+
+**Workflows** (migration 0015 adds Content creation, Content refresh and GBP posts, with fixed ids)
+- `workflows` · `workflow_versions` → workflows, users · `workflow_steps` → workflow_versions (each step's people are in
+  `owner`) · `workflow_transitions` → workflow_versions, workflow_steps
 
 **Strategy**
 - `strategy_sections` → clients, users · `strategy_revisions` → strategy_sections, users
@@ -152,7 +160,8 @@ PostgreSQL server, such as a managed production database.
    ```
    The preview checks that every file is exactly as exported (checksums), that both databases are at the same
    migration, and that the new database is empty. It shows the row counts on both sides. The only rows allowed in
-   advance are the starting rows the migrations add (the default QA checklists); the export's version replaces them.
+   advance are the starting rows the migrations add (the default QA checklists and the SEO workflows); the export's
+   version replaces them.
    `--write` loads everything in one transaction: if anything fails, nothing is saved. Then it checks every count
    and moves the id counters past the loaded rows.
 8. Move the uploaded files (below).

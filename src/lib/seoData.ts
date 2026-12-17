@@ -11,6 +11,7 @@ export const ITEM_COLS = {
   id: contentItems.id, clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status, period: contentItems.period, slot: contentItems.slot,
   keyword: contentItems.keyword, title: contentItems.title, body: contentItems.body, liveUrl: contentItems.liveUrl, linkedUrl: contentItems.linkedUrl,
   indexStatus: contentItems.indexStatus, publishDate: contentItems.publishDate, publishedAt: contentItems.publishedAt, updatedAt: contentItems.updatedAt,
+  workflowId: contentItems.workflowId, workflowVersion: contentItems.workflowVersion,
 }
 
 // active clients of a hub (those with its deliverable types), leaving out clients still onboarding

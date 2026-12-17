@@ -10,7 +10,7 @@ import { Change } from '@/components/Stat'
 import { DeliveryBar, MonthStep, monthQuery } from '@/components/seo'
 import { StatusTag } from './StatusTag'
 
-const STAGES: [string, string, string[]][] = [['production', 'In production', ['planned', 'drafting', 'needs_image', 'internal_qa', 'final_qa', 'qa_failed']], ['revising', 'We’re revising', ['changes_requested']], ['you', 'Waiting for you', ['client_review']], ['approved', 'Approved', ['approved', 'scheduled']], ['live', 'Live', LIVE]]
+const STAGES: [string, string, string[]][] = [['production', 'In production', ['planned', 'drafting', 'needs_image', 'peer_qa', 'internal_qa', 'final_qa', 'qa_failed']], ['revising', 'We’re revising', ['changes_requested']], ['you', 'Waiting for you', ['client_review']], ['approved', 'Approved', ['approved', 'scheduled']], ['live', 'Live', LIVE]]
 
 // the client's dashboard: what's waiting for them, where everything is, and how search is doing
 export default async function PortalHome({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ m?: string }> }) {

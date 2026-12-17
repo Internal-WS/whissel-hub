@@ -1,6 +1,6 @@
 // The AI check. Two steps, both with Claude:
 // 1. The "AI checker" button on a client's Strategy tab turns the full strategy into a short brief (strategy_briefs).
-// 2. When a deliverable is sent to Mark (or someone presses "Check with AI"), Claude reads it next to that brief and
+// 2. When a deliverable is sent to QA1 (or someone presses "Check with AI"), Claude reads it next to that brief and
 //    either says "verified" or leaves notes (ai_reviews).
 // Reading the short brief instead of the full strategy keeps each check cheap. Needs ANTHROPIC_API_KEY in .env;
 // AI_MODEL can name another model. Everything here is team only: the portal never reads these tables.

@@ -29,7 +29,13 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
 - Sign-in: `src/auth.ts` (Credentials + JWT; bumping `users.session_version` signs someone out everywhere), `src/lib/password.ts` (scrypt), `src/lib/login.ts` (lockout and throttling). People: `src/app/agency/users`, `src/lib/accounts.ts`, `scripts/users.ts`; changes are logged in `audit_log` (`src/lib/audit.ts`).
 - Sentry: `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/sentry.server.config.ts`; what may be sent is decided in `src/lib/sentryOptions.ts`. The nightly job uses `src/jobs/sentry.ts`.
-- `src/lib/workflow.ts`: the only place a deliverable's status changes.
+- `src/lib/workflow.ts`: the only place a deliverable's status changes. SEO deliverables follow their workflow: tables
+  `workflows`, `workflow_versions`, `workflow_steps`, `workflow_transitions` (migration 0015; a trigger keeps
+  `content_items.step_id` in line with the status), read by `src/lib/flow.ts` (plain module). Super admins set who does each
+  QA step and the checklists in **Agency Hub → Workflows** (`src/app/agency/workflows`).
+- `src/lib/events.ts`: a deliverable's History events (`item_events`: added, edited fields, notes, images, files, live URL;
+  plain module, the imports use it too). `src/components/History.tsx` shows them with status moves, QA reviews and client
+  decisions at the bottom of each deliverable.
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - `src/lib/access.ts`: page access. The pages, levels (none, view, edit, sign off, edit + sign off), presets, and
   `itemRights` (what someone may do to one deliverable). Plain module (no server-only), also used by scripts and the seed.
@@ -41,8 +47,15 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   portal membership). Pages are not the security boundary; actions are.
 - **Every page checks page access itself** (`requirePage(page)` in the page or its view), because layouts don't re-run on
   navigation. Menus and buttons show only what the person can use. Status changes check `itemRights` in `src/lib/workflow.ts`;
-  signing off needs QA: Sign off *and* the QA step ticked on the person's page.
-- **QA order:** SEO = writer → Mark (first reviewer, checklist) → Jaden (final reviewer) → client → published. Marketing = writer → Diego (marketing reviewer, checklist) → client. Clients with approval turned off skip the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes).
+  signing off needs QA: Sign off *and* being one of the step's people (the step's owner on Workflows; for marketing, the
+  marketing reviewer tick on the person's page). Writers can't pass their own work at a step set to "anyone except the writer".
+- **QA order:** SEO = the deliverable's workflow: writer → QA1 → QA2 → Final QA → client → published (Content refresh has no
+  client step). QA1 and QA2 have checklists with every box ticked; sending back needs a note and returns it to the writer.
+  Who does each check is the step's setting (now: QA1 anyone with QA sign-off except the writer, QA2 Mark, Final QA Jaden).
+  Marketing = writer → Diego (marketing reviewer, checklist) → client, no workflow yet. Clients with approval turned off skip
+  the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes).
+- **The History is team only:** `item_events`, `status_log`, `qa_reviews` and internal notes are never shown in the portal.
+- **Only super admins change workflows** (who does each QA step, the checklists): `requireSuperAdmin`, logged in `audit_log`.
 - **Clients only see work past internal QA** (`VISIBLE` in `src/lib/portal.ts`), never `internal` comments, team-only strategy sections, spam leads, lead notes or AI notes (`ai_reviews`). Viewers can't approve; approvers can.
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
 - Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
@@ -71,11 +84,14 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 ## Decisions so far
 - **Sign-in (Phase 1):** username and password only. No email verification, codes or automated password recovery: a
   super admin resets passwords. New passwords are changed at first sign-in (on by default).
-- **Roles:** `super_admin` (every page, plus people, passwords, roles and page access) and `team` (the pages their page
+- **Roles:** `super_admin` (every page, plus people, passwords, roles, page access and workflows) and `team` (the pages their page
   access allows). The `admin` role was removed in migration 0014 (admins became team with All clients: Edit). Client
   logins have no agency role.
 - **Page access (stage 1 of `docs/SEO-SOP-SPEC.md`):** per person, per page, managed by super admins only. Pages not
   built yet get their rows when they're built; the Marketing Hub has one on/off row for now.
+- **Workflows (stage 2):** stored as data and seeded with Content creation, Content refresh and GBP posts. A step's people
+  and checklists are settings changed in place; changing the steps themselves will make a new version (the builder,
+  stage 5), and deliverables stay on the version they started on. Marketing stays as it was for now.
 - **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
 - **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
   (`content`), so the imports and the AI check keep working; one renderer everywhere.
@@ -90,6 +106,5 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 4. The connection for Grok and the writer to publish to WordPress.
 5. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
    `pnpm storage:to-s3`), and the Sentry DSN. Until files move to S3, back up `UPLOADS_DIR` with the database.
-6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): workflows stored as data with separate QA1, QA2 and Final QA
-   and a Shopify-style History on each deliverable (stage 2), onboarding/strategy and monthly report QA (stage 3), integrations
-   (stage 4), the workflow builder (stage 5).
+6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): onboarding/strategy and monthly report QA (stage 3),
+   integrations (stage 4), the workflow builder (stage 5). Still to decide: who does QA1 by default.

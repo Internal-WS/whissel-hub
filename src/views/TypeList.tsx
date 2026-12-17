@@ -27,7 +27,7 @@ export async function TypeList({ hub, slug, type, sp }: { hub: Hub; slug: string
       <form className="mb-2 flex flex-wrap items-center gap-2.5" method="get">
         <input name="q" type="search" defaultValue={q} placeholder={`Search ${t.label.toLowerCase()}`} aria-label="Search" className="w-auto min-w-64 flex-1" />
         <select name="m" defaultValue={m} aria-label="Month" className="w-auto"><option value="">All months</option>{[...new Set(all.map((i) => i.period ?? ''))].sort().reverse().map((p) => <option key={p} value={p ? p.slice(0, 7) : 'backlog'}>{monthLabel(p)}</option>)}</select>
-        <select name="s" defaultValue={s} aria-label="Status" className="w-auto"><option value="">All statuses</option>{STATUSES.filter((x) => hub === 'seo' || x !== 'final_qa').map((x) => <option key={x} value={x}>{statusLabel(x, kind)}</option>)}</select>
+        <select name="s" defaultValue={s} aria-label="Status" className="w-auto"><option value="">All statuses</option>{STATUSES.filter((x) => hub === 'seo' || (x !== 'peer_qa' && x !== 'final_qa')).map((x) => <option key={x} value={x}>{statusLabel(x, kind)}</option>)}</select>
         <button className="btn">Filter</button>
         {can(me, page, 'edit') && <Link href={`${base}/${type}/new`} className="btn btn-primary">+ Add {t.one}</Link>}
       </form>

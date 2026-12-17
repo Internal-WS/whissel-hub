@@ -29,9 +29,8 @@ async function target(id: string): Promise<User> {
   return u!
 }
 const readRole = (v: unknown): Role => (ROLES.some((r) => r.key === v) ? (v as Role) : 'team')
-const reviewerFlags = (fd: FormData, role: Role) => role === 'client'
-  ? { firstReviewer: false, finalReviewer: false, marketingReviewer: false }
-  : { firstReviewer: fd.get('firstReviewer') === 'on', finalReviewer: fd.get('finalReviewer') === 'on', marketingReviewer: fd.get('marketingReviewer') === 'on' }
+// the marketing QA step (Diego). SEO checks have their owners on Workflows.
+const reviewerFlags = (fd: FormData, role: Role) => ({ marketingReviewer: role !== 'client' && fd.get('marketingReviewer') === 'on' })
 
 export async function createUser(fd: FormData) {
   const me = await requireSuperAdmin()

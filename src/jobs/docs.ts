@@ -4,6 +4,7 @@
 // - A doc with a tab named like "Refreshed" uses that tab (the current version); otherwise the first tab.
 // - Fills the article (Markdown), meta title, meta description and slug. Deliverables edited in the hub
 //   (updated_at after imported_at) only get their empty fields filled, the same rule as the sheets sync.
+// - What it changes is written to the deliverable's History (item_events) as by "Google Docs".
 // - Images in the doc are downloaded once into UPLOADS_DIR (src/lib/media.ts) and shown in the article as ![alt](/media/<item>/<file>).
 // Needs the Google sign-in to include Google Docs (re-run `pnpm google:token --save` if it says access is missing).
 /* eslint-disable @typescript-eslint/no-explicit-any -- Docs API JSON is loosely typed */
@@ -12,6 +13,7 @@ import { clients, contentItems } from '../db/schema'
 import { db, getJson } from './common'
 import { googleToken } from './google'
 import { saveDocImage } from '../lib/media'
+import { changedFields, logEvent } from '../lib/events'
 
 const SCOPE = 'https://www.googleapis.com/auth/documents.readonly'
 const FIELDS = ['content', 'metaTitle', 'metaDescription', 'urlSlug'] as const
@@ -60,6 +62,7 @@ export async function syncDocs(opts: { write: boolean; from: string; to?: string
       const write = set.content ? { ...set, contentJson: null } : set
       // same rule as the sheets sync: only an unedited deliverable gets stamped as synced
       await db.update(contentItems).set(edited ? write : { ...write, importedAt: now, updatedAt: now }).where(eq(contentItems.id, it.id))
+      await logEvent(db, { itemId: it.id, type: 'edited', fields: changedFields(it.kind, it, set), byName: 'Google Docs', createdAt: now })
     }
   }
   await Promise.all([worker(), worker(), worker()])

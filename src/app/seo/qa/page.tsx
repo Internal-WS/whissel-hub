@@ -1,59 +1,76 @@
 import Link from 'next/link'
 import { requirePage, can } from '@/lib/perm'
-import { queue } from '@/lib/seoData'
-import { QA1, QA2, QA1_NAME, QA2_NAME, addMonths, thisMonth, monthLabel, mParam } from '@/lib/seo'
+import { queue, team } from '@/lib/seoData'
+import { flows, writersOf } from '@/lib/workflow'
+import { flowOf, stepOf, ownsStep, ownerText } from '@/lib/flow'
+import { QA_STAGES, addMonths, thisMonth, monthLabel, mParam, personName } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
 import { AutoSubmit } from '@/components/Buttons'
 import { ByMonth } from '@/components/QueueTable'
 
 type SP = { stage?: string; c?: string; m?: string }
-const STATUS = { qa: 'internal_qa', final: 'final_qa' } as const
+// links from before QA1 existed: "qa" was Mark's check (now QA2), "final" was Jaden's (now Final QA)
+const OLD: Record<string, string> = { qa: 'qa2', final: 'final_qa' }
 
 export default async function QA({ searchParams }: { searchParams: Promise<SP> }) {
   const me = await requirePage('qa'), sp = await searchParams
-  // signing off takes QA: Sign off and the QA step ticked on the person's page (Agency Hub → Users)
-  const signs = can(me, 'qa', 'signoff'), first = signs && me.firstReviewer, final = signs && me.finalReviewer
-  const stage = sp.stage === 'qa' || sp.stage === 'final' || sp.stage === 'all' ? sp.stage : first ? 'qa' : final ? 'final' : 'all'
-  const all = await queue(['internal_qa', 'final_qa', 'qa_failed'])
-  const waiting = all.filter((r) => (stage === 'all' ? r.status !== 'qa_failed' : r.status === STATUS[stage]))
-  const byClient = waiting.filter((r) => !sp.c || r.clientSlug === sp.c)
+  // checking takes QA: Sign off (and the QA step ticked on the person's page) and being one of the step's owners
+  const signs = can(me, 'qa', 'signoff')
+  const [all, fl, people] = await Promise.all([queue(['peer_qa', 'internal_qa', 'final_qa', 'qa_failed']), flows(), team()])
+  const waiting = all.filter((r) => r.status !== 'qa_failed'), writers = await writersOf(waiting.map((r) => r.id), fl)
+  const who = (id: string) => personName(people.find((p) => p.id === id)) || 'Someone'
+  // null = this person can check it; otherwise who can
+  const note = new Map(waiting.map((r): [string, string | null] => {
+    const f = flowOf(fl, r), st = f && stepOf(f, r.status), w = writers.get(r.id) ?? null
+    if (!st) return [r.id, 'Not on a workflow step']
+    if (signs && ownsStep(me, st, w)) return [r.id, null]
+    return [r.id, me.id === w && st.owner.rule === 'signoff_not_author' ? 'You sent it, so someone else checks it' : `For ${ownerText(st, who, w)}`]
+  }))
+  const inClient = (r: { clientSlug: string }) => !sp.c || r.clientSlug === sp.c
+  const mineAt = (status: string) => waiting.filter((r) => r.status === status && note.get(r.id) === null && inClient(r))
+  const asked = OLD[sp.stage ?? ''] ?? sp.stage
+  const stageOf = QA_STAGES.find(([k]) => k === asked)
+  // with no stage picked: the first one with something this person can check
+  const stage = asked === 'all' ? 'all' : stageOf ? stageOf[0] : QA_STAGES.find(([, , s]) => mineAt(s).length)?.[0] ?? 'all'
+  const status = QA_STAGES.find(([k]) => k === stage)?.[2]
+  const shown = waiting.filter((r) => !status || r.status === status)
+  const byClient = shown.filter(inClient)
   // with no month picked: the earliest month with something waiting (overdue first), else next month
   const next = mParam(addMonths(thisMonth(), 1))
   const due = byClient.map((r) => r.period?.slice(0, 7)).filter((x): x is string => !!x && x <= next).sort()[0]
   const m = sp.m === 'all' ? '' : /^\d{4}-\d{2}$/.test(sp.m ?? '') ? sp.m! : due ?? next
-  const rows = byClient.filter((r) => !m || r.period?.slice(0, 7) === m)
-  const failed = all.filter((r) => r.status === 'qa_failed' && (!sp.c || r.clientSlug === sp.c))
+  const rows = byClient.filter((r) => !m || r.period?.slice(0, 7) === m).map((r) => ({ ...r, note: note.get(r.id) ?? null }))
+  const mine = rows.filter((r) => !r.note)
+  const failed = all.filter((r) => r.status === 'qa_failed' && inClient(r))
   const months = [...new Set([...byClient.map((r) => r.period?.slice(0, 7) ?? ''), next])].filter(Boolean).sort()
-  const clients = [...new Map(waiting.map((r) => [r.clientSlug, r.clientName])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  const mine = stage !== 'all' && (stage === 'qa' ? first : final)
+  const clients = [...new Map(shown.map((r) => [r.clientSlug, r.clientName])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
   const link = (s: string) => { const p = new URLSearchParams({ stage: s }); if (sp.c) p.set('c', sp.c); if (sp.m) p.set('m', sp.m); return `/seo/qa?${p}` }
-  const count = (s: 'qa' | 'final') => all.filter((r) => r.status === STATUS[s] && (!sp.c || r.clientSlug === sp.c)).length
-  const runQuery = `run=${stage}&c=${encodeURIComponent(sp.c ?? '')}&m=${m}`
-  const title = stage === 'qa' ? `${QA1_NAME} - Quality Assurance` : stage === 'final' ? `${QA2_NAME} - Quality Assurance` : 'Quality Assurance'
+  const count = (s: string) => waiting.filter((r) => r.status === s && inClient(r)).length
+  const runQuery = status ? `run=${stage}&c=${encodeURIComponent(sp.c ?? '')}&m=${m}` : ''
+  const label = QA_STAGES.find(([k]) => k === stage)?.[1]
   return (
     <>
-      <PageHead title={title}>
+      <PageHead title={label ? `${label} - Quality Assurance` : 'Quality Assurance'}>
         <nav className="chips" aria-label="Stage">
-          <Link href={link('qa')} aria-current={stage === 'qa' ? 'page' : undefined}>{QA1_NAME}<b>{count('qa')}</b></Link>
-          <Link href={link('final')} aria-current={stage === 'final' ? 'page' : undefined}>{QA2_NAME}<b>{count('final')}</b></Link>
-          <Link href={link('all')} aria-current={stage === 'all' ? 'page' : undefined}>Both</Link>
+          {QA_STAGES.map(([k, l, s]) => <Link key={k} href={link(k)} aria-current={stage === k ? 'page' : undefined}>{l}<b>{count(s)}</b></Link>)}
+          <Link href={link('all')} aria-current={stage === 'all' ? 'page' : undefined}>All</Link>
         </nav>
         <form method="get" className="flex gap-2">
           <input type="hidden" name="stage" value={stage} />
           <AutoSubmit>
             <span className="flex gap-2">
-              <select name="c" defaultValue={sp.c ?? ''} aria-label="Client" className="w-auto"><option value="">All clients ({waiting.length})</option>{clients.map(([s, n]) => <option key={s} value={s}>{n} ({waiting.filter((r) => r.clientSlug === s).length})</option>)}</select>
+              <select name="c" defaultValue={sp.c ?? ''} aria-label="Client" className="w-auto"><option value="">All clients ({shown.length})</option>{clients.map(([s, n]) => <option key={s} value={s}>{n} ({shown.filter((r) => r.clientSlug === s).length})</option>)}</select>
               <select name="m" defaultValue={m || 'all'} aria-label="Month" className="w-auto"><option value="all">All months ({byClient.length})</option>{months.map((x) => <option key={x} value={x}>{monthLabel(`${x}-01`)} ({byClient.filter((r) => r.period?.slice(0, 7) === x).length})</option>)}</select>
             </span>
           </AutoSubmit>
           <noscript><button className="btn">Show</button></noscript>
         </form>
-        {mine && rows.length > 0 && <Link href={`/seo/items/${rows[0].id}?${runQuery}`} className="btn btn-primary">▶ Start ({rows.length})</Link>}
+        {runQuery && mine.length > 0 && <Link href={`/seo/items/${mine[0].id}?${runQuery}`} className="btn btn-primary">▶ Start ({mine.length})</Link>}
       </PageHead>
-      {stage !== 'all' && !mine && <p className="sm -mt-2 mb-4">Only {stage === 'qa' ? QA1_NAME : QA2_NAME} can pass or send back items at this stage. You can open them to read.</p>}
-      {rows.length ? <ByMonth rows={rows} showStage={stage === 'all'} run={mine ? runQuery : ''} />
-        : <p className="panel text-center text-muted">Nothing waiting for {stage === 'qa' ? QA1 : stage === 'final' ? QA2 : 'QA'}{m ? ` in ${monthLabel(`${m}-01`)}` : ''}.</p>}
-      {stage === 'qa' && failed.length > 0 && <section className="mt-8"><h2 className="mb-3">Sent back to writers ({failed.length})</h2><ByMonth rows={failed} showStage={false} run="" /></section>}
+      {status && rows.length > 0 && mine.length < rows.length && <p className="sm -mt-2 mb-4">{mine.length ? `${rows.length - mine.length} of these are for someone else.` : 'These are for someone else to check.'} You can open them to read.</p>}
+      {rows.length ? <ByMonth rows={rows} showStage={!status || rows.some((r) => r.note)} run={runQuery} />
+        : <p className="panel text-center text-muted">Nothing waiting for {label ?? 'QA'}{m ? ` in ${monthLabel(`${m}-01`)}` : ''}.</p>}
+      {(stage === 'qa1' || stage === 'all') && failed.length > 0 && <section className="mt-8"><h2 className="mb-3">Sent back to writers ({failed.length})</h2><ByMonth rows={failed} showStage={false} run="" /></section>}
     </>
   )
 }

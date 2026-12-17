@@ -5,7 +5,9 @@ import { db } from '@/db'
 import { users } from '@/db/schema'
 import { requireAgency, isSuperAdmin, homeFor } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
-import { PAGES, PRESETS } from '@/lib/access'
+import { PAGES, PRESETS, can } from '@/lib/access'
+import { flows } from '@/lib/workflow'
+import { liveFlows } from '@/lib/flow'
 import { PageHead } from '@/components/PageHead'
 import { AccessGrid } from './AccessGrid'
 
@@ -15,12 +17,20 @@ export default async function PageAccess() {
   if (!isSuperAdmin(me)) redirect(withFlash(homeFor(me), 'err', 'Only a super admin can manage people.'))
   const team = await db.select({
     id: users.id, name: users.name, username: users.username, role: users.agencyRole, pageAccess: users.pageAccess,
-    firstReviewer: users.firstReviewer, finalReviewer: users.finalReviewer, marketingReviewer: users.marketingReviewer,
+    marketingReviewer: users.marketingReviewer,
   }).from(users).where(and(isNotNull(users.agencyRole), isNull(users.deactivatedAt))).orderBy(asc(users.agencyRole), asc(users.name), asc(users.username))
-  const people = team.map((u) => ({
-    id: u.id, name: u.name || u.username, full: u.role === 'super_admin', access: u.pageAccess ?? {},
-    qa: [u.firstReviewer && 'QA1', u.finalReviewer && 'QA2', u.marketingReviewer && 'Marketing QA'].filter(Boolean).join(' · '),
-  }))
+  // the SEO checks each person can do, from the owners on Workflows ("QA2 (GBP posts)" when it's only some workflows)
+  const live = liveFlows(await flows())
+  const checks = (u: (typeof team)[number]) => {
+    const person = { id: u.id, agencyRole: u.role, pageAccess: u.pageAccess }, signs = can(person, 'qa', 'signoff')
+    const owned = live.flatMap((f) => f.steps.filter((s) => s.stepType === 'review' && signs && (s.owner.rule === 'signoff_not_author' || (s.owner.rule === 'users' && s.owner.users?.includes(u.id)))).map((s) => [s.label, f.name] as const))
+    const labels = [...new Set(owned.map(([l]) => l))].map((l) => {
+      const all = live.filter((f) => f.steps.some((s) => s.label === l && s.stepType === 'review')), mine = owned.filter(([x]) => x === l).map(([, n]) => n)
+      return mine.length < all.length ? `${l} (${mine.join(', ')})` : l
+    })
+    return [...labels, u.marketingReviewer && 'Marketing QA'].filter(Boolean).join(' · ')
+  }
+  const people = team.map((u) => ({ id: u.id, name: u.name || u.username, full: u.role === 'super_admin', access: u.pageAccess ?? {}, qa: checks(u) }))
   return (
     <>
       <Link href="/agency/users" className="crumbs">← People and logins</Link>

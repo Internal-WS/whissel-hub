@@ -9,6 +9,7 @@ export default async function AgencyLayout({ children }: { children: React.React
     can(me, 'analytics') && { href: '/agency/analytics', label: 'Analytics' },
     can(me, 'pipeline') && { href: '/agency/pipeline', label: 'Pipeline' },
     can(me, 'onboarding') && { href: '/agency/onboarding', label: 'Onboarding' },
+    isSuperAdmin(me) && { href: '/agency/workflows', label: 'Workflows' },
     isSuperAdmin(me) && { href: '/agency/users', label: 'Users', match: ['/agency/users'] },
   ]
   return (

@@ -15,7 +15,9 @@ import { cleanUrl, isMkt } from '@/lib/format'
 import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, aiReady, itemText, lastAiReview, makeBrief, reviewHash } from '@/lib/aiReview'
 import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
-import { WorkflowError, moveItem, qaReview, finalReview, marketingReview, clientDecision, undoLast } from '@/lib/workflow'
+import { WorkflowError, flows, moveItem, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
+import { flowChoices, flowOf, ownsStep, stepOf } from '@/lib/flow'
+import { changedFields, logEvent, logEvents } from '@/lib/events'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const done = (path: string, msg: string) => go(path, 'ok', msg)
@@ -85,16 +87,26 @@ export async function createItem(clientId: string, kind: string, fd: FormData) {
   let f: ReturnType<typeof readFields>
   try { f = readFields(fd, kind, { clientId }) } catch (e) { if (e instanceof FieldError) return fail(`${back}/new`, e.message); throw e }
   if (kind !== 'gbp' && !f.keyword && !f.title) return fail(`${back}/new`, isMkt(kind) ? 'Give it a name.' : 'Give it a keyword or a title.')
-  const [it] = await db.insert(contentItems).values({ ...f, clientId, kind, createdBy: me.id }).returning({ id: contentItems.id })
+  // a page can start on Content refresh instead of Content creation; otherwise its type's workflow (set by the database)
+  const wf = flowChoices(await flows(), kind).find((x) => x.key === str(fd, 'workflow'))
+  const [it] = await db.insert(contentItems).values({ ...f, clientId, kind, createdBy: me.id, ...(wf ? { workflowId: wf.id, workflowVersion: wf.version } : {}) }).returning({ id: contentItems.id })
+  await logEvent(db, { itemId: it.id, type: 'created', byUser: me.id, note: wf && wf.key !== 'content' ? wf.name : null })
   return done(itemHref({ id: it.id, kind }), 'Added')
 }
 
 export async function updateItem(id: string, fd: FormData) {
-  const { it } = await guard(id, (r) => r.edit)
+  const { me, it } = await guard(id, (r) => r.edit)
   let f: ReturnType<typeof readFields>
   try { f = readFields(fd, it.kind, { clientId: it.clientId, itemId: it.id }) } catch (e) { if (e instanceof FieldError) return fail(`${itemHref(it)}?tab=edit`, e.message); throw e }
-  await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(eq(contentItems.id, id))
-  return done(itemHref(it), 'Saved')
+  // Content creation ↔ Content refresh, only before it reaches QA (it then starts on that workflow's live version)
+  const all = await flows(), wf = PLAN_OPEN.includes(it.status) ? flowChoices(all, it.kind).find((x) => x.key === str(fd, 'workflow') && x.id !== it.workflowId) : undefined
+  const fields = changedFields(it.kind, it, f)
+  await db.update(contentItems).set({ ...f, ...(wf ? { workflowId: wf.id, workflowVersion: wf.version } : {}), updatedAt: new Date() }).where(eq(contentItems.id, id))
+  await logEvents(db, [
+    ...(fields.length ? [{ itemId: id, type: 'edited', byUser: me.id, fields }] : []),
+    ...(wf ? [{ itemId: id, type: 'workflow', byUser: me.id, note: wf.name }] : []),
+  ])
+  return done(itemHref(it), fields.length || wf ? 'Saved' : 'No changes to save')
 }
 
 export async function deleteItem(id: string) {
@@ -116,6 +128,15 @@ export async function addComment(id: string, fd: FormData) {
   return done(itemHref({ id, kind: it.kind }), fd.get('internal') === 'on' ? 'Comment added (team only)' : 'Comment added: the client can see it')
 }
 
+// a note in the deliverable's History (team only, never shown to the client)
+export async function addNote(id: string, fd: FormData) {
+  const { me, it } = await guard(id, (r) => r.comment)
+  const body = str(fd, 'note').slice(0, 2000)
+  if (!body) return fail(`${itemHref(it)}#history`, 'Write a note first.')
+  await logEvent(db, { itemId: id, type: 'note', byUser: me.id, note: body })
+  return done(`${itemHref(it)}#history`, 'Note added')
+}
+
 // the AI compares the deliverable with the client's strategy and leaves team-only notes
 export async function aiCheckAction(id: string) {
   const { me } = await guard(id, (r) => r.edit || r.signoff)
@@ -130,23 +151,36 @@ export async function aiCheckAction(id: string) {
 export async function moveAction(id: string, to: string) {
   const me = await requireAgency()
   const back = await itemPath(id)
-  const it = await step(back, () => moveItem(me, id, to))
-  // sent to Mark: the AI checks it against the strategy brief once the page has answered (unless this exact text was already checked)
-  if (to === 'internal_qa' && !isMkt(it.kind) && aiReady() && itemText(it)) after(async () => {
-    try {
-      const now = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) })
-      if (now && now.status === 'internal_qa' && (await lastAiReview(db, id))?.contentHash !== reviewHash(now)) await aiCheck(db, id, null)
-    } catch (e) { console.error('Automatic AI check failed', e) }
-  })
+  await step(back, () => moveItem(me, id, to))
   return done(back, 'Updated')
 }
 
-// a QA "session": after a decision, open the next item waiting at the same stage (same client and month filters)
+// the writer sending it on: to QA1 (SEO, as its workflow says), Diego (marketing), or back to the client after their changes
+export async function submitAction(id: string) {
+  const me = await requireAgency()
+  const back = await itemPath(id)
+  const it = await step(back, () => submitItem(me, id))
+  // sent to QA: the AI checks it against the strategy brief once the page has answered (unless this exact text was already checked)
+  if (it.status === 'peer_qa' && aiReady() && itemText(it)) after(async () => {
+    try {
+      const now = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) })
+      if (now && now.status === 'peer_qa' && (await lastAiReview(db, id))?.contentHash !== reviewHash(now)) await aiCheck(db, id, null)
+    } catch (e) { console.error('Automatic AI check failed', e) }
+  })
+  return done(back, it.status === 'client_review' ? 'Sent back to the client' : 'Sent to QA')
+}
+
+// a QA "session": after a decision, open the next item waiting at the same stage (same client and month filters) that
+// this person can check (QA1 skips the ones they sent to QA themselves)
 async function nextInQueue(status: string, hub: Hub, c: string, m: string, after: string) {
-  const rows = await db.select({ id: contentItems.id }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+  const me = await requireAgency()
+  const rows = await db.select({ id: contentItems.id, status: contentItems.status, workflowId: contentItems.workflowId, workflowVersion: contentItems.workflowVersion }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
     .where(and(eq(contentItems.status, status), inArray(contentItems.kind, HUB_KINDS[hub]), c ? eq(clients.slug, c) : undefined, toPeriod(m) ? eq(contentItems.period, toPeriod(m)!) : undefined))
     .orderBy(clients.name, contentItems.period, sql`${contentItems.publishDate} nulls last`, contentItems.slot, contentItems.updatedAt)
-  return rows.find((r) => r.id !== after)?.id ?? null
+  const left = rows.filter((r) => r.id !== after)
+  if (hub === 'marketing') return left[0]?.id ?? null
+  const all = await flows(), writers = await writersOf(left.map((r) => r.id), all)
+  return left.find((r) => { const f = flowOf(all, r), st = f && stepOf(f, r.status); return !!st && ownsStep(me, st, writers.get(r.id) ?? null) })?.id ?? null
 }
 const runQuery = (fd: FormData) => `run=${str(fd, 'run')}&c=${encodeURIComponent(str(fd, 'c'))}&m=${encodeURIComponent(str(fd, 'm'))}`
 async function runBack(fd: FormData, id: string) {
@@ -160,11 +194,13 @@ async function afterReview(fd: FormData, id: string, hub: Hub, status: string, m
   return done(`${base}/items/${next}?${runQuery(fd)}`, msg)
 }
 
-export async function qaAction(id: string, fd: FormData) {
+// QA1, QA2 or Final QA on an SEO deliverable (stage = the step's key)
+export async function reviewAction(id: string, stage: string, fd: FormData) {
   const me = await requireAgency()
   const passed = fd.get('decision') === 'pass'
-  await step(await runBack(fd, id), () => qaReview(me, id, passed, fd.getAll('tick').map(Number), str(fd, 'comment')))
-  return afterReview(fd, id, 'seo', 'internal_qa', passed ? 'Passed to Jaden' : 'Sent back to the writer')
+  const r = await step(await runBack(fd, id), () => reviewItem(me, id, stage, passed, fd.getAll('tick').map(Number), str(fd, 'comment')))
+  const waiting = r.status === 'client_review' ? 'Sent to the client' : r.status === 'approved' ? 'Approved' : `Passed to ${r.next}`
+  return afterReview(fd, id, 'seo', r.was, passed ? waiting : 'Sent back to the writer')
 }
 
 // Diego's check on marketing deliverables
@@ -173,13 +209,6 @@ export async function marketingQaAction(id: string, fd: FormData) {
   const passed = fd.get('decision') === 'pass'
   const it = await step(await runBack(fd, id), () => marketingReview(me, id, passed, fd.getAll('tick').map(Number), str(fd, 'comment')))
   return afterReview(fd, id, 'marketing', 'internal_qa', !passed ? 'Sent back' : it.status === 'approved' ? 'Approved' : 'Sent to the client')
-}
-
-export async function finalAction(id: string, fd: FormData) {
-  const me = await requireAgency()
-  const passed = fd.get('decision') === 'pass'
-  const it = await step(await runBack(fd, id), () => finalReview(me, id, passed, str(fd, 'comment')))
-  return afterReview(fd, id, 'seo', 'final_qa', !passed ? 'Sent back to the writer' : it.status === 'approved' ? 'Approved' : 'Sent to the client')
 }
 
 export async function recordClientDecision(id: string, fd: FormData) {
@@ -222,13 +251,20 @@ export async function planMonth(clientId: string, hub: Hub, fd: FormData) {
   if (!rows.length && !carry.length) return fail(back, skipped ? 'Every keyword was already used.' : 'Nothing to add yet.')
   const ids: string[] = []
   await db.transaction(async (tx) => {
-    if (rows.length) ids.push(...(await tx.insert(contentItems).values(rows).returning({ id: contentItems.id })).map((r) => r.id))
+    const added = rows.length ? (await tx.insert(contentItems).values(rows).returning({ id: contentItems.id })).map((r) => r.id) : []
+    ids.push(...added)
+    await logEvents(tx, added.map((itemId) => ({ itemId, type: 'created', byUser: me.id, note: 'Monthly plan' })))
     if (carry.length) {
       const moved = await tx.update(contentItems).set({ period: m, publishDate: null, updatedAt: new Date() })
         .where(and(eq(contentItems.clientId, clientId), inArray(contentItems.id, carry), inArray(contentItems.status, PLAN_OPEN))).returning({ id: contentItems.id })
       ids.push(...moved.map((r) => r.id))
+      await logEvents(tx, moved.map((r) => ({ itemId: r.id, type: 'edited', byUser: me.id, fields: ['Month'], note: `Moved to ${m.slice(0, 7)}` })))
     }
-    if (fd.get('spread') === 'on' && ids.length) { const days = spreadDays(m, ids.length); for (const [n, id] of ids.entries()) await tx.update(contentItems).set({ publishDate: days[n] }).where(eq(contentItems.id, id)) }
+    if (fd.get('spread') === 'on' && ids.length) {
+      const days = spreadDays(m, ids.length)
+      for (const [n, id] of ids.entries()) await tx.update(contentItems).set({ publishDate: days[n] }).where(eq(contentItems.id, id))
+      await logEvents(tx, ids.map((itemId, n) => ({ itemId, type: 'edited', byUser: me.id, fields: ['Publish date'], note: days[n] })))
+    }
   })
   return done(`${base}/${hub === 'seo' ? 'deliverables' : 'creative'}?m=${m.slice(0, 7)}`, `${rows.length} added${carry.length ? `, ${carry.length} moved in` : ''}${skipped ? ` · ${skipped} already used, skipped` : ''}`)
 }
@@ -242,27 +278,32 @@ export async function spreadAction(ids: string[], month: string, back: string) {
   const kinds = await db.select({ kind: contentItems.kind }).from(contentItems).where(inArray(contentItems.id, list))
   if (kinds.some((k) => !can(me, isMkt(k.kind) ? 'marketing' : 'publishing', 'edit'))) return fail(back, 'Setting dates needs Publishing: Edit.')
   const days = spreadDays(m, list.length)
-  for (const [n, id] of list.entries()) await db.update(contentItems).set({ publishDate: days[n], updatedAt: new Date() }).where(and(eq(contentItems.id, id), isNull(contentItems.publishDate)))
+  for (const [n, id] of list.entries()) {
+    const set = await db.update(contentItems).set({ publishDate: days[n], updatedAt: new Date() }).where(and(eq(contentItems.id, id), isNull(contentItems.publishDate))).returning({ id: contentItems.id })
+    if (set.length) await logEvent(db, { itemId: id, type: 'edited', byUser: me.id, fields: ['Publish date'], note: days[n] })
+  }
   return done(back, `${list.length} dated across the month`)
 }
 
 // a publish date from the Publishing page (approved items only: scheduled ones are already in WordPress)
 export async function setPublishDate(id: string, back: string, fd: FormData) {
-  await guard(id, (r) => r.publish)
+  const { me, it } = await guard(id, (r) => r.publish)
   const d = str(fd, 'date')
   if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(back, 'That isn’t a date.')
   const r = await db.update(contentItems).set({ publishDate: d || null, updatedAt: new Date() }).where(and(eq(contentItems.id, id), eq(contentItems.status, 'approved'))).returning({ id: contentItems.id })
   if (!r.length) return fail(back, 'Couldn’t change it: it may already be scheduled in WordPress.')
+  if ((it.publishDate ?? '') !== d) await logEvent(db, { itemId: id, type: 'edited', byUser: me.id, fields: ['Publish date'], note: d || 'removed' })
   return done(back, d ? 'Date set' : 'Date removed')
 }
 
 // the live address, from the deliverable page: publishers add it when the page goes up (they can't edit the deliverable)
 export async function setLiveUrl(id: string, fd: FormData) {
-  const { it } = await guard(id, (r) => r.publish || r.edit)
+  const { me, it } = await guard(id, (r) => r.publish || r.edit)
   if (it.kind === 'gbp' || isMkt(it.kind) || !['approved', 'scheduled', 'published', 'optimized'].includes(it.status)) return fail(itemHref(it), 'The live URL goes on once it’s approved.')
   const url = cleanUrl(str(fd, 'liveUrl').slice(0, 2000))
   if (!url || /\s/.test(url)) return fail(itemHref(it), 'Paste the page’s full web address.')
   await db.update(contentItems).set({ liveUrl: url, updatedAt: new Date() }).where(eq(contentItems.id, id))
+  if (url !== it.liveUrl) await logEvent(db, { itemId: id, type: 'live_url', byUser: me.id, note: url })
   return done(itemHref(it), 'Live URL saved')
 }
 

@@ -5,7 +5,7 @@ import { db } from '@/db'
 import { clients, pipelineDeals, clientMembers, contentItems, analyticsDaily, adMetricsDaily } from '@/db/schema'
 import { isMkt } from './format'
 
-const IN_PROGRESS = ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested', 'internal_qa', 'final_qa', 'client_review']
+const IN_PROGRESS = ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested', 'peer_qa', 'internal_qa', 'final_qa', 'client_review']
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 
 export type ClientRow = Awaited<ReturnType<typeof clientOverview>>[number]

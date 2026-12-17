@@ -41,12 +41,16 @@ async function main() {
   // what every team member could do before page access (migration 0014 gives existing team members the same)
   const asBefore: PageAccess = { clients: 'view', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'edit', publishing: 'edit', analytics: 'edit', pipeline: 'edit', marketing: 'edit' }
   const team = await db.insert(s.users).values([
-    { name: 'Jaden', email: 'jaden@whisselstrategies.com', username: 'jaden', agencyRole: 'super_admin', finalReviewer: true, ...signedIn },
-    { name: 'Mark', email: 'mark@whisselstrategies.com', username: 'mark', agencyRole: 'team', firstReviewer: true, pageAccess: presetAccess('management'), ...signedIn },
+    { name: 'Jaden', email: 'jaden@whisselstrategies.com', username: 'jaden', agencyRole: 'super_admin', ...signedIn },
+    { name: 'Mark', email: 'mark@whisselstrategies.com', username: 'mark', agencyRole: 'team', pageAccess: presetAccess('management'), ...signedIn },
     { name: 'Diego', email: 'diego@whisselstrategies.com', username: 'diego', agencyRole: 'team', marketingReviewer: true, pageAccess: asBefore, ...signedIn },
     { name: 'Alex', email: 'alex@whisselstrategies.com', username: 'alex', agencyRole: 'team', pageAccess: presetAccess('management'), ...signedIn },
   ]).returning()
   const [jaden, mark] = team
+  // who does each SEO check (Agency Hub → Workflows): Mark does QA2, Jaden Final QA; QA1 stays anyone with QA sign-off
+  // except the writer
+  await db.update(s.workflowSteps).set({ owner: { rule: 'users', users: [mark.id] } }).where(eq(s.workflowSteps.key, 'qa2'))
+  await db.update(s.workflowSteps).set({ owner: { rule: 'users', users: [jaden.id] } }).where(eq(s.workflowSteps.key, 'final_qa'))
 
   const today = new Date()
   for (const c of data.clients) {
@@ -143,11 +147,11 @@ function article(kw: string, client: string) {
 }
 
 async function seedDeliverables(c: Client, types: { kind: string; target?: number | null }[], team: User[]) {
-  const [jaden, mark, , alex] = team
+  const [jaden, mark, diego, alex] = team
   const now = new Date(), svc = SERVICE[c.slug] ?? c.name.split(' ')[0].toLowerCase() + ' services', site = (c.website ?? `https://${c.slug}.com`).replace(/\/$/, '')
   const months: [number, string[]][] = [[-2, ['published', 'published', 'optimized']], [-1, ['published', 'published', 'published', 'scheduled', 'optimized']],
-    [0, ['planned', 'drafting', 'needs_image', 'internal_qa', 'internal_qa', 'final_qa', 'qa_failed', 'client_review', 'changes_requested', 'approved', 'approved', 'scheduled', 'published', 'published']],
-    [1, ['planned', 'planned', 'drafting', 'drafting', 'internal_qa', 'internal_qa', 'final_qa', 'client_review', 'approved']]]
+    [0, ['planned', 'drafting', 'needs_image', 'peer_qa', 'internal_qa', 'internal_qa', 'final_qa', 'qa_failed', 'client_review', 'changes_requested', 'approved', 'approved', 'scheduled', 'published', 'published']],
+    [1, ['planned', 'planned', 'drafting', 'drafting', 'peer_qa', 'internal_qa', 'final_qa', 'client_review', 'approved']]]
   const usedKw = new Set<string>()
   for (const t of types) {
     const mk = MKT.includes(t.kind), pool = TOPICS[t.kind] ?? TOPICS.blog
@@ -161,7 +165,8 @@ async function seedDeliverables(c: Client, types: { kind: string; target?: numbe
         const live = ['published', 'optimized'].includes(status), written = !['planned'].includes(status), planned = dayIn(m, k, n)
         // live pieces went out on or before today
         const date = live && planned > iso(now) ? iso(new Date(now.getTime() - (1 + (k % 5)) * 864e5)) : planned
-        if (mk) { await seedCreative(c, t.kind, status === 'final_qa' ? 'client_review' : status, m, date, kw, site, team); continue }
+        // marketing has one QA step (Diego): QA1 and Final QA don't apply
+        if (mk) { await seedCreative(c, t.kind, status === 'final_qa' ? 'client_review' : status === 'peer_qa' ? 'internal_qa' : status, m, date, kw, site, team); continue }
         const title = t.kind === 'gbp' ? null : kw.replace(/(^|\s)\S/g, (x) => x.toUpperCase())
         const [it] = await db.insert(s.contentItems).values({
           clientId: c.id, kind: t.kind, status, period: m, slot: t.kind === 'gbp' ? k + 1 : null,
@@ -178,24 +183,28 @@ async function seedDeliverables(c: Client, types: { kind: string; target?: numbe
           publishedAt: live ? new Date(`${date}T16:00:00Z`) : null,
           createdBy: alex.id, createdAt: new Date(now.getTime() - (40 - off * 10) * 864e5), updatedAt: new Date(now.getTime() - Math.floor(rnd() * 6) * 864e5),
         }).returning()
-        // the trail it took to get here
+        // the trail it took to get here: Alex writes, Diego does QA1, Mark QA2, Jaden Final QA
         const at = (h: number) => new Date(now.getTime() - h * 3600e3)
-        const passedQa = ['final_qa', 'client_review', 'changes_requested', 'approved', 'scheduled', 'published', 'optimized'].includes(status)
-        const passedFinal = ['client_review', 'changes_requested', 'approved', 'scheduled', 'published', 'optimized'].includes(status)
-        if (passedQa) {
-          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'drafting', toStatus: 'internal_qa', byUser: alex.id, via: 'team', createdAt: at(120) })
-          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: mark.id, stage: 'qa', passed: true, createdAt: at(96) })
-          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'internal_qa', toStatus: 'final_qa', byUser: mark.id, via: 'qa', createdAt: at(96) })
+        await db.insert(s.itemEvents).values({ itemId: it.id, type: 'created', byUser: alex.id, createdAt: it.createdAt })
+        const later = ['client_review', 'changes_requested', 'approved', 'scheduled', 'published', 'optimized'], past = (l: string[]) => [...l, ...later].includes(status)
+        if (past(['peer_qa', 'internal_qa', 'final_qa', 'qa_failed'])) await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'drafting', toStatus: 'peer_qa', byUser: alex.id, via: 'team', createdAt: at(144) })
+        if (past(['internal_qa', 'final_qa', 'qa_failed'])) {
+          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: diego.id, stage: 'qa1', passed: true, createdAt: at(120) })
+          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'peer_qa', toStatus: 'internal_qa', byUser: diego.id, via: 'qa1', createdAt: at(120) })
         }
-        if (passedFinal) {
-          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: jaden.id, stage: 'final', passed: true, createdAt: at(72) })
-          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'final_qa', toStatus: c.seoClientApproval ? 'client_review' : 'approved', byUser: jaden.id, via: 'final', createdAt: at(72) })
+        if (past(['final_qa'])) {
+          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: mark.id, stage: 'qa2', passed: true, createdAt: at(96) })
+          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'internal_qa', toStatus: 'final_qa', byUser: mark.id, via: 'qa2', createdAt: at(96) })
+        }
+        if (past([])) {
+          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: jaden.id, stage: 'final_qa', passed: true, createdAt: at(72) })
+          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'final_qa', toStatus: c.seoClientApproval ? 'client_review' : 'approved', byUser: jaden.id, via: 'final_qa', createdAt: at(72) })
         }
         if (status === 'qa_failed') {
           const why = pick(WAITING_QA)
-          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: mark.id, stage: 'qa', passed: false, comment: why, createdAt: at(20) })
-          await db.insert(s.comments).values({ itemId: it.id, clientId: c.id, userId: mark.id, author: 'Mark', body: `QA: ${why}`, internal: true, createdAt: at(20) })
-          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'internal_qa', toStatus: 'qa_failed', byUser: mark.id, via: 'qa', createdAt: at(20) })
+          await db.insert(s.qaReviews).values({ itemId: it.id, clientId: c.id, reviewerId: mark.id, stage: 'qa2', passed: false, comment: why, createdAt: at(20) })
+          await db.insert(s.comments).values({ itemId: it.id, clientId: c.id, userId: mark.id, author: 'Mark', body: `QA2: ${why}`, internal: true, createdAt: at(20) })
+          await db.insert(s.statusLog).values({ itemId: it.id, fromStatus: 'internal_qa', toStatus: 'qa_failed', byUser: mark.id, via: 'qa2', createdAt: at(20) })
         }
         if (status === 'changes_requested') {
           const why = pick(CLIENT_ASK)

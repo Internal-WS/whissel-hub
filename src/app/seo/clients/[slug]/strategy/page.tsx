@@ -40,7 +40,7 @@ export default async function Strategy({ params, searchParams }: { params: Promi
       </summary>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="sm max-w-[70ch]">Makes a short version of this strategy. Every deliverable is checked against it when it’s sent to Mark, and the result shows in its AI notes.</p>
+          <p className="sm max-w-[70ch]">Makes a short version of this strategy. Every deliverable is checked against it when it’s sent to QA, and the result shows in its AI notes.</p>
           {brief && <p className="sm mt-1">Brief made {when(brief.updatedAt)}{brief.updatedBy ? ` by ${who(brief.updatedBy)}` : ' automatically'}{brief.editedByHand ? ' · edited by hand' : ''}</p>}
           {brief && brief.sourceHash !== hash && <p className="note-bad mt-2">The strategy has changed since this brief was made. Press AI checker to update it.</p>}
         </div>

@@ -2,14 +2,16 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { contentItems, clients, comments, qaReviews, approvals, statusLog, qaChecklists, tasks, pageMetrics, users } from '@/db/schema'
+import { contentItems, clients, comments, qaReviews, approvals, statusLog, qaChecklists, tasks, pageMetrics, users, itemEvents } from '@/db/schema'
 import { requireAgency, isSuperAdmin, can, homeFor, itemRights, canMove, hubPage, itemPage } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { queue } from '@/lib/seoData'
-import { canUndo } from '@/lib/workflow'
-import { shortDay } from '@/lib/format'
-import { HUB_BASE, KIND_PATH, PLAN_OPEN, QA1, QA2, QA1_NAME, QA2_NAME, MQA, MQA_NAME, hubOf, movesFor, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
+import { canUndo, flows, writersOf } from '@/lib/workflow'
+import { flowOf, flowChoices, stepOf, follow, submitTo, ownsStep, ownerText, writerOf, workStatuses } from '@/lib/flow'
+import { shortDay, longDay, shortUrl } from '@/lib/format'
+import { HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
 import { StatusPill, IndexPill, Stepper, Serp, Ext } from '@/components/seo'
+import { History, type HistoryEntry } from '@/components/History'
 import { MarketingView } from '@/components/MarketingView'
 import { Article } from '@/components/Article'
 import { articleFor, docImages } from '@/lib/article'
@@ -22,11 +24,14 @@ import { VISIBLE } from '@/lib/portal'
 import { ItemFields } from '@/components/ItemFields'
 import { Submit } from '@/components/Buttons'
 import { aiReady, itemText, lastAiReview, reviewHash } from '@/lib/aiReview'
-import { updateItem, deleteItem, addComment, aiCheckAction, moveAction, qaAction, finalAction, marketingQaAction, recordClientDecision, undoAction, setLiveUrl } from '@/actions/work'
+import { updateItem, deleteItem, addComment, addNote, aiCheckAction, moveAction, submitAction, reviewAction, marketingQaAction, recordClientDecision, undoAction, setLiveUrl } from '@/actions/work'
 
 export type ItemSP = { tab?: string; run?: string; c?: string; m?: string }
 
-// one deliverable, SEO or marketing: the work itself, its QA step, comments, tasks and history
+// QA sessions (?run=): the step key and the status that waits there
+const RUNS: Record<string, Record<string, string>> = { seo: { qa1: 'peer_qa', qa2: 'internal_qa', final_qa: 'final_qa' }, marketing: { qa: 'internal_qa' } }
+
+// one deliverable, SEO or marketing: the work itself, its QA step, comments, tasks and History
 export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   const me = await requireAgency()
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
@@ -37,43 +42,49 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   const rights = itemRights(me, i.kind, i.status)
   if (!rights.open) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
   const hub = hubOf(i.kind), base = HUB_BASE[hub], mk = hub === 'marketing'
-  const [notes, log, qas, apps, list, itemTasks, metrics, people, undo, ai, imgs, atts] = await Promise.all([
+  // its workflow (SEO) and the step it's at: who acts there, and where a pass or a send-back takes it
+  const all = await flows(), flow = mk ? null : flowOf(all, i), step = flow ? stepOf(flow, i.status) : null
+  const stage = mk ? (i.status === 'internal_qa' ? 'marketing' : null) : step?.stepType === 'review' && step.checklist ? step.key : null
+  const [notes, log, qas, apps, list, itemTasks, metrics, people, undo, ai, imgs, atts, events] = await Promise.all([
     db.select().from(comments).where(eq(comments.itemId, id)).orderBy(asc(comments.createdAt)),
     db.select().from(statusLog).where(eq(statusLog.itemId, id)).orderBy(asc(statusLog.id)),
     db.select().from(qaReviews).where(eq(qaReviews.itemId, id)).orderBy(asc(qaReviews.createdAt)),
     db.select().from(approvals).where(eq(approvals.itemId, id)).orderBy(asc(approvals.createdAt)),
-    db.select().from(qaChecklists).where(eq(qaChecklists.kind, i.kind)),
+    stage ? db.select().from(qaChecklists).where(and(eq(qaChecklists.kind, i.kind), eq(qaChecklists.stage, stage))) : Promise.resolve([]),
     isSuperAdmin(me) ? db.select().from(tasks).where(eq(tasks.itemId, id)).orderBy(asc(tasks.createdAt)) : Promise.resolve([]),
     i.liveUrl ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, c.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
-    db.select({ id: users.id, name: users.name, email: users.email }).from(users),
+    db.select({ id: users.id, name: users.name, email: users.email, agencyRole: users.agencyRole }).from(users),
     canUndo(me, i),
     mk ? Promise.resolve(null) : lastAiReview(db, id),
     itemImages(id, c.id),
     itemAttachments(id),
+    db.select().from(itemEvents).where(eq(itemEvents.itemId, id)).orderBy(asc(itemEvents.createdAt)),
   ])
   const who = (uid: string | null) => personName(people.find((p) => p.id === uid)) || 'Someone'
   const skipClient = mk ? c.marketingClientApproval === false : c.seoClientApproval === false, checklist = list[0]?.items ?? []
   const editing = sp.tab === 'edit' && rights.edit, here = `${base}/items/${id}`
-  const lastQa = qas.at(-1), lastApp = apps.at(-1)
+  const lastQa = qas.at(-1), lastApp = apps.at(-1), writer = writerOf(log, workStatuses(all))
+  const stageName = (k: string) => (k === 'marketing' ? MQA : qaStage(k)?.[1] ?? k)
   // the article (the editor's copy, or the Markdown read the same way) and image warnings, on the Images panel and with
   // the QA checklist (videos don't need a photo; images in the article count too)
   const article = ['ad', 'video', 'graphic', 'gbp'].includes(i.kind) ? null : articleFor(i), inArticle = docImages(article)
   const n = (k: number) => `${k} image${k === 1 ? '' : 's'}`, missingAlt = imgs.filter((x) => !x.alt).length, articleNoAlt = inArticle.filter((x) => !x.alt.trim()).length
   const imgWarn = [i.kind !== 'video' && !imgs.length && !inArticle.length && 'No image yet', missingAlt && `${n(missingAlt)} missing alt text`, articleNoAlt && `${n(articleNoAlt)} in the article missing alt text`].filter(Boolean) as string[]
   const imgNote = imgWarn.length ? <p className="note-warn m-0">{imgWarn.join(' · ')} (see <a href="#images">Images</a>)</p> : null
-  const run = sp.run === 'qa' || (sp.run === 'final' && !mk) ? sp.run : null
+  const run = sp.run && RUNS[hub][sp.run] ? sp.run : null
   const runFields = run ? <><input type="hidden" name="run" value={run} /><input type="hidden" name="c" value={sp.c ?? ''} /><input type="hidden" name="m" value={sp.m ?? ''} /></> : null
 
-  // a QA session: where this item sits in the queue
+  // a QA session: where this item sits among the ones waiting at this step that this person can check
   let runBar = null
   if (run) {
     const m = toPeriod(sp.m)
-    const q = (await queue([run === 'qa' ? 'internal_qa' : 'final_qa'], hub)).filter((r) => (!sp.c || r.clientSlug === sp.c) && (!m || r.period === m))
+    let q = (await queue([RUNS[hub][run]], hub)).filter((r) => (!sp.c || r.clientSlug === sp.c) && (!m || r.period === m))
+    if (!mk) { const ws = await writersOf(q.map((r) => r.id), all); q = q.filter((r) => { const f = flowOf(all, r), st = f && stepOf(f, r.status); return !!st && ownsStep(me, st, ws.get(r.id) ?? null) }) }
     const at = q.findIndex((r) => r.id === id), next = q[at + 1] ?? (at > 0 ? q[0] : null)
     const keep = `run=${run}&c=${encodeURIComponent(sp.c ?? '')}&m=${encodeURIComponent(sp.m ?? '')}`
     if (at >= 0) runBar = (
       <div className="panel mb-4 flex flex-wrap items-center justify-between gap-3 border-orange py-3">
-        <div><b>{mk ? MQA : run === 'qa' ? QA1 : QA2} session</b> <span className="sm">· {at + 1} of {q.length} waiting</span></div>
+        <div><b>{mk ? MQA : stageName(run)} session</b> <span className="sm">· {at + 1} of {q.length} waiting for you</span></div>
         <div className="flex gap-2">{next && next.id !== id && <Link href={`${base}/items/${next.id}?${keep}`} className="btn btn-sm">Skip for now →</Link>}<Link href={`${base}/qa?stage=${run}${sp.c ? `&c=${sp.c}` : ''}${sp.m ? `&m=${sp.m}` : ''}`} className="btn btn-sm btn-ghost">Exit</Link></div>
       </div>
     )
@@ -93,30 +104,31 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
         </form>
       </ActionBox>
     )
-    if (i.status === 'internal_qa' && !(me.firstReviewer && rights.signoff)) return <ActionBox title={`Waiting for ${QA1_NAME}`} quiet><p className="sm">It moves to {QA2_NAME} once {QA1_NAME} passes it.</p></ActionBox>
-    if (i.status === 'internal_qa') return (
-      <ActionBox title={QA1}>
-        <form action={qaAction.bind(null, id)} className="grid gap-3">
-          {runFields}
-          {imgNote}
-          <div className="grid gap-2">{checklist.map((x, n) => <label key={n} className="chk"><input type="checkbox" name="tick" value={n} />{x}</label>)}</div>
-          <label>Notes for the writer<textarea name="comment" rows={3} placeholder="Required if you send it back" /></label>
-          <div className="flex flex-wrap gap-2"><Submit name="decision" value="pass">Pass to {QA2_NAME}</Submit><Submit name="decision" value="fail" className="btn btn-danger">Send back to writer</Submit></div>
-        </form>
-      </ActionBox>
-    )
-    if (i.status === 'final_qa' && !(me.finalReviewer && rights.signoff)) return <ActionBox title={`Waiting for ${QA2_NAME}`} quiet><p className="sm">Passed {QA1_NAME}. {skipClient ? `${QA2_NAME}’s approval is final: this client doesn’t approve SEO work.` : `It goes to the client once ${QA2_NAME} approves it.`}</p></ActionBox>
-    if (i.status === 'final_qa') return (
-      <ActionBox title={QA2}>
-        <form action={finalAction.bind(null, id)} className="grid gap-3">
-          {runFields}
-          {imgNote}
-          <label>Notes<textarea name="comment" rows={3} placeholder="Required if you send it back" /></label>
-          <div className="flex flex-wrap gap-2"><Submit name="decision" value="pass">{skipClient ? 'Approve' : 'Approve and send to client'}</Submit><Submit name="decision" value="fail" className="btn btn-danger">Send back to writer</Submit></div>
-          {skipClient && <p className="sm">{c.name} doesn’t approve SEO work, so your approval is final.</p>}
-        </form>
-      </ActionBox>
-    )
+    // QA1, QA2 and Final QA: the step's owners pass it on or send it back (the workflow says where each goes)
+    if (flow && step?.stepType === 'review') {
+      const pass = follow(flow, step, 'pass', skipClient), then = pass ? (pass.step.stepType === 'client' ? 'the client' : pass.step.stepType === 'review' ? pass.step.label : 'approved') : null
+      if (!(rights.signoff && ownsStep(me, step, writer))) {
+        const why = me.id === writer && step.owner.rule === 'signoff_not_author' ? `You sent it to QA, so someone else does ${step.label}.`
+          : `${ownerText(step, who, writer)} ${step.owner.rule === 'users' && step.owner.users?.length === 1 ? 'does' : 'can do'} this check.`
+        return <ActionBox title={`Waiting for ${step.label}`} quiet><p className="sm">{why}{then && ` Then it goes to ${then}.`}{pass?.skipped && ` ${c.name} doesn’t approve SEO work.`}</p></ActionBox>
+      }
+      return (
+        <ActionBox title={step.label}>
+          <form action={reviewAction.bind(null, id, step.key)} className="grid gap-3">
+            {runFields}
+            {imgNote}
+            {checklist.length > 0 && <div className="grid gap-2">{checklist.map((x, n) => <label key={n} className="chk"><input type="checkbox" name="tick" value={n} />{x}</label>)}</div>}
+            {step.checklist && !checklist.length && <p className="sm">No checklist for this type yet. A super admin can add one on Workflows.</p>}
+            <label>Notes for the writer<textarea name="comment" rows={3} placeholder="Required if you send it back" /></label>
+            <div className="flex flex-wrap gap-2">
+              <Submit name="decision" value="pass">{!pass ? 'Pass' : pass.skipped || pass.step.stepType === 'ship' ? 'Approve' : pass.step.stepType === 'client' ? 'Approve and send to the client' : `Pass to ${pass.step.label}`}</Submit>
+              <Submit name="decision" value="fail" className="btn btn-danger">Send back to the writer</Submit>
+            </div>
+            {pass?.skipped && <p className="sm">{c.name} doesn’t approve SEO work, so this approval is final.</p>}
+          </form>
+        </ActionBox>
+      )
+    }
     if (i.status === 'client_review') return (
       <ActionBox title={`With ${c.name}`} quiet>
         {!rights.client ? <p className="sm">The client approves this in their portal.</p> : <>
@@ -127,13 +139,22 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
         </form></>}
       </ActionBox>
     )
-    const moves = movesFor(i.status, i.kind).filter(([to]) => canMove(rights, to))
-    if (!moves.length) return null
+    // sending it on from writing: where the workflow says (QA1, or back to the client after their changes); Diego for marketing
+    const target = !SUBMIT_FROM.includes(i.status) || !rights.edit ? null : mk ? { label: MQA, client: false } : (() => {
+      const t = flow && submitTo(flow, i.status, skipClient)
+      return t ? { label: t.step.stepType === 'client' ? 'the client' : t.step.label, client: t.step.stepType === 'client' } : null
+    })()
+    const submit = target && (target.client ? 'Revised: send to the client' : i.status === 'qa_failed' ? `Fixed: send to ${target.label} again` : i.status === 'changes_requested' ? `Revised: send to ${target.label}` : `Send to ${target.label}`)
+    const moves = movesFor(i.status).filter(([to]) => canMove(rights, to))
+    if (!moves.length && !submit) return null
     return (
       <ActionBox title="Next step" quiet={!['qa_failed', 'changes_requested'].includes(i.status)}>
-        {i.status === 'qa_failed' && lastQa?.comment && <p className="note-bad mb-3"><b>{lastQa.stage === 'final' ? QA2 : lastQa.stage === 'marketing' ? MQA : QA1}:</b> {lastQa.comment}</p>}
+        {i.status === 'qa_failed' && lastQa?.comment && <p className="note-bad mb-3"><b>{stageName(lastQa.stage)}:</b> {lastQa.comment}</p>}
         {i.status === 'changes_requested' && lastApp?.comment && <p className="note-bad mb-3"><b>Client:</b> {lastApp.comment}</p>}
-        <div className="flex flex-wrap gap-2">{moves.map(([to, label], n) => <form key={to} action={moveAction.bind(null, id, to)}><Submit className={`btn btn-sm ${n === 0 ? 'btn-primary' : ''}`}>{label}</Submit></form>)}</div>
+        <div className="flex flex-wrap gap-2">
+          {submit && <form action={submitAction.bind(null, id)}><Submit className="btn btn-sm btn-primary">{submit}</Submit></form>}
+          {moves.map(([to, label], n) => <form key={to} action={moveAction.bind(null, id, to)}><Submit className={`btn btn-sm ${n === 0 && !submit ? 'btn-primary' : ''}`}>{label}</Submit></form>)}
+        </div>
         {['approved', 'scheduled'].includes(i.status) && !i.liveUrl && i.kind !== 'gbp' && !mk && rights.publish && (
           <form action={setLiveUrl.bind(null, id)} className="mt-3 grid gap-2">
             <label className="text-sm">Live URL <span className="sm font-normal">needed before it’s marked published</span><input name="liveUrl" type="url" required maxLength={2000} placeholder="https://" /></label>
@@ -144,13 +165,11 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
     )
   })()
 
-  const history = [
-    ...log.map((e) => ({ at: e.createdAt, text: `${e.fromStatus ? statusLabel(e.fromStatus, i.kind) + ' → ' : ''}${statusLabel(e.toStatus, i.kind)}${e.byUser ? ` · ${who(e.byUser)}` : ''}${e.undone ? ' (undone)' : ''}` })),
-    ...qas.map((x) => ({ at: x.createdAt, text: `${x.stage === 'final' ? QA2 : x.stage === 'marketing' ? MQA : QA1} ${x.passed ? 'passed' : 'sent back'}${x.comment ? `: ${x.comment}` : ''}` })),
-    ...apps.map((a) => ({ at: a.createdAt, text: `Client ${a.decision === 'approved' ? 'approved' : 'asked for changes'}${a.comment ? `: ${a.comment}` : ''}` })),
-    { at: i.createdAt, text: 'Added' },
-  ].sort((a, b) => b.at.getTime() - a.at.getTime())
+  const history = historyOf({ i, events, log, qas, apps, who, team: (uid) => !!people.find((p) => p.id === uid)?.agencyRole, stageName })
   const P = metrics[0]
+  // the progress line: the workflow's steps (the client's skipped when they don't approve this work); marketing's own
+  const line = mk ? { steps: MKT_STEPS.filter(([k]) => !(skipClient && k === 'client')), current: mktStep(i.status) }
+    : { steps: (flow?.steps ?? []).filter((s) => !(s.optional && skipClient)).map((s) => [s.key, s.label] as const), current: step?.key }
 
   return (
     <>
@@ -160,12 +179,13 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
         <h1 className="m-0 text-[clamp(32px,3.6vw,46px)]">{itemName(i)}</h1>
         <div className="flex items-center gap-2">{undo && <form action={undoAction.bind(null, id)}><Submit className="btn btn-sm">↶ Undo</Submit></form>}<StatusPill status={i.status} kind={i.kind} />{i.kind !== 'gbp' && !mk && i.indexStatus !== 'unknown' && <IndexPill status={i.indexStatus} />}</div>
       </div>
-      <Stepper status={i.status} skipClient={skipClient} mkt={mk} />
+      {line.steps.length > 0 && <Stepper steps={line.steps} current={line.current} back={['qa_failed', 'changes_requested'].includes(i.status)} />}
+      {flow && <p className="sm -mt-3 mb-4">{flow.name} workflow{flow.version > 1 ? `, version ${flow.version}` : ''}{!step && ` · “${statusLabel(i.status)}” isn’t one of its steps`}</p>}
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_360px]">
         <div className="grid gap-4">
           {editing ? (
             <form action={updateItem.bind(null, id)} className="panel grid gap-4">
-              <ItemFields kind={i.kind} i={i} clientId={c.id} doc={article} />
+              <ItemFields kind={i.kind} i={i} clientId={c.id} doc={article} workflows={PLAN_OPEN.includes(i.status) ? flowChoices(all, i.kind).map((f) => ({ key: f.key, name: f.name })) : undefined} workflow={flow?.key} />
               <div className="flex flex-wrap gap-2"><Submit>Save changes</Submit><Link href={here} className="btn">Cancel</Link></div>
             </form>
           ) : (
@@ -213,7 +233,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
                   {ai.verdict === 'verified'
                     ? <p className="m-0 font-bold text-green">✓ Verified</p>
                     : <ul className="m-0 grid gap-2 p-0">{ai.notes.map((n, k) => <li key={k} className="list-none rounded-lg bg-[#1b1b1b] px-3 py-2 text-sm"><span className={`pill mr-1.5 ${n.level === 'fix' ? 'pill-red' : 'pill-orange'}`}>{n.level === 'fix' ? 'Fix' : 'Check'}</span>{n.note}</li>)}</ul>}
-                  <p className="mt-2 text-xs text-muted">Checked against the strategy {when(ai.createdAt)}{ai.requestedBy ? ` by ${who(ai.requestedBy)}` : ', automatically when it went to Mark'}{ai.contentHash !== reviewHash(i) ? ' · it has changed since' : ''}</p>
+                  <p className="mt-2 text-xs text-muted">Checked against the strategy {when(ai.createdAt)}{ai.requestedBy ? ` by ${who(ai.requestedBy)}` : ', automatically when it went to QA'}{ai.contentHash !== reviewHash(i) ? ' · it has changed since' : ''}</p>
                 </>
               ) : <p className="sm">{itemText(i) ? 'Not checked yet.' : 'Nothing to check until there’s text.'}</p>}
               {itemText(i) && (rights.edit || rights.signoff) && (aiReady()
@@ -238,14 +258,65 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
             {!itemTasks.length && <p className="sm">No tasks for this one.</p>}
             <Link href={`${base}/tasks?new=1&item=${id}`} className="btn btn-sm mt-2">+ Add a task</Link>
           </section>}
-          <details className="sidebox">
-            <summary className="boxh m-0 cursor-pointer">History ({history.length})</summary>
-            <ul className="mt-3 grid gap-1.5">{history.map((h, n) => <li key={n} className="text-[13px] text-muted"><b className="text-ink">{when(h.at)}</b> · {h.text}</li>)}</ul>
-          </details>
         </aside>
       </div>
+      <History entries={history} note={rights.comment ? addNote.bind(null, id) : undefined} />
     </>
   )
+}
+
+type Ev = typeof itemEvents.$inferSelect
+type Log = typeof statusLog.$inferSelect
+type Qa = typeof qaReviews.$inferSelect
+type App = typeof approvals.$inferSelect
+const lower = (l: string) => (/^[A-Z]{2}/.test(l) ? l : l[0].toLowerCase() + l.slice(1))
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+const REVIEWED = ['qa1', 'qa2', 'final_qa', 'marketing', 'review']
+
+// the History: its own events, status moves, QA decisions and client decisions, as one list
+function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
+  i: typeof contentItems.$inferSelect; events: Ev[]; log: Log[]; qas: Qa[]; apps: App[]
+  who: (uid: string | null) => string; team: (uid: string | null) => boolean; stageName: (k: string) => string
+}): HistoryEntry[] {
+  const label = (s: string) => statusLabel(s, i.kind)
+  const by = (e: { byUser: string | null; byName?: string | null }) => (e.byUser ? who(e.byUser) : e.byName ?? null)
+  const out: HistoryEntry[] = events.map((e) => {
+    const f = e.fields ?? []
+    const text = e.type === 'created' ? (e.byName ? `Imported from ${e.byName}` : e.note === 'Monthly plan' ? 'Added in the monthly plan' : e.note ? `Added, on ${e.note}` : 'Added')
+      : e.type === 'edited' && f.length === 1 && f[0] === 'Publish date' && e.note ? (e.note === 'removed' ? 'Removed the publish date' : `Set the publish date to ${longDay(e.note)}`)
+      : e.type === 'edited' && f.length === 1 && f[0] === 'Month' && e.note?.startsWith('Moved to ') ? `Moved to ${monthLabel(`${e.note.slice(9)}-01`)}`
+      : e.type === 'edited' ? `Changed ${listOf(f.map(lower))}`
+      : e.type === 'note' ? 'Note'
+      : e.type === 'image_added' ? `Added an image${e.note ? `: ${e.note}` : ''}`
+      : e.type === 'image_removed' ? `Removed an image${e.note ? `: ${e.note}` : ''}`
+      : e.type === 'file_added' ? `Attached ${e.note ?? 'a file'}`
+      : e.type === 'file_removed' ? `Removed the attachment ${e.note ?? ''}`.trim()
+      : e.type === 'live_url' ? `Live URL set to ${shortUrl(e.note)}`
+      : e.type === 'workflow' ? `Moved to the ${e.note} workflow` : e.type
+    return { at: e.createdAt, text, who: by(e), detail: e.type === 'note' ? e.note : null, tone: e.type === 'note' ? 'note' : null }
+  })
+  for (const e of log) {
+    // a QA or client decision shows as its review below; one that was taken back shows here, struck out
+    if (REVIEWED.includes(e.via ?? '') && !e.undone) continue
+    const from = e.fromStatus, to = e.toStatus
+    const text = e.via === 'sheets' ? `Status set to ${label(to)}`
+      : ['published', 'scheduled', 'optimized'].includes(to) ? `Marked ${label(to).toLowerCase()}`
+      : from && ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested'].includes(from) && ['peer_qa', 'internal_qa', 'final_qa'].includes(to) ? `Sent to ${label(to)}`
+      : from === 'changes_requested' && to === 'client_review' ? 'Sent the revision to the client'
+      : `Moved from ${from ? label(from) : 'nothing'} to ${label(to)}`
+    out.push({ at: e.createdAt, text, who: e.via === 'sheets' ? 'Google Sheets' : e.byUser ? who(e.byUser) : null, undone: e.undone })
+  }
+  for (const q of qas) {
+    const ticks = Object.keys(q.checklist ?? {}).length
+    out.push({ at: q.createdAt, text: `${stageName(q.stage)} ${q.passed ? 'passed' : 'sent it back'}${q.passed && ticks ? ` (${ticks} checks)` : ''}`, who: q.reviewerId ? who(q.reviewerId) : null, detail: q.comment, tone: q.passed ? 'good' : 'bad' })
+  }
+  for (const a of apps) {
+    const ok = a.decision === 'approved', mine = a.userId && team(a.userId)
+    out.push({ at: a.createdAt, text: mine ? `Recorded the client’s ${ok ? 'approval' : 'change request'}` : ok ? 'Client approved' : 'Client asked for changes', who: a.userId ? who(a.userId) : 'Client', detail: a.comment, tone: ok ? 'good' : 'bad' })
+  }
+  // older deliverables have no "added" event: their creation time stands in
+  if (!events.some((e) => e.type === 'created')) out.push({ at: i.createdAt, text: i.importKey ? 'Imported from Google Sheets' : 'Added', who: i.createdBy ? who(i.createdBy) : null })
+  return out
 }
 
 function ActionBox({ title, quiet, children }: { title: string; quiet?: boolean; children: React.ReactNode }) {

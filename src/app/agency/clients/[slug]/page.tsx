@@ -7,7 +7,7 @@ import { performance } from '@/lib/data'
 import { KIND_LABEL, compact, isMkt, money } from '@/lib/format'
 import { Stat } from '@/components/Stat'
 
-const STAGES_SEO = [['Writing', ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested']], ['Mark - QA', ['internal_qa']], ['Jaden - QA', ['final_qa']], ['Client', ['client_review']]] as const
+const STAGES_SEO = [['Writing', ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested']], ['QA1', ['peer_qa']], ['QA2', ['internal_qa']], ['Final QA', ['final_qa']], ['Client', ['client_review']]] as const
 const STAGES_MKT = [['Creating', ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested']], ['Diego - QA', ['internal_qa']], ['Client', ['client_review']], ['To launch', ['approved', 'scheduled']]] as const
 
 export default async function Overview({ params }: { params: Promise<{ slug: string }> }) {
@@ -32,7 +32,7 @@ export default async function Overview({ params }: { params: Promise<{ slug: str
       <h2>{title}</h2>
       {list.length ? <>
         <ul className="m-0 list-none p-0">{list.map((t) => <li key={t.kind} className="flex justify-between border-b border-line py-1.5 text-sm"><span>{KIND_LABEL[t.kind] ?? t.kind}</span><b>{t.target ? `${t.target}/mo` : '—'}</b></li>)}</ul>
-        <div className="mt-3 grid grid-cols-4 gap-2">{stages.map(([l, sts]) => <div key={l} className="grid place-items-center rounded-lg border border-line py-2.5"><b className="font-display text-3xl font-normal">{cnt(mk, sts)}</b><span className="text-[11px] uppercase tracking-wide text-muted">{l}</span></div>)}</div>
+        <div className={`mt-3 grid gap-2 ${stages.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>{stages.map(([l, sts]) => <div key={l} className="grid place-items-center rounded-lg border border-line py-2.5"><b className="font-display text-3xl font-normal">{cnt(mk, sts)}</b><span className="text-[11px] uppercase tracking-wide text-muted">{l}</span></div>)}</div>
         <p className="sm mt-3 mb-0">{note}</p>
       </> : <p className="sm">{client.name} doesn’t use this yet.{can(me, 'clients', 'edit') && <> Tick its deliverables on <Link href={`${base}/settings`}>Settings</Link>.</>}</p>}
     </section>

@@ -73,7 +73,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
         <dl className="grid gap-2 sm:grid-cols-2">
           {ROLES.map((r) => <div key={r.key}><dt className="font-bold">{r.label}</dt><dd className="sm m-0">{r.hint}</dd></div>)}
         </dl>
-        <p className="sm mt-3 mb-0">What each team member can open and do is set on <Link href="/agency/users/access">Page access</Link>. QA steps (first reviewer, final reviewer, marketing reviewer) are set on each team member’s page; signing off takes both. Clients only see work that has passed internal QA.</p>
+        <p className="sm mt-3 mb-0">What each team member can open and do is set on <Link href="/agency/users/access">Page access</Link>. Who does each SEO check (QA1, QA2, Final QA) is set on <Link href="/agency/workflows">Workflows</Link>, and the marketing reviewer on each team member’s page; passing or sending back also takes QA: Sign off. Clients only see work that has passed internal QA.</p>
       </section>
     </>
   )

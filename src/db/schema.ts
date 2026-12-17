@@ -27,8 +27,7 @@ export const users = pgTable('users', {
   agencyRole: agencyRole('agency_role'),
   // the team's level on each page (src/lib/access.ts), set by super admins on the Page access page; missing = no access
   pageAccess: jsonb('page_access').$type<PageAccess>().notNull().default(sql`'{}'::jsonb`),
-  firstReviewer: boolean('first_reviewer').notNull().default(false), // SEO QA step 1 (Mark)
-  finalReviewer: boolean('final_reviewer').notNull().default(false), // SEO QA step 2 (Jaden)
+  // SEO QA steps belong to workflows now (workflow_steps.owner, Agency Hub → Workflows); marketing keeps one reviewer
   marketingReviewer: boolean('marketing_reviewer').notNull().default(false), // Marketing QA (Diego)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -144,7 +143,7 @@ export type ArticleMark = { type: string; attrs?: Record<string, unknown> }
 export type ArticleNode = { type: string; attrs?: Record<string, unknown>; content?: ArticleNode[]; marks?: ArticleMark[]; text?: string }
 export type ArticleDoc = { type: 'doc'; content: ArticleNode[]; md?: string } // md: fingerprint of the Markdown in `content` it was saved with
 
-// status only changes through src/lib/workflow.ts, which enforces the QA order (writer → Mark → Jaden → client)
+// status only changes through src/lib/workflow.ts, which enforces the QA order its workflow sets (SEO: writer → QA1 → QA2 → Final QA → client; marketing: writer → Diego → client)
 export const contentItems = pgTable('content_items', {
   id: uuid('id').primaryKey().defaultRandom(),
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
@@ -169,6 +168,11 @@ export const contentItems = pgTable('content_items', {
   indexStatus: text('index_status').notNull().default('unknown'),
   publishDate: date('publish_date'),
   publishedAt: timestamp('published_at', { withTimezone: true }),
+  // the route it takes (SEO deliverables; marketing has none yet). It stays on the version it started on, and step_id
+  // always matches status: a database trigger (migration 0015) sets both, so every writer (hub, imports, jobs) agrees.
+  workflowId: uuid('workflow_id').references(() => workflows.id, { onDelete: 'set null' }),
+  workflowVersion: integer('workflow_version'),
+  stepId: uuid('step_id').references(() => workflowSteps.id, { onDelete: 'set null' }),
   importKey: text('import_key'), // where the Google Sheets import found it, so a re-run updates instead of duplicating
   importedAt: timestamp('imported_at', { withTimezone: true }), // last time the sheets sync wrote it; updatedAt after this = edited in the hub
   createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
@@ -177,11 +181,82 @@ export const contentItems = pgTable('content_items', {
 }, (t) => [index('content_items_client').on(t.clientId, t.status), index('content_items_status').on(t.status), index('content_items_period').on(t.clientId, t.period),
   uniqueIndex('content_items_import').on(t.clientId, t.importKey).where(sql`${t.importKey} is not null`)])
 
-// what each QA reviewer ticks, per content type
+// what each QA reviewer ticks, per content type and QA step: 'qa1', 'qa2' (SEO), 'marketing' (Diego). Every box must be
+// ticked to pass. Super admins edit them in Agency Hub → Workflows.
 export const qaChecklists = pgTable('qa_checklists', {
-  kind: text('kind').primaryKey(),
+  kind: text('kind').notNull(),
+  stage: text('stage').notNull(),
   items: text('items').array().notNull(),
+}, (t) => [primaryKey({ columns: [t.kind, t.stage] })])
+
+// ───────────────────────────────────────────── workflows (docs/SEO-SOP-SPEC.md section 6; src/lib/flow.ts reads them)
+// The route a deliverable takes: steps, each with an owner and the statuses an item shows while it's there, and the moves
+// between them (pass, fail, client changes). Steps and moves belong to a version; a deliverable finishes on the version it
+// started on. Owners and checklists are settings, changed in place on the live version (Agency Hub → Workflows); changing
+// the steps themselves will make a new version (the workflow builder, stage 5).
+export const workflows = pgTable('workflows', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull().unique(), // 'content', 'refresh', 'gbp'
+  name: text('name').notNull(),
+  description: text('description'),
+  kinds: text('kinds').array().notNull().default(sql`'{}'::text[]`), // the deliverable types that start on it
+  liveVersion: integer('live_version').notNull().default(1),
+  position: integer('position').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const workflowVersions = pgTable('workflow_versions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workflowId: uuid('workflow_id').notNull().references(() => workflows.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull(),
+  status: text('status').notNull().default('live'), // 'draft' | 'live' | 'retired'; every published version is kept
+  note: text('note'),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('workflow_versions_number').on(t.workflowId, t.version)])
+
+// who acts at a step: the deliverable's editors (page access), anyone with QA: Sign off except the writer, named people
+// (who need QA: Sign off too), the client's approvers, or whoever has Publishing: Edit
+export type StepOwner = { rule: 'editors' | 'signoff_not_author' | 'users' | 'client' | 'publishers'; users?: string[] }
+
+export const workflowSteps = pgTable('workflow_steps', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  versionId: uuid('version_id').notNull().references(() => workflowVersions.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(), // the same in every version: plan, produce, qa1, qa2, final_qa, client, ship, live
+  position: integer('position').notNull(),
+  lane: text('lane').notNull(), // the spec's board column: trigger, produce, qa0, qa1, qa2, final_qa, client_approval, ship, qa3, close
+  label: text('label').notNull(),
+  description: text('description'),
+  stepType: text('step_type').notNull(), // work | review | client | ship | done
+  statuses: text('statuses').array().notNull(), // the item's status while it's here; the first is the one it arrives with
+  owner: jsonb('owner').$type<StepOwner>().notNull(),
+  checklist: boolean('checklist').notNull().default(false), // review steps: the type's checklist for this step, all ticked to pass
+  optional: boolean('optional').notNull().default(false), // the client step: skipped when the client doesn't approve this work
+}, (t) => [uniqueIndex('workflow_steps_key').on(t.versionId, t.key)])
+
+export const workflowTransitions = pgTable('workflow_transitions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  versionId: uuid('version_id').notNull().references(() => workflowVersions.id, { onDelete: 'cascade' }),
+  fromStep: uuid('from_step').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
+  toStep: uuid('to_step').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(), // 'pass' | 'fail' (QA sends it back) | 'client_changes'
+  status: text('status'), // the status it lands with, when not the step's first: qa_failed, changes_requested
+  label: text('label').notNull(),
+}, (t) => [index('workflow_transitions_from').on(t.fromStep)])
+
+// a deliverable's History, besides status moves, QA reviews and client decisions (they have their own tables): added,
+// edited (which fields), notes, images, files, the live URL. Team only, never shown in the portal. src/lib/events.ts writes it.
+export const itemEvents = pgTable('item_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  itemId: uuid('item_id').notNull().references(() => contentItems.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(), // created | edited | note | image_added | image_removed | file_added | file_removed | live_url | workflow
+  byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
+  byName: text('by_name'), // when no person did it: 'Google Sheets import', 'Google Docs import'
+  fields: text('fields').array(), // edited: the fields that changed, by their labels
+  note: text('note'), // a team note, or the detail (a file name, an address, a date)
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('item_events_item').on(t.itemId, t.createdAt)])
 
 // every internal QA pass or fail, kept forever
 export const qaReviews = pgTable('qa_reviews', {
@@ -189,7 +264,7 @@ export const qaReviews = pgTable('qa_reviews', {
   itemId: uuid('item_id').notNull().references(() => contentItems.id, { onDelete: 'cascade' }),
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
   reviewerId: text('reviewer_id').references(() => users.id, { onDelete: 'set null' }),
-  stage: text('stage').notNull(), // 'qa' (Mark), 'final' (Jaden), 'marketing' (Diego)
+  stage: text('stage').notNull(), // the step's key: 'qa1', 'qa2', 'final_qa' (SEO workflows), or 'marketing' (Diego)
   passed: boolean('passed').notNull(),
   checklist: jsonb('checklist').$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
   comment: text('comment'),
@@ -205,7 +280,7 @@ export const aiReviews = pgTable('ai_reviews', {
   notes: jsonb('notes').$type<{ level: 'fix' | 'check'; note: string }[]>().notNull().default(sql`'[]'::jsonb`),
   contentHash: text('content_hash').notNull(), // what was checked, so the nightly run skips unchanged work
   model: text('model').notNull(),
-  requestedBy: text('requested_by').references(() => users.id, { onDelete: 'set null' }), // null = automatic, when it was sent to Mark
+  requestedBy: text('requested_by').references(() => users.id, { onDelete: 'set null' }), // null = automatic, when it was sent to QA1
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('ai_reviews_item').on(t.itemId, t.createdAt)])
 
@@ -241,7 +316,7 @@ export const statusLog = pgTable('status_log', {
   fromPublishDate: date('from_publish_date'),
   fromLiveUrl: text('from_live_url'),
   byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
-  via: text('via'),
+  via: text('via'), // 'team' (by hand), a review step's key ('qa1', 'qa2', 'final_qa', 'marketing'), 'review' (client), 'sheets'
   undone: boolean('undone').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('status_log_item').on(t.itemId, t.id)])

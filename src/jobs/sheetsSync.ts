@@ -5,10 +5,12 @@
 //   (updated_at after imported_at): then only empty fields are filled, and nothing the hub has is overwritten.
 // - Status follows the sheet until someone changes it in the hub (a status_log entry not made by the sync).
 //   Status changes made by the sync are written to status_log with via 'sheets', so they show in the history.
+// - Rows it adds and fields it changes are written to each deliverable's History (item_events) as by "Google Sheets".
 // - Rows removed from a sheet are left in the hub.
 import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm'
 import { clients, contentItems, statusLog } from '../db/schema'
 import { db, chunks } from './common'
+import { changedFields, logEvents, type ItemEvent } from '../lib/events'
 import { clientSheets, matchClient, readClientSheet, type Row } from './sheets'
 
 const LIVE = ['published', 'optimized']
@@ -57,8 +59,11 @@ export async function syncSheets(opts: { write: boolean; only?: string; log?: (l
 
     const now = new Date()
     await db.transaction(async (tx) => {
-      for (const part of chunks(fresh, 500))
-        await tx.insert(contentItems).values(part.map((r) => ({ clientId: c.id, importKey: r.key, ...fields(r), status: r.status, importedAt: now, updatedAt: now })))
+      const events: ItemEvent[] = []
+      for (const part of chunks(fresh, 500)) {
+        const made = await tx.insert(contentItems).values(part.map((r) => ({ clientId: c.id, importKey: r.key, ...fields(r), status: r.status, importedAt: now, updatedAt: now }))).returning({ id: contentItems.id })
+        events.push(...made.map((m) => ({ itemId: m.id, type: 'created', byName: 'Google Sheets', createdAt: now })))
+      }
       for (const r of rows) {
         const it = byKey.get(r.key)
         if (!it) continue
@@ -78,11 +83,14 @@ export async function syncSheets(opts: { write: boolean; only?: string; log?: (l
           res.statusChanged++
         }
         if (Object.keys(set).length) res.updated++
+        const changed = changedFields(it.kind, it, set)
+        if (changed.length) events.push({ itemId: it.id, type: 'edited', fields: changed, byName: 'Google Sheets', createdAt: now })
         // unedited: stamp it synced, so a later hub edit can be told apart. Edited: leave both times alone,
         // or the next run would take it for unedited and overwrite the hub's changes.
         if (!edited) await tx.update(contentItems).set({ ...set, importedAt: now, updatedAt: now }).where(eq(contentItems.id, it.id))
         else if (Object.keys(set).length) await tx.update(contentItems).set(set).where(eq(contentItems.id, it.id))
       }
+      await logEvents(tx, events)
     })
   }
   return res

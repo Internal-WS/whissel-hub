@@ -15,8 +15,8 @@ export { can, homeFor, hubLinks, itemRights, canMove, hubPage, itemPage, type Pa
 export const userColumns = {
   id: users.id, name: users.name, email: users.email, username: users.username, mustChangePassword: users.mustChangePassword,
   passwordChangedAt: users.passwordChangedAt, sessionVersion: users.sessionVersion, failedLogins: users.failedLogins, lockedUntil: users.lockedUntil,
-  lastLoginAt: users.lastLoginAt, deactivatedAt: users.deactivatedAt, agencyRole: users.agencyRole, pageAccess: users.pageAccess, firstReviewer: users.firstReviewer,
-  finalReviewer: users.finalReviewer, marketingReviewer: users.marketingReviewer, createdAt: users.createdAt, updatedAt: users.updatedAt,
+  lastLoginAt: users.lastLoginAt, deactivatedAt: users.deactivatedAt, agencyRole: users.agencyRole, pageAccess: users.pageAccess,
+  marketingReviewer: users.marketingReviewer, createdAt: users.createdAt, updatedAt: users.updatedAt,
 }
 export type User = Omit<typeof users.$inferSelect, 'passwordHash'>
 export type Me = User & { memberships: { clientId: string; role: 'approver' | 'viewer'; slug: string; name: string }[] }

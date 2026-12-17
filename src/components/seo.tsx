@@ -1,6 +1,6 @@
 // Small pieces shared by the SEO Hub pages.
 import Link from 'next/link'
-import { STATUS_PILL, INDEX_LABEL, INDEX_PILL, STEPS, MKT_STEPS, stepOf, statusLabel, monthLabel, addMonths, thisMonth, mParam } from '@/lib/seo'
+import { STATUS_PILL, INDEX_LABEL, INDEX_PILL, statusLabel, monthLabel, addMonths, thisMonth, mParam } from '@/lib/seo'
 import { shortUrl } from '@/lib/format'
 
 export const StatusPill = ({ status, kind }: { status: string; kind?: string }) => <span className={`pill ${STATUS_PILL[status] ?? ''}`}>{statusLabel(status, kind)}</span>
@@ -46,10 +46,9 @@ export const monthQuery = (m: string, extra: Record<string, string> = {}) => {
   return p.size ? `?${p}` : ''
 }
 
-export function Stepper({ status, skipClient, mkt }: { status: string; skipClient?: boolean; mkt?: boolean }) {
-  const all: readonly (readonly [string, string])[] = mkt ? MKT_STEPS : STEPS
-  const steps = skipClient ? all.filter(([k]) => k !== 'client') : all
-  const cur = steps.findIndex(([k]) => k === stepOf(status)), back = ['qa_failed', 'changes_requested'].includes(status)
+// the progress line on an item: its workflow's steps ([key, label]), the current one, and whether it was sent back
+export function Stepper({ steps, current, back }: { steps: readonly (readonly [string, string])[]; current: string | null | undefined; back?: boolean }) {
+  const cur = steps.findIndex(([k]) => k === current)
   return (
     <ol className="stepper" aria-label="Progress">
       {steps.map(([k, l], n) => <li key={k} className={n < cur ? 'done' : n === cur ? (back ? 'cur back' : 'cur') : ''} aria-current={n === cur ? 'step' : undefined}><span className="sdot" /><span>{l}</span></li>)}

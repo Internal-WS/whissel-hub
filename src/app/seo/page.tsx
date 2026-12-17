@@ -48,10 +48,10 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
               return { ...t, live: n(LIVE), sched: n(SCHEDULED), review: n(REVIEW), draft: n(DRAFT) } })
             const sum = (f: 'live' | 'sched' | 'review' | 'draft' | 'target') => types.reduce((a, t) => a + t[f], 0)
             const target = sum('target'), live = sum('live'), sched = sum('sched'), review = sum('review'), draft = sum('draft')
-            const st = (s: string) => mine.filter((i) => i.status === s).length, mark = st('internal_qa'), jaden = st('final_qa')
+            const st = (s: string) => mine.filter((i) => i.status === s).length
             const P = perf?.seo.get(c.id), href = `/seo/clients/${c.slug}`
             const qaHref = (stage: string) => `/seo/qa?stage=${stage}&c=${c.slug}&m=${mParam(m)}`
-            const pills: [string, number, string, string?][] = [['Not started', Math.max(0, target - live - sched - review - draft), 'bg-panel-2'], ['Draft', draft, 's-draft'], ['Mark', mark, 's-review', qaHref('qa')], ['Jaden', jaden, 's-review', qaHref('final')], ['Client', st('client_review'), 's-review'], ['Scheduled', sched, 's-sched'], ['Live', live, 's-live']]
+            const pills: [string, number, string, string?][] = [['Not started', Math.max(0, target - live - sched - review - draft), 'bg-panel-2'], ['Draft', draft, 's-draft'], ['QA1', st('peer_qa'), 's-review', qaHref('qa1')], ['QA2', st('internal_qa'), 's-review', qaHref('qa2')], ['Final QA', st('final_qa'), 's-review', qaHref('final_qa')], ['Client', st('client_review'), 's-review'], ['Scheduled', sched, 's-sched'], ['Live', live, 's-live']]
             return (
               <article key={c.id} className="panel relative grid content-start gap-4 hover:ring-1 hover:ring-orange">
                 <header className="flex items-center gap-3">
@@ -66,7 +66,7 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
                 <ul className="grid gap-2">
                   {types.map((t) => <li key={t.kind} className="grid grid-cols-[120px_1fr_44px] items-center gap-3 text-[13px]"><span className="truncate text-muted">{t.label}</span><DeliveryBar thin live={t.live} sched={t.sched} review={t.review} draft={t.draft} target={t.target} /><span className="text-right tabular-nums"><b>{t.live}</b><span className="text-muted">/{t.target || '–'}</span></span></li>)}
                 </ul>
-                <footer className="grid grid-cols-7 gap-1 border-t border-line pt-3">
+                <footer className="grid grid-cols-8 gap-1 border-t border-line pt-3">
                   {pills.map(([l, n, cls, link]) => { const inner = <><span className="flex items-center gap-1"><i className={`inline-block size-2 rounded-sm ${cls}`} /><b>{n}</b></span><span className="truncate text-[10.5px] text-muted">{l}</span></>
                     return link && n ? <Link key={l} href={link} className="relative z-10 grid rounded-md px-1 py-0.5 no-underline hover:bg-panel-2">{inner}</Link> : <div key={l} className="grid px-1 py-0.5">{inner}</div> })}
                 </footer>

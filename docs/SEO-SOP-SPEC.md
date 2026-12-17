@@ -303,13 +303,13 @@ Answers to the open questions and the plan review, and what is built so far. Whe
 
 ### Still to decide
 
-- Who owns QA1 by default. For now, anyone with QA: Sign off and the QA1 step ticked on their page can do it. Stage 2 makes the owner an editable step setting and stops writers passing their own work.
+- Who does QA1 by default. It's a step setting now (Agency Hub → Workflows) and starts as anyone with QA: Sign off except the writer.
 
 ### Built: page access (stage 1)
 
 - Every team member has a level per page: No access, View, Edit, Sign off, or Edit + sign off (QA only). Super admins can always do everything; client logins use the portal as before.
 - Pages someone can't open are hidden from their menus, and every page and server action checks the level (`src/lib/access.ts`; `requirePage` and `requireAccess` in `src/lib/perm.ts`).
-- Signing off at a QA step needs both QA: Sign off and that QA step ticked on the person's page (QA1, QA2, Marketing QA).
+- Signing off at a QA step needs both QA: Sign off and being one of that step's people. (Stage 1 used ticks on each person's page; stage 2 moved the SEO steps' people to Workflows. Marketing QA is still ticked on the person's page.)
 - The "Approve" level in section 4 stays with the client's portal logins (approver or viewer). The team records a client's answer given by email or phone with Client approvals: Edit.
 - Pages not built yet (live checks, technical audit, GBP audit, backlinks, monthly reports) get their access rows when they are built. Sales pipeline and Marketing Hub rows were added; they are not in the SOP.
 - The old admin role is gone: admins became team members with All clients: Edit.
@@ -324,9 +324,18 @@ Answers to the open questions and the plan review, and what is built so far. Whe
 | Developers and publishing | Carlo, Neil | none |
 | View only | someone new | sees every SEO page, changes nothing |
 
+### Built: workflows, separate QA steps and the History (stage 2)
+
+- Workflows are data (`workflows`, `workflow_versions`, `workflow_steps`, `workflow_transitions`; migration 0015), seeded with Content creation (blogs and pages), Content refresh (chosen for a page that's already live; no client step) and GBP posts. Each SEO deliverable stores its workflow, version and step; a database trigger keeps the step in line with its status (`src/lib/flow.ts` reads them, `src/lib/workflow.ts` moves deliverables). Marketing deliverables aren't on a workflow: writer → Diego → client, as before.
+- The steps: Planned → Writing → QA1 → QA2 → Final QA → Client (skipped for clients who don't approve SEO work) → Approved → Live. The new status `peer_qa` is QA1; `internal_qa` is QA2 and `final_qa` is Final QA, so deliverables already in QA kept their place (Mark's queue became QA2, Jaden's became Final QA).
+- QA1 and QA2 have a checklist per type (QA1's started as a copy of the old one); every box must be ticked to pass. Sending back needs a note and returns the deliverable to the writer. After the client asks for changes, the revision goes straight back to the client.
+- Who does each check is a step setting in **Agency Hub → Workflows** (super admins): anyone with QA: Sign off except the writer (QA1, for now), or named people (QA2: Mark and Final QA: Jaden, carried over from the old reviewer ticks). The checklists are edited on the same page. Changes to both are logged in the audit log.
+- The QA queue has QA1, QA2 and Final QA tabs; Start goes through only the items the person can check, and the others show who they're for.
+- The History at the bottom of each deliverable: added or imported, edits with the fields changed (the Sheets and Docs imports too), team notes, status moves, QA passes and send-backs with their notes, client decisions, images, files and the live URL. Team only: clients never see it.
+- Changing a workflow's steps (adding, removing, reordering) will make a new version in the workflow builder (stage 5); deliverables stay on the version they started on.
+
 ### Next stages (not built yet)
 
-2. Workflows stored as data (workflows, steps, transitions, versions), seeded with content creation, content refresh and GBP posts; separate QA1, QA2 and Final QA in the QA queue; sending back needs a note and returns the item to the writer; the History above.
 3. Onboarding and strategy (QA1 Mercy → QA2 Mark → Final QA Jaden → client approval → strategy locked) and the monthly SEO report (Mark's commentary → QA1 Darcy → QA2 Mark → Final QA Jaden → portal).
 4. Integrations: a bot API with one token per bot, live checks (QA3; a failure goes back to publishing), a DataForSEO backlinks page (paid links signed off by Jaden and Mark), the Business Profile audit and post scheduling once Google approves API access, a technical audit page with no QA.
 5. The workflow builder in section 6.

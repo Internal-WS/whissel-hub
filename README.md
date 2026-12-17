@@ -94,6 +94,11 @@ These steps are for an Ubuntu VPS with Caddy and systemd. Other setups need the 
 **Page access (migration 0014):** existing team members keep what they could do before; admins become team members with
 All clients: Edit (the admin role is gone). Adjust each person afterwards in **Agency Hub → Users → Page access**.
 
+**Workflows (migration 0015):** adds the SEO workflows (Content creation, Content refresh, GBP posts) and puts every SEO
+deliverable on one. Deliverables in QA keep their place: Mark's queue becomes QA2 and Jaden's becomes Final QA, and the
+people ticked as first and final reviewer become the people for QA2 and Final QA. QA1 starts as anyone with QA: Sign off
+except the writer. Check them in **Agency Hub → Workflows**.
+
 **Coming from an older version** (email sign-in links): `pnpm db:migrate` makes every admin a super admin and drops the
 email sign-in tables. Nobody has a password yet: set yours with `pnpm users password <username>`, then reset the others'
 in **Agency Hub → Users**. Resend and its settings are no longer used.

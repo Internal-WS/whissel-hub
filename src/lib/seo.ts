@@ -2,9 +2,11 @@
 import { KIND_LABEL, SEO_KINDS, MKT_KINDS, isMkt } from './format'
 import type { ContentType } from '@/db/schema'
 
-// the two internal QA stages, named after who does them; Jaden's is the last check before the client
-export const QA1_NAME = 'Mark', QA2_NAME = 'Jaden'
-export const QA1 = `${QA1_NAME} - QA`, QA2 = `${QA2_NAME} - QA`
+// SEO deliverables go through three QA steps (their workflow, src/lib/flow.ts): QA1 (a peer), QA2, then Final QA.
+// Who does each is set on the workflow (Agency Hub → Workflows). [step key, label, the status while it waits there]
+export const QA_STAGES = [['qa1', 'QA1', 'peer_qa'], ['qa2', 'QA2', 'internal_qa'], ['final_qa', 'Final QA', 'final_qa']] as const
+export type QaStage = (typeof QA_STAGES)[number][0]
+export const qaStage = (key: string | null | undefined) => QA_STAGES.find(([k]) => k === key)
 // marketing deliverables have one internal check
 export const MQA_NAME = 'Diego', MQA = `${MQA_NAME} - QA`
 
@@ -14,55 +16,57 @@ export const HUB_KINDS: Record<Hub, string[]> = { seo: SEO_KINDS, marketing: MKT
 export const hubOf = (kind: string): Hub => (isMkt(kind) ? 'marketing' : 'seo')
 export const itemHref = (i: { id: string; kind: string }) => `${HUB_BASE[hubOf(i.kind)]}/items/${i.id}`
 
-export const STATUSES = ['planned', 'drafting', 'needs_image', 'internal_qa', 'final_qa', 'qa_failed', 'client_review', 'changes_requested', 'approved', 'scheduled', 'published', 'optimized'] as const
+export const STATUSES = ['planned', 'drafting', 'needs_image', 'peer_qa', 'internal_qa', 'final_qa', 'qa_failed', 'client_review', 'changes_requested', 'approved', 'scheduled', 'published', 'optimized'] as const
 export type Status = (typeof STATUSES)[number]
 export const STATUS_LABEL: Record<string, string> = {
-  planned: 'Planned', drafting: 'Drafting', needs_image: 'Needs image', internal_qa: QA1, final_qa: QA2, qa_failed: 'QA failed', client_review: 'With client',
+  planned: 'Planned', drafting: 'Drafting', needs_image: 'Needs image', peer_qa: 'QA1', internal_qa: 'QA2', final_qa: 'Final QA', qa_failed: 'QA failed', client_review: 'With client',
   changes_requested: 'Changes requested', approved: 'Approved', scheduled: 'Scheduled', published: 'Published', optimized: 'Optimized',
 }
 export const STATUS_PILL: Record<string, string> = {
-  planned: '', drafting: '', needs_image: 'pill-amber', internal_qa: 'pill-orange', final_qa: 'pill-orange', qa_failed: 'pill-red', client_review: 'pill-blue',
+  planned: '', drafting: '', needs_image: 'pill-amber', peer_qa: 'pill-orange', internal_qa: 'pill-orange', final_qa: 'pill-orange', qa_failed: 'pill-red', client_review: 'pill-blue',
   changes_requested: 'pill-red', approved: 'pill-green', scheduled: 'pill-blue', published: 'pill-green', optimized: 'pill-green',
 }
 // a marketing deliverable's internal QA is Diego's
 export const statusLabel = (s: string, kind?: string) => (kind && isMkt(kind) && s === 'internal_qa' ? MQA : STATUS_LABEL[s] ?? s)
 export const LIVE = ['published', 'optimized']
 export const DRAFT = ['drafting', 'needs_image', 'qa_failed', 'changes_requested']
-export const INQA = ['internal_qa', 'final_qa', 'client_review', 'approved', 'scheduled']
-export const REVIEW = ['internal_qa', 'final_qa', 'client_review'] // in review: white on the delivery bars
+export const INQA = ['peer_qa', 'internal_qa', 'final_qa', 'client_review', 'approved', 'scheduled']
+export const REVIEW = ['peer_qa', 'internal_qa', 'final_qa', 'client_review'] // in review: white on the delivery bars
 export const SCHEDULED = ['approved', 'scheduled'] // cleared to go out: light orange
 export const PLAN_OPEN = ['planned', 'drafting', 'needs_image'] // not really started, so it can move to another month
 
 export const INDEX_LABEL: Record<string, string> = { unknown: 'Not checked', pending: 'Pending', indexed: 'Indexed', not_indexed: 'Not indexed', quota_exceeded: 'Quota exceeded' }
 export const INDEX_PILL: Record<string, string> = { indexed: 'pill-green', not_indexed: 'pill-red', quota_exceeded: 'pill-red', pending: 'pill-amber' }
 
-// what the team can do by hand from each status (QA and client decisions have their own forms)
+// what the team can do by hand from each status. Sending work on to QA is the workflow's (submitItem in
+// src/lib/workflow.ts), and QA and client decisions have their own forms.
 export const STAFF_MOVES: Record<string, [Status, string][]> = {
-  planned: [['drafting', 'Start drafting'], ['internal_qa', `Send to ${QA1}`]],
-  drafting: [['internal_qa', `Send to ${QA1}`], ['needs_image', 'Needs an image']],
-  needs_image: [['internal_qa', `Send to ${QA1}`], ['drafting', 'Back to drafting']],
+  planned: [['drafting', 'Start drafting']],
+  drafting: [['needs_image', 'Needs an image']],
+  needs_image: [['drafting', 'Back to drafting']],
+  peer_qa: [['drafting', 'Pull back to drafting']],
   internal_qa: [['drafting', 'Pull back to drafting']],
   final_qa: [['drafting', 'Pull back to drafting']],
-  qa_failed: [['internal_qa', `Fixed: send to ${QA1} again`], ['drafting', 'Back to drafting']],
+  qa_failed: [['drafting', 'Back to drafting']],
   client_review: [],
-  changes_requested: [['internal_qa', `Revised: send to ${QA1}`], ['drafting', 'Back to drafting']],
+  changes_requested: [['drafting', 'Back to drafting']],
   approved: [['scheduled', 'Mark scheduled'], ['published', 'Mark published']],
   scheduled: [['published', 'Mark published']],
   published: [['optimized', 'Mark optimized']],
   optimized: [],
 }
 
-export const movesFor = (status: string, kind: string): [Status, string][] =>
-  (STAFF_MOVES[status] ?? []).map(([to, l]) => [to, isMkt(kind) ? l.replace(QA1, MQA) : l])
+export const movesFor = (status: string): [Status, string][] => STAFF_MOVES[status] ?? []
+// statuses the writer sends on from (to QA, or back to the client): planned, writing, or sent back
+export const SUBMIT_FROM = ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested']
 
-// the progress line on an item: one step per stage
-export const STEPS = [['planned', 'Planned'], ['writing', 'Writing'], ['internal_qa', QA1], ['final_qa', QA2], ['client', 'Client'], ['approved', 'Approved'], ['live', 'Live']] as const
+// the progress line on a marketing item (SEO items show their workflow's steps)
 export const MKT_STEPS = [['planned', 'Planned'], ['writing', 'Creating'], ['internal_qa', MQA], ['client', 'Client'], ['approved', 'Approved'], ['live', 'Live']] as const
-export const stepOf = (s: string) => ({ planned: 'planned', drafting: 'writing', needs_image: 'writing', qa_failed: 'writing', changes_requested: 'writing', internal_qa: 'internal_qa', final_qa: 'final_qa', client_review: 'client', approved: 'approved', scheduled: 'approved', published: 'live', optimized: 'live' })[s] ?? 'planned'
+export const mktStep = (s: string) => ({ planned: 'planned', drafting: 'writing', needs_image: 'writing', qa_failed: 'writing', changes_requested: 'writing', internal_qa: 'internal_qa', client_review: 'client', approved: 'approved', scheduled: 'approved', published: 'live', optimized: 'live' })[s] ?? 'planned'
 
 // the pipeline strip on a client's overview
-export const TEAM_STAGES: [string, string, string[]][] = [['planned', 'Planned', ['planned']], ['writing', 'Writing', ['drafting', 'needs_image']], ['qa', QA1, ['internal_qa']], ['final', QA2, ['final_qa']],
-  ['fix', 'Fixing', ['qa_failed', 'changes_requested']], ['client', 'With client', ['client_review']], ['approved', 'Approved', ['approved', 'scheduled']], ['live', 'Live', ['published', 'optimized']]]
+export const TEAM_STAGES: [string, string, string[]][] = [['planned', 'Planned', ['planned']], ['writing', 'Writing', ['drafting', 'needs_image']], ['qa1', 'QA1', ['peer_qa']], ['qa2', 'QA2', ['internal_qa']],
+  ['final', 'Final QA', ['final_qa']], ['fix', 'Fixing', ['qa_failed', 'changes_requested']], ['client', 'With client', ['client_review']], ['approved', 'Approved', ['approved', 'scheduled']], ['live', 'Live', ['published', 'optimized']]]
 
 // address paths for each content type: /seo/clients/k1speed/blogs
 export const KIND_PATH: Record<string, string> = { blog: 'blogs', location: 'locations', service: 'services', experience: 'experiences', industry: 'industries', benefit: 'benefits', product: 'products', collection: 'collections', rental: 'rentals', owner: 'owners', area: 'areas', gbp: 'gbp', ad: 'ads', landing: 'landing-pages', video: 'videos', graphic: 'graphics' }

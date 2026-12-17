@@ -222,11 +222,13 @@ async function importData() {
   const notInExport = tables.filter((t) => !m.tables.some((x) => x.name === t.name)).map((t) => t.name)
   if (notInExport.length) console.log(`\nNot in the export, so left as they are: ${notInExport.join(', ')}.`)
 
-  // A new database isn't quite empty: some migrations add starting rows to standalone lists (the default QA checklists).
-  // Such a table (nothing links to it and it links to nothing) may hold rows the export also has (same keys): the
-  // export's version of each row replaces them. Rows anywhere else mean the database is already in use (or this export
-  // was loaded before), and the import stops rather than mix two hubs' data or undo changes made since.
-  const linked = new Set(tables.flatMap((t) => (t.parents.length ? [t.name, ...t.parents] : [])))
+  // A new database isn't quite empty: some migrations add starting rows (the default QA checklists, and the workflows
+  // with their steps and moves, which have fixed ids). Such a table (one nothing links to and that links to nothing, or
+  // one of STARTING) may hold rows the export also has (same keys): the export's version of each row replaces them.
+  // Rows anywhere else mean the database is already in use (or this export was loaded before), and the import stops
+  // rather than mix two hubs' data or undo changes made since.
+  const STARTING = new Set(['qa_checklists', 'workflows', 'workflow_versions', 'workflow_steps', 'workflow_transitions'])
+  const linked = new Set(tables.flatMap((t) => (t.parents.length ? [t.name, ...t.parents] : [])).filter((n) => !STARTING.has(n)))
   const replace = new Set<string>(), clash: string[] = []
   for (const t of plan) {
     if (!now.get(t.name)) continue

@@ -28,7 +28,9 @@ const Sel = ({ name, opts, value }: { name: string; opts: (string | [string, str
 )
 
 // the edit fields for one deliverable (add and edit). Pages and articles use the editor (doc = the article to start from).
-export function ItemFields({ kind, i = {}, keywordLabel, clientId, doc = null }: { kind: string; i?: Item; keywordLabel?: string; clientId: string; doc?: ArticleDoc | null }) {
+// workflows = the ones it may be on (Content creation or Content refresh), shown while it can still change
+type Props = { kind: string; i?: Item; keywordLabel?: string; clientId: string; doc?: ArticleDoc | null; workflows?: { key: string; name: string }[]; workflow?: string }
+export function ItemFields({ kind, i = {}, keywordLabel, clientId, doc = null, workflows, workflow }: Props) {
   const v = (k: keyof Item) => String(i[k] ?? ''), month = i.period ? i.period.slice(0, 7) : ''
   if (kind === 'gbp') return (
     <>
@@ -78,6 +80,7 @@ export function ItemFields({ kind, i = {}, keywordLabel, clientId, doc = null }:
     <>
       <div className="grid gap-4 sm:grid-cols-2"><label>{keywordLabel ?? (kind === 'location' ? 'Area / neighbourhood' : kind === 'landing' ? 'Campaign / offer' : 'Target keyword')}<input name="keyword" defaultValue={v('keyword')} /></label><label>Month<input type="month" name="period" defaultValue={month} /></label></div>
       <label>Page title<input name="title" defaultValue={v('title')} /></label>
+      {workflows && workflows.length > 1 && <label>Workflow<Sel name="workflow" opts={workflows.map((w) => [w.key, w.name])} value={workflow ?? workflows[0].key} /><span className="sm font-normal">Content refresh is for updating a page that’s already live: it skips the client’s approval.</span></label>}
       {kind === 'blog' && <label>Category<input name="category" defaultValue={v('category')} /></label>}
       <label>Brief or notes for the writer<textarea name="body" rows={3} defaultValue={v('body')} /></label>
       <div className="grid gap-1.5 text-sm font-semibold"><span>Article</span><ArticleEditor name="contentJson" doc={doc} clientId={clientId} /></div>
