@@ -6,14 +6,14 @@ import { redirect } from 'next/navigation'
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients } from '@/db/schema'
-import { requireAgency } from '@/lib/perm'
+import { requireAccess } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 
 const run = promisify(execFile)
 
 // "Pull now": runs the nightly Search Console and GA4 pull for one client and waits for it (usually under a minute)
 export async function pullAnalytics(clientId: string, back: string) {
-  await requireAgency()
+  await requireAccess('analytics')
   const to = back.startsWith('/seo') ? back : '/seo'
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { slug: true, name: true } })
   if (!c) redirect(withFlash(to, 'err', 'That client no longer exists.'))

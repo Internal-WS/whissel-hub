@@ -5,9 +5,11 @@ import { MonthStep, IndexPill, Ext } from '@/components/seo'
 import { MonthCalendar, Chip, CalLegend } from '@/components/Calendar'
 import { Submit } from '@/components/Buttons'
 import { spreadAction } from '@/actions/work'
+import { requirePage, can, hubPage } from '@/lib/perm'
 
 // a client's deliverables (SEO) or creative (Marketing) on a month calendar, plus what went live lately
 export async function CalendarView({ hub, slug, sp }: { hub: Hub; slug: string; sp: { m?: string; k?: string } }) {
+  const me = await requirePage(hubPage(hub, 'calendar')), dates = can(me, hubPage(hub, 'publishing'), 'edit')
   const client = await seoClient(slug), m = toPeriod(sp.m) ?? thisMonth(), types = typesFor(client, hub)
   const kf = types.some((t) => t.kind === sp.k) ? sp.k! : ''
   const all = await clientItems(client.id, hub), items = kf ? all.filter((i) => i.kind === kf) : all
@@ -37,7 +39,7 @@ export async function CalendarView({ hub, slug, sp }: { hub: Hub; slug: string; 
             <div className="boxh">No date yet ({undated.length})</div>
             {undated.map((i) => <Chip key={i.id} i={i} short={short(i.kind)} />)}
             {!undated.length && <p className="sm">Everything this month has a date.</p>}
-            {undated.length > 0 && <form action={spreadAction.bind(null, undated.map((i) => i.id), m, link(m))} className="mt-2"><Submit className="btn btn-sm w-full">Spread these across the month</Submit></form>}
+            {dates && undated.length > 0 && <form action={spreadAction.bind(null, undated.map((i) => i.id), m, link(m))} className="mt-2"><Submit className="btn btn-sm w-full">Spread these across the month</Submit></form>}
             <CalLegend />
           </aside>
         </div>

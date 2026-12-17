@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { asc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { onboardingSteps, pipelineDeals, users } from '@/db/schema'
-import { requireClientAccess } from '@/lib/perm'
+import { requireClientAccess, requirePage, can } from '@/lib/perm'
 import { isMkt, shortDay, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
 import { Stat } from '@/components/Stat'
@@ -13,6 +13,7 @@ import { AddStep } from '@/components/AddStep'
 import { startOnboarding, finishOnboarding } from '../../actions'
 
 export default async function ClientOnboarding({ params }: { params: Promise<{ slug: string }> }) {
+  const me = await requirePage('onboarding'), edit = can(me, 'onboarding', 'edit')
   const { slug } = await params
   const { client } = await requireClientAccess(slug)
   const deal = await db.query.pipelineDeals.findFirst({ where: eq(pipelineDeals.clientId, client.id) })
@@ -29,9 +30,9 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
         <section className="panel">
           <h2>Onboarding checklist</h2>
           <p className="sm">Start from the standard checklist ({n} steps for {[seo && 'SEO', mkt && 'Marketing'].filter(Boolean).join(' and ') || 'this client'}), then add, remove or assign steps. Steps for the client show in their portal.</p>
-          <form action={startOnboarding.bind(null, client.id)} className="mt-3"><Submit>Start from the template</Submit></form>
+          {edit ? <form action={startOnboarding.bind(null, client.id)} className="mt-3"><Submit>Start from the template</Submit></form> : <p className="sm mt-3">Someone with Client onboarding: Edit starts it.</p>}
         </section>
-        <AddStep clientId={client.id} sections={[]} />
+        {edit && <AddStep clientId={client.id} sections={[]} />}
       </div>
     )
   }
@@ -46,7 +47,7 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
         <Stat label="Waiting on the client" value={waiting} note={waiting ? 'Their portal shows only onboarding until these are done' : 'Client steps done: their portal is open'} />
         <Stat label="Our steps left" value={ours.filter((s) => !s.doneAt).length} note={deal.signedOn ? `Signed ${shortDay(deal.signedOn)}` : ''} />
       </div>
-      {done === steps.length && (
+      {edit && done === steps.length && (
         <section className="panel flex flex-wrap items-center gap-3 border-green">
           <b>Everything’s done.</b><span className="sm">Mark {client.name} as active to close onboarding.</span>
           <form action={finishOnboarding.bind(null, deal.id, slug)} className="ml-auto"><Submit className="btn btn-primary btn-sm">Mark active</Submit></form>
@@ -56,11 +57,11 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
         return (
           <section key={sec} className="panel">
             <div className="mb-3 flex items-center justify-between"><h2 className="m-0">{sec}</h2><span className="sm">{list.filter((s) => s.doneAt).length} of {list.length}</span></div>
-            <ul className="m-0 grid list-none gap-2 p-0">{list.map((s) => <StepRow key={s.id} step={s} team={team} from="client" overdue={!s.doneAt && !!s.due && s.due < t} />)}</ul>
+            <ul className="m-0 grid list-none gap-2 p-0">{list.map((s) => <StepRow key={s.id} step={s} team={team} from="client" overdue={!s.doneAt && !!s.due && s.due < t} readOnly={!edit} />)}</ul>
           </section>
         ) })}
-      <AddStep clientId={client.id} sections={sections} />
-      <p className="sm"><Link href={`/agency/pipeline/${deal.id}`}>Pipeline entry</Link></p>
+      {edit && <AddStep clientId={client.id} sections={sections} />}
+      {can(me, 'pipeline') && <p className="sm"><Link href={`/agency/pipeline/${deal.id}`}>Pipeline entry</Link></p>}
     </div>
   )
 }

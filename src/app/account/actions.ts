@@ -5,7 +5,7 @@ import { AuthError } from 'next-auth'
 import { db } from '@/db'
 import { users } from '@/db/schema'
 import { signIn } from '@/auth'
-import { requireUser } from '@/lib/perm'
+import { requireUser, homeFor } from '@/lib/perm'
 import { attemptLogin, requestIp } from '@/lib/login'
 import { hashPassword, verifyPassword } from '@/lib/password'
 import { passwordProblem } from '@/lib/loginRules'
@@ -32,7 +32,7 @@ export async function changePassword(_prev: PasswordState, fd: FormData): Promis
   await audit(me, 'user.password_change', me)
   // every other session ended above; sign this browser back in with the new password
   try {
-    await signIn('credentials', { username: me.username, password: next, redirectTo: withFlash(me.agencyRole ? '/agency' : '/portal', 'ok', 'Password changed. You were signed out on your other devices.') })
+    await signIn('credentials', { username: me.username, password: next, redirectTo: withFlash(me.agencyRole ? homeFor(me) : '/portal', 'ok', 'Password changed. You were signed out on your other devices.') })
   } catch (e) {
     if (e instanceof AuthError) return { error: 'Your password was changed, but you were signed out. Sign in again with the new one.' }
     throw e

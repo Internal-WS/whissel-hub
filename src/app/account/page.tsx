@@ -1,15 +1,15 @@
 import Link from 'next/link'
 import { signOut } from '@/auth'
-import { requireUser } from '@/lib/perm'
+import { requireUser, homeFor } from '@/lib/perm'
 import { longDay } from '@/lib/format'
 import { when } from '@/lib/seo'
 import { PasswordForm } from './PasswordForm'
 
-const ROLE: Record<string, string> = { super_admin: 'Super admin', admin: 'Admin', team: 'Team' }
+const ROLE: Record<string, string> = { super_admin: 'Super admin', team: 'Team' }
 
 export default async function Account() {
   const me = await requireUser({ allowPasswordChange: true })
-  const home = me.agencyRole ? '/agency' : '/portal'
+  const home = me.agencyRole ? homeFor(me) : '/portal'
   return (
     <main className="grid min-h-screen place-items-center px-6 py-10">
       <div className="grid w-full max-w-lg gap-4">

@@ -3,11 +3,12 @@
 // Passwords are never put in an address, a message or the log.
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { users, clientMembers, clients } from '@/db/schema'
 import { requireSuperAdmin, userColumns, type User } from '@/lib/perm'
+import { PRESETS, PAGES, presetAccess, cleanAccess, accessChanges } from '@/lib/access'
 import { withFlash } from '@/lib/flash'
 import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/password'
@@ -53,6 +54,7 @@ export async function createUser(fd: FormData) {
 
   const [u] = await db.insert(users).values({
     name, email, username, agencyRole: role === 'client' ? null : role, ...reviewerFlags(fd, role),
+    pageAccess: role === 'team' ? presetAccess(fd.get('preset')) : {},
     passwordHash: await hashPassword(password), mustChangePassword: fd.get('mustChange') === 'on', passwordChangedAt: new Date(),
   }).returning({ id: users.id, username: users.username, name: users.name })
   if (role === 'client' && clientId) {
@@ -62,7 +64,7 @@ export async function createUser(fd: FormData) {
       await audit(me, 'user.access_add', u, { client: c.name })
     }
   }
-  await audit(me, 'user.create', u, { role: ROLE_LABEL[role] })
+  await audit(me, 'user.create', u, { role: ROLE_LABEL[role], ...(role === 'team' ? { access: PRESETS.find((p) => p.key === fd.get('preset'))?.label ?? 'View only' } : {}) })
   done(page(u.id), `${username} can now sign in. Give them their password in person or by phone, not in the same email as the username.`)
 }
 
@@ -87,7 +89,9 @@ export async function setRole(id: string, fd: FormData) {
   if (u.id === me.id) fail(page(id), 'You can’t change your own role. Ask another super admin.')
   const role = readRole(fd.get('role')), was = roleOf(u)
   if (was === 'super_admin' && role !== 'super_admin' && u.deactivatedAt == null && (await otherActiveSuperAdmins(id)) === 0) fail(page(id), 'There must always be at least one super admin.')
-  await db.update(users).set({ agencyRole: role === 'client' ? null : role, ...reviewerFlags(fd, role), updatedAt: new Date() }).where(eq(users.id, id))
+  // someone joining the team with no page access yet starts with View only; a client login keeps none
+  const access = role === 'client' ? { pageAccess: {} } : role === 'team' && !Object.keys(u.pageAccess ?? {}).length ? { pageAccess: presetAccess('view') } : {}
+  await db.update(users).set({ agencyRole: role === 'client' ? null : role, ...reviewerFlags(fd, role), ...access, updatedAt: new Date() }).where(eq(users.id, id))
   // the team sees every client, so a team member keeps no portal memberships
   if (role !== 'client') await db.delete(clientMembers).where(eq(clientMembers.userId, id))
   const flags = reviewerFlags(fd, role)
@@ -180,4 +184,23 @@ export async function removeAccess(id: string, clientId: string) {
   await db.delete(clientMembers).where(and(eq(clientMembers.userId, id), eq(clientMembers.clientId, clientId)))
   await audit(me, 'user.access_remove', u, { client: c?.name ?? clientId })
   done(page(id), 'Access removed')
+}
+
+// the Page access grid: every active team member's level on every page, saved together (super admins always have all)
+export async function savePageAccess(fd: FormData) {
+  const me = await requireSuperAdmin()
+  const team = await db.select({ id: users.id, username: users.username, name: users.name, pageAccess: users.pageAccess }).from(users)
+    .where(and(eq(users.agencyRole, 'team'), isNull(users.deactivatedAt)))
+  let people = 0
+  for (const u of team) {
+    // only people whose column was on the page (someone added since keeps what they have)
+    if (!PAGES.every((p) => fd.has(`${u.id}:${p.key}`))) continue
+    const next = cleanAccess(Object.fromEntries(PAGES.map((p) => [p.key, fd.get(`${u.id}:${p.key}`)])))
+    const changed = accessChanges(u.pageAccess, next)
+    if (!changed.length) continue
+    await db.update(users).set({ pageAccess: next, updatedAt: new Date() }).where(eq(users.id, u.id))
+    await audit(me, 'user.page_access', u, { changed })
+    people++
+  }
+  done('/agency/users/access', people ? `Access saved for ${people} ${people === 1 ? 'person' : 'people'}` : 'Nothing changed')
 }

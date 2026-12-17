@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { requireAgency } from '@/lib/perm'
+import { requirePage } from '@/lib/perm'
 import { queue } from '@/lib/seoData'
 import { MQA, MQA_NAME, addMonths, thisMonth, monthLabel, mParam } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
@@ -8,7 +8,7 @@ import { ByMonth } from '@/components/QueueTable'
 
 // Diego's queue: marketing deliverables waiting for their one internal check
 export default async function MarketingQA({ searchParams }: { searchParams: Promise<{ c?: string; m?: string }> }) {
-  const me = await requireAgency(), sp = await searchParams
+  const me = await requirePage('marketing'), sp = await searchParams
   const all = await queue(['internal_qa', 'qa_failed'], 'marketing')
   const waiting = all.filter((r) => r.status === 'internal_qa'), byClient = waiting.filter((r) => !sp.c || r.clientSlug === sp.c)
   const next = mParam(addMonths(thisMonth(), 1))

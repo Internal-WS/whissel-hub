@@ -1,9 +1,10 @@
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, clients, comments, qaReviews, approvals, statusLog, qaChecklists, tasks, pageMetrics, users } from '@/db/schema'
-import { requireAgency, isSuperAdmin } from '@/lib/perm'
+import { requireAgency, isSuperAdmin, can, homeFor, itemRights, canMove, hubPage, itemPage } from '@/lib/perm'
+import { withFlash } from '@/lib/flash'
 import { queue } from '@/lib/seoData'
 import { canUndo } from '@/lib/workflow'
 import { shortDay } from '@/lib/format'
@@ -21,7 +22,7 @@ import { VISIBLE } from '@/lib/portal'
 import { ItemFields } from '@/components/ItemFields'
 import { Submit } from '@/components/Buttons'
 import { aiReady, itemText, lastAiReview, reviewHash } from '@/lib/aiReview'
-import { updateItem, deleteItem, addComment, aiCheckAction, moveAction, qaAction, finalAction, marketingQaAction, recordClientDecision, undoAction } from '@/actions/work'
+import { updateItem, deleteItem, addComment, aiCheckAction, moveAction, qaAction, finalAction, marketingQaAction, recordClientDecision, undoAction, setLiveUrl } from '@/actions/work'
 
 export type ItemSP = { tab?: string; run?: string; c?: string; m?: string }
 
@@ -32,6 +33,9 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   const [row] = await db.select({ i: contentItems, c: clients }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId)).where(eq(contentItems.id, id))
   if (!row) notFound()
   const { i, c } = row
+  // what this person may do here, from their page access (src/lib/access.ts); the actions check the same
+  const rights = itemRights(me, i.kind, i.status)
+  if (!rights.open) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
   const hub = hubOf(i.kind), base = HUB_BASE[hub], mk = hub === 'marketing'
   const [notes, log, qas, apps, list, itemTasks, metrics, people, undo, ai, imgs, atts] = await Promise.all([
     db.select().from(comments).where(eq(comments.itemId, id)).orderBy(asc(comments.createdAt)),
@@ -42,14 +46,14 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
     isSuperAdmin(me) ? db.select().from(tasks).where(eq(tasks.itemId, id)).orderBy(asc(tasks.createdAt)) : Promise.resolve([]),
     i.liveUrl ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, c.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
     db.select({ id: users.id, name: users.name, email: users.email }).from(users),
-    canUndo(me, id, i.status),
+    canUndo(me, i),
     mk ? Promise.resolve(null) : lastAiReview(db, id),
     itemImages(id, c.id),
     itemAttachments(id),
   ])
   const who = (uid: string | null) => personName(people.find((p) => p.id === uid)) || 'Someone'
   const skipClient = mk ? c.marketingClientApproval === false : c.seoClientApproval === false, checklist = list[0]?.items ?? []
-  const editing = sp.tab === 'edit', here = `${base}/items/${id}`
+  const editing = sp.tab === 'edit' && rights.edit, here = `${base}/items/${id}`
   const lastQa = qas.at(-1), lastApp = apps.at(-1)
   // the article (the editor's copy, or the Markdown read the same way) and image warnings, on the Images panel and with
   // the QA checklist (videos don't need a photo; images in the article count too)
@@ -76,7 +80,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   }
 
   const action = (() => {
-    if (mk && i.status === 'internal_qa' && !me.marketingReviewer) return <ActionBox title={`Waiting for ${MQA_NAME}`} quiet><p className="sm">{skipClient ? `${MQA_NAME}’s approval is final for this client.` : `It goes to the client once ${MQA_NAME} passes it.`}</p></ActionBox>
+    if (mk && i.status === 'internal_qa' && !(me.marketingReviewer && rights.signoff)) return <ActionBox title={`Waiting for ${MQA_NAME}`} quiet><p className="sm">{skipClient ? `${MQA_NAME}’s approval is final for this client.` : `It goes to the client once ${MQA_NAME} passes it.`}</p></ActionBox>
     if (mk && i.status === 'internal_qa') return (
       <ActionBox title={MQA}>
         <form action={marketingQaAction.bind(null, id)} className="grid gap-3">
@@ -89,7 +93,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
         </form>
       </ActionBox>
     )
-    if (i.status === 'internal_qa' && !me.firstReviewer) return <ActionBox title={`Waiting for ${QA1_NAME}`} quiet><p className="sm">It moves to {QA2_NAME} once {QA1_NAME} passes it.</p></ActionBox>
+    if (i.status === 'internal_qa' && !(me.firstReviewer && rights.signoff)) return <ActionBox title={`Waiting for ${QA1_NAME}`} quiet><p className="sm">It moves to {QA2_NAME} once {QA1_NAME} passes it.</p></ActionBox>
     if (i.status === 'internal_qa') return (
       <ActionBox title={QA1}>
         <form action={qaAction.bind(null, id)} className="grid gap-3">
@@ -101,7 +105,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
         </form>
       </ActionBox>
     )
-    if (i.status === 'final_qa' && !me.finalReviewer) return <ActionBox title={`Waiting for ${QA2_NAME}`} quiet><p className="sm">Passed {QA1_NAME}. {skipClient ? `${QA2_NAME}’s approval is final: this client doesn’t approve SEO work.` : `It goes to the client once ${QA2_NAME} approves it.`}</p></ActionBox>
+    if (i.status === 'final_qa' && !(me.finalReviewer && rights.signoff)) return <ActionBox title={`Waiting for ${QA2_NAME}`} quiet><p className="sm">Passed {QA1_NAME}. {skipClient ? `${QA2_NAME}’s approval is final: this client doesn’t approve SEO work.` : `It goes to the client once ${QA2_NAME} approves it.`}</p></ActionBox>
     if (i.status === 'final_qa') return (
       <ActionBox title={QA2}>
         <form action={finalAction.bind(null, id)} className="grid gap-3">
@@ -115,21 +119,27 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
     )
     if (i.status === 'client_review') return (
       <ActionBox title={`With ${c.name}`} quiet>
+        {!rights.client ? <p className="sm">The client approves this in their portal.</p> : <>
         <p className="sm mb-2">The client approves this in their portal. If they replied another way, record it here.</p>
         <form action={recordClientDecision.bind(null, id)} className="grid gap-2">
           <textarea name="comment" rows={2} placeholder="e.g. Approved by Sam over email, Dec 4" aria-label="What the client said" />
           <div className="flex flex-wrap gap-2"><Submit name="decision" value="approved" className="btn btn-sm">Record approval</Submit><Submit name="decision" value="changes_requested" className="btn btn-sm">Record change request</Submit></div>
-        </form>
+        </form></>}
       </ActionBox>
     )
-    const moves = movesFor(i.status, i.kind)
+    const moves = movesFor(i.status, i.kind).filter(([to]) => canMove(rights, to))
     if (!moves.length) return null
     return (
       <ActionBox title="Next step" quiet={!['qa_failed', 'changes_requested'].includes(i.status)}>
         {i.status === 'qa_failed' && lastQa?.comment && <p className="note-bad mb-3"><b>{lastQa.stage === 'final' ? QA2 : lastQa.stage === 'marketing' ? MQA : QA1}:</b> {lastQa.comment}</p>}
         {i.status === 'changes_requested' && lastApp?.comment && <p className="note-bad mb-3"><b>Client:</b> {lastApp.comment}</p>}
         <div className="flex flex-wrap gap-2">{moves.map(([to, label], n) => <form key={to} action={moveAction.bind(null, id, to)}><Submit className={`btn btn-sm ${n === 0 ? 'btn-primary' : ''}`}>{label}</Submit></form>)}</div>
-        {['approved', 'scheduled'].includes(i.status) && !i.liveUrl && i.kind !== 'gbp' && !mk && <p className="sm mt-2">Add the live URL under <Link href={`${here}?tab=edit`} className="text-orange-soft">Edit details</Link> before marking it published.</p>}
+        {['approved', 'scheduled'].includes(i.status) && !i.liveUrl && i.kind !== 'gbp' && !mk && rights.publish && (
+          <form action={setLiveUrl.bind(null, id)} className="mt-3 grid gap-2">
+            <label className="text-sm">Live URL <span className="sm font-normal">needed before it’s marked published</span><input name="liveUrl" type="url" required maxLength={2000} placeholder="https://" /></label>
+            <Submit className="btn btn-sm w-fit">Save live URL</Submit>
+          </form>
+        )}
       </ActionBox>
     )
   })()
@@ -145,7 +155,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   return (
     <>
       {runBar}
-      <div className="crumbs"><Link href={`${base}/clients/${c.slug}`} className="no-underline">{c.name}</Link> / <Link href={`${base}/clients/${c.slug}/${KIND_PATH[i.kind]}`} className="no-underline">{typeLabel(c, i.kind)}</Link> / {monthLabel(i.period)}</div>
+      <div className="crumbs">{can(me, hubPage(hub, 'clients')) ? <Link href={`${base}/clients/${c.slug}`} className="no-underline">{c.name}</Link> : c.name} / {can(me, hubPage(hub, itemPage(i.kind))) ? <Link href={`${base}/clients/${c.slug}/${KIND_PATH[i.kind]}`} className="no-underline">{typeLabel(c, i.kind)}</Link> : typeLabel(c, i.kind)} / {monthLabel(i.period)}</div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h1 className="m-0 text-[clamp(32px,3.6vw,46px)]">{itemName(i)}</h1>
         <div className="flex items-center gap-2">{undo && <form action={undoAction.bind(null, id)}><Submit className="btn btn-sm">↶ Undo</Submit></form>}<StatusPill status={i.status} kind={i.kind} />{i.kind !== 'gbp' && !mk && i.indexStatus !== 'unknown' && <IndexPill status={i.indexStatus} />}</div>
@@ -160,7 +170,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
             </form>
           ) : (
             <article className="panel relative p-7">
-              <Link href={`${here}?tab=edit`} className="btn btn-sm absolute top-4 right-4">Edit details</Link>
+              {rights.edit && <Link href={`${here}?tab=edit`} className="btn btn-sm absolute top-4 right-4">Edit details</Link>}
               {['ad', 'video', 'graphic'].includes(i.kind) ? <MarketingView i={i} client={c} /> : i.kind === 'gbp' ? (
                 <>
                   <p className="sm">GMB post · {i.category || 'Update'} · Button: <b className="text-ink">{i.cta || '—'}</b>{i.publishDate && <> · Goes out {shortDay(i.publishDate)}</>}</p>
@@ -178,10 +188,10 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
               )}
             </article>
           )}
-          {!editing && <ItemImages itemId={id} clientId={c.id} images={imgs} inArticle={inArticle.length} />}
-          {!editing && <ItemFiles itemId={id} files={atts} accept={ATTACHMENT_ACCEPT} clientSees={VISIBLE.includes(i.status)} />}
+          {!editing && <ItemImages itemId={id} clientId={c.id} images={imgs} inArticle={inArticle.length} readOnly={!(rights.edit || can(me, hubPage(hub, 'images'), 'edit'))} canUpload={can(me, hubPage(hub, 'images'), 'edit')} />}
+          {!editing && <ItemFiles itemId={id} files={atts} accept={ATTACHMENT_ACCEPT} clientSees={VISIBLE.includes(i.status)} readOnly={!rights.edit} />}
           {!editing && (!mk || i.kind === 'landing') && (i.metaTitle || i.metaDescription) && <section><div className="boxh">How it could look on Google</div><Serp site={c.website} slug={i.urlSlug} title={i.metaTitle} desc={i.metaDescription} /></section>}
-          {!editing && PLAN_OPEN.includes(i.status) && (
+          {!editing && rights.edit && PLAN_OPEN.includes(i.status) && (
             <details className="text-sm"><summary className="sm cursor-pointer">Delete this {typeOne(c, i.kind)}</summary>
               <form action={deleteItem.bind(null, id)} className="mt-2"><Submit className="btn btn-sm btn-danger" confirm="Delete it? This can’t be undone.">Delete</Submit></form></details>
           )}
@@ -206,7 +216,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
                   <p className="mt-2 text-xs text-muted">Checked against the strategy {when(ai.createdAt)}{ai.requestedBy ? ` by ${who(ai.requestedBy)}` : ', automatically when it went to Mark'}{ai.contentHash !== reviewHash(i) ? ' · it has changed since' : ''}</p>
                 </>
               ) : <p className="sm">{itemText(i) ? 'Not checked yet.' : 'Nothing to check until there’s text.'}</p>}
-              {itemText(i) && (aiReady()
+              {itemText(i) && (rights.edit || rights.signoff) && (aiReady()
                 ? <form action={aiCheckAction.bind(null, id)} className="mt-2"><Submit className="btn btn-sm">{ai ? 'Check again' : 'Check with AI'}</Submit></form>
                 : <p className="mt-2 text-xs text-muted">Add ANTHROPIC_API_KEY to .env to turn the AI check on.</p>)}
             </section>
@@ -217,10 +227,10 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
               {notes.map((n) => <div key={n.id} className={`rounded-lg px-3 py-2 ${n.internal ? 'bg-[#1b1b1b]' : 'bg-blue-bg'}`}><div className="text-xs text-muted"><b className="text-ink">{n.author || 'Someone'}</b> · {when(n.createdAt)} · {n.internal ? 'team only' : 'client can see'}</div><p className="mt-1 text-sm whitespace-pre-line">{n.body}</p></div>)}
               {!notes.length && <p className="sm">No comments yet.</p>}
             </div>
-            <form action={addComment.bind(null, id)} className="mt-3 grid gap-2">
+            {rights.comment && <form action={addComment.bind(null, id)} className="mt-3 grid gap-2">
               <textarea name="body" rows={2} placeholder="Add a comment" aria-label="Comment" required />
               <div className="flex items-center justify-between gap-2"><label className="chk"><input type="checkbox" name="internal" defaultChecked />Team only</label><Submit className="btn btn-sm">Comment</Submit></div>
-            </form>
+            </form>}
           </section>
           {isSuperAdmin(me) && <section className="sidebox">
             <h2>Tasks{itemTasks.length ? ` (${itemTasks.length})` : ''}</h2>

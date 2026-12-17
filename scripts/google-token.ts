@@ -1,4 +1,4 @@
-// Gets the Google refresh token for the nightly pull (Search Console, GA4 and Google Ads), once.
+// Gets the Google refresh token for the nightly pull (Search Console, GA4, Business Profile, Google Ads, Sheets, Docs), once.
 // Run on your own computer (it opens a sign-in page in your browser):
 //   GOOGLE_OAUTH_CLIENT_ID=... GOOGLE_OAUTH_CLIENT_SECRET=... pnpm google:token
 // Add --save (pnpm google:token --save) to write the token into .env yourself instead of copying it.
@@ -15,7 +15,7 @@ if (!id || !secret) {
   process.exit(1)
 }
 const SCOPES = ['https://www.googleapis.com/auth/webmasters.readonly', 'https://www.googleapis.com/auth/analytics.readonly', 'https://www.googleapis.com/auth/adwords',
-  'https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/documents.readonly']
+  'https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/documents.readonly', 'https://www.googleapis.com/auth/business.manage']
 const port = 8765, redirect = `http://127.0.0.1:${port}`, state = randomBytes(16).toString('hex')
 const url = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
   client_id: id, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', state,

@@ -1,11 +1,12 @@
 // What a client login may see. Every portal page and action goes through here.
 import 'server-only'
 import { cache } from 'react'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, onboardingSteps, pipelineDeals } from '@/db/schema'
-import { requireClientAccess } from './perm'
+import { requireClientAccess, can, homeFor } from './perm'
+import { withFlash } from './flash'
 import { typesFor } from './seo'
 
 // clients only ever see work that has passed internal QA
@@ -14,6 +15,8 @@ export const CLIENT_LABEL: Record<string, string> = { client_review: 'Waiting fo
 
 export const portalContext = cache(async (slug: string) => {
   const { me, client } = await requireClientAccess(slug)
+  // the team previews the portal with All clients: View (Page access)
+  if (me.agencyRole && !can(me, 'clients')) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
   const [deal, steps, accounts] = await Promise.all([
     db.query.pipelineDeals.findFirst({ where: eq(pipelineDeals.clientId, client.id) }),
     db.select().from(onboardingSteps).where(eq(onboardingSteps.clientId, client.id)).orderBy(asc(onboardingSteps.sort), asc(onboardingSteps.createdAt)),
@@ -26,7 +29,8 @@ export const portalContext = cache(async (slug: string) => {
   return {
     me, client, onboarding, locked, accounts, seo,
     marketing: mkt || client.reportInPortal || client.leadsInPortal,
-    canApprove: !!me.agencyRole || me.memberships.some((m) => m.clientId === client.id && m.role === 'approver'),
+    // the team records the client's answer with Client approvals: Edit (the item page checks marketing work by item)
+    canApprove: me.agencyRole ? can(me, 'approvals', 'edit') : me.memberships.some((m) => m.clientId === client.id && m.role === 'approver'),
     team: !!me.agencyRole,
   }
 })

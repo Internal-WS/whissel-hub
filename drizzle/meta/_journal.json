@@ -92,6 +92,20 @@
       "when": 1797432578318,
       "tag": "0012_drop_email_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797529216852,
+      "tag": "0013_business_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797532492784,
+      "tag": "0014_page_access",
+      "breakpoints": true
     }
   ]
 }

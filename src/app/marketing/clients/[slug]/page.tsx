@@ -5,8 +5,10 @@ import { money, compact, PLAT } from '@/lib/format'
 import { MQA, addMonths, thisMonth, monthLabel, itemName, itemHref, typeOne, cap } from '@/lib/seo'
 import { SpendBars, AdThumb } from '@/components/ads'
 import { LeadsPanel } from '@/components/LeadsPanel'
+import { requirePage } from '@/lib/perm'
 
 export default async function MarketingOverview({ params }: { params: Promise<{ slug: string }> }) {
+  await requirePage('marketing')
   const { slug } = await params
   const client = await seoClient(slug), base = `/marketing/clients/${slug}`
   const [perf, items, { ads }] = await Promise.all([adPerformance(28, client.id), clientItems(client.id, 'marketing'), runningAds(client.id)])

@@ -4,13 +4,17 @@ import { seoClient, clientItems } from '@/lib/seoData'
 import { HUB_BASE, LIVE, PATH_KIND, STATUSES, statusLabel, typesFor, thisMonth, addMonths, monthLabel, dayOf, itemName, itemHref, type Hub } from '@/lib/seo'
 import { shortDay } from '@/lib/format'
 import { StatusPill, IndexPill, Ext } from '@/components/seo'
+import { requirePage, can, hubPage, itemPage } from '@/lib/perm'
 
 // every deliverable of one type for a client, by month
 export async function TypeList({ hub, slug, type, sp }: { hub: Hub; slug: string; type: string; sp: { q?: string; m?: string; s?: string } }) {
   const { q = '', m = '', s = '' } = sp
-  const kind = PATH_KIND[type], client = await seoClient(slug), base = `${HUB_BASE[hub]}/clients/${slug}`
+  const kind = PATH_KIND[type]
+  if (!kind) notFound()
+  const page = hubPage(hub, itemPage(kind)), me = await requirePage(page)
+  const client = await seoClient(slug), base = `${HUB_BASE[hub]}/clients/${slug}`
   const t = typesFor(client, hub).find((x) => x.kind === kind)
-  if (!kind || !t) notFound()
+  if (!t) notFound()
   const all = (await clientItems(client.id, hub)).filter((i) => i.kind === kind), fq = q.toLowerCase(), idx = hub === 'seo' && kind !== 'gbp'
   const rows = all.filter((i) => (!m || (m === 'backlog' ? !i.period : i.period?.slice(0, 7) === m)) && (!s || i.status === s) && (!fq || [i.keyword, i.title, i.body, i.liveUrl].join(' ').toLowerCase().includes(fq)))
   const gbp = kind === 'gbp', now = thisMonth(), next = addMonths(now, 1)
@@ -25,7 +29,7 @@ export async function TypeList({ hub, slug, type, sp }: { hub: Hub; slug: string
         <select name="m" defaultValue={m} aria-label="Month" className="w-auto"><option value="">All months</option>{[...new Set(all.map((i) => i.period ?? ''))].sort().reverse().map((p) => <option key={p} value={p ? p.slice(0, 7) : 'backlog'}>{monthLabel(p)}</option>)}</select>
         <select name="s" defaultValue={s} aria-label="Status" className="w-auto"><option value="">All statuses</option>{STATUSES.filter((x) => hub === 'seo' || x !== 'final_qa').map((x) => <option key={x} value={x}>{statusLabel(x, kind)}</option>)}</select>
         <button className="btn">Filter</button>
-        <Link href={`${base}/${type}/new`} className="btn btn-primary">+ Add {t.one}</Link>
+        {can(me, page, 'edit') && <Link href={`${base}/${type}/new`} className="btn btn-primary">+ Add {t.one}</Link>}
       </form>
       <p className="sm mb-4">{rows.length} of {all.length}{filtered && <> · <Link href={`${base}/${type}`} className="text-orange-soft">Clear filters</Link></>}</p>
       {!rows.length && <p className="panel text-center text-muted">{all.length ? 'Nothing matches these filters.' : `No ${t.label.toLowerCase()} yet.`}</p>}

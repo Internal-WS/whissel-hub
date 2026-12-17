@@ -1,12 +1,12 @@
 import { redirect } from 'next/navigation'
-import { requireUser } from '@/lib/perm'
+import { requireUser, homeFor } from '@/lib/perm'
 import { signOut } from '@/auth'
 
 // the portal's front door: straight to the client's account (the first one, if they have several)
 export default async function Portal() {
   const me = await requireUser()
   if (me.memberships.length) redirect(`/portal/${me.memberships[0].slug}`)
-  if (me.agencyRole) redirect('/agency')
+  if (me.agencyRole) redirect(homeFor(me))
   return (
     <main className="grid min-h-screen place-items-center px-6">
       <div className="panel grid w-full max-w-md gap-3 p-7">

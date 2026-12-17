@@ -17,5 +17,5 @@ export const AUDIT_LABEL: Record<string, string> = {
   'user.create': 'Login made', 'user.update': 'Details changed', 'user.role': 'Role or QA steps changed',
   'user.password_reset': 'Password reset', 'user.password_change': 'Changed their own password', 'user.locked': 'Locked after too many wrong passwords',
   'user.unlock': 'Unlocked', 'user.signout_all': 'Signed out everywhere', 'user.deactivate': 'Deactivated', 'user.reactivate': 'Reactivated',
-  'user.delete': 'Deleted', 'user.access_add': 'Given portal access', 'user.access_role': 'Portal access changed', 'user.access_remove': 'Portal access removed',
+  'user.delete': 'Deleted', 'user.access_add': 'Given portal access', 'user.access_role': 'Portal access changed', 'user.access_remove': 'Portal access removed', 'user.page_access': 'Page access changed',
 }

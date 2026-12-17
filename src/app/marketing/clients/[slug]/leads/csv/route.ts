@@ -1,13 +1,13 @@
 import { desc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, leads } from '@/db/schema'
-import { getMe } from '@/lib/perm'
+import { getMe, can } from '@/lib/perm'
 import { LEAD_SOURCE, leadDay } from '@/lib/leads'
 
 // every lead for a client as a CSV file (team only)
 export async function GET(_: Request, { params }: { params: Promise<{ slug: string }> }) {
   const me = await getMe()
-  if (!me?.agencyRole) return new Response('Not allowed', { status: 403 })
+  if (!can(me, 'marketing')) return new Response('Not allowed', { status: 403 })
   const { slug } = await params
   const c = await db.query.clients.findFirst({ where: eq(clients.slug, slug) })
   if (!c) return new Response('Not found', { status: 404 })

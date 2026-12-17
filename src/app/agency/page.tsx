@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { clientOverview, onboardingClientCount } from '@/lib/data'
-import { getMe, isAdmin } from '@/lib/perm'
+import { requirePage, can } from '@/lib/perm'
 import { PLAT, shortUrl } from '@/lib/format'
 import { ClientLogo } from '@/components/ClientLogo'
 import { PageHead } from '@/components/PageHead'
@@ -11,8 +11,9 @@ import { RowLink } from '@/components/Buttons'
 const FILTERS = [['', 'All clients'], ['seo', 'SEO'], ['marketing', 'Marketing'], ['both', 'Both']] as const
 
 export default async function AllClients({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
+  const me = await requirePage('clients')
   const { s = '' } = await searchParams
-  const [me, rows, hidden] = await Promise.all([getMe(), clientOverview(), onboardingClientCount()])
+  const [rows, hidden] = await Promise.all([clientOverview(), onboardingClientCount()])
   const match = (r: (typeof rows)[number], f: string) =>
     f === 'seo' ? r.seo.length > 0 : f === 'marketing' ? r.mkt.length > 0 : f === 'both' ? r.seo.length > 0 && r.mkt.length > 0 : f === 'gaps' ? r.gaps.length > 0 : true
   const list = rows.filter((r) => match(r, s))
@@ -21,7 +22,7 @@ export default async function AllClients({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHead title="All clients" note={hidden ? <Link href="/agency/onboarding" className="-mt-3 mb-4 inline-block text-[13px] text-muted no-underline hover:text-orange-soft">{hidden} client{hidden === 1 ? ' is' : 's are'} onboarding and hidden here · see Onboarding →</Link> : null}>
-        {isAdmin(me) && <Link href="/agency/clients/new" className="btn btn-primary">+ Add client</Link>}
+        {can(me, 'clients', 'edit') && <Link href="/agency/clients/new" className="btn btn-primary">+ Add client</Link>}
       </PageHead>
       <div className="stats grid-cols-1 sm:grid-cols-3">
         <Stat label="Active clients" value={rows.length} note={`${rows.filter((r) => r.seo.length && r.mkt.length).length} use both hubs`} />

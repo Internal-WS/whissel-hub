@@ -9,9 +9,11 @@ import { PageHead } from '@/components/PageHead'
 import { ClientLogo } from '@/components/ClientLogo'
 import { LeadPill } from '@/components/LeadPill'
 import { RowLink } from '@/components/Buttons'
+import { requirePage } from '@/lib/perm'
 
 // every client's leads by month for a year, the totals, and the latest leads
 export default async function LeadsOverview({ searchParams }: { searchParams: Promise<{ y?: string }> }) {
+  await requirePage('marketing')
   const curY = +torontoDay().slice(0, 4), nowM = +torontoDay().slice(5, 7), y = Number((await searchParams).y) || curY
   const [list, grid, latest, [fresh], [guess]] = await Promise.all([
     db.select().from(clients).where(eq(clients.active, true)).orderBy(clients.name),

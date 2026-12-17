@@ -10,6 +10,7 @@ import { and, eq, isNotNull } from 'drizzle-orm'
 import * as s from '../src/db/schema'
 import { hashPassword } from '../src/lib/password'
 import { makePassword } from '../src/lib/loginRules'
+import { presetAccess, type PageAccess } from '../src/lib/access'
 
 type SeedClient = {
   slug: string; name: string; website: string | null; logo: string | null; types: { kind: string; target?: number | null }[]
@@ -37,11 +38,13 @@ async function main() {
   // every sample login gets the same password: SEED_PASSWORD if set, otherwise a random one printed at the end
   const password = process.env.SEED_PASSWORD || makePassword((n) => randomBytes(n))
   const passwordHash = await hashPassword(password), signedIn = { passwordHash, lastLoginAt: new Date() }
+  // what every team member could do before page access (migration 0014 gives existing team members the same)
+  const asBefore: PageAccess = { clients: 'view', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'edit', publishing: 'edit', analytics: 'edit', pipeline: 'edit', marketing: 'edit' }
   const team = await db.insert(s.users).values([
     { name: 'Jaden', email: 'jaden@whisselstrategies.com', username: 'jaden', agencyRole: 'super_admin', finalReviewer: true, ...signedIn },
-    { name: 'Mark', email: 'mark@whisselstrategies.com', username: 'mark', agencyRole: 'team', firstReviewer: true, ...signedIn },
-    { name: 'Diego', email: 'diego@whisselstrategies.com', username: 'diego', agencyRole: 'team', marketingReviewer: true, ...signedIn },
-    { name: 'Alex', email: 'alex@whisselstrategies.com', username: 'alex', agencyRole: 'admin', ...signedIn },
+    { name: 'Mark', email: 'mark@whisselstrategies.com', username: 'mark', agencyRole: 'team', firstReviewer: true, pageAccess: presetAccess('management'), ...signedIn },
+    { name: 'Diego', email: 'diego@whisselstrategies.com', username: 'diego', agencyRole: 'team', marketingReviewer: true, pageAccess: asBefore, ...signedIn },
+    { name: 'Alex', email: 'alex@whisselstrategies.com', username: 'alex', agencyRole: 'team', pageAccess: presetAccess('management'), ...signedIn },
   ]).returning()
   const [jaden, mark] = team
 
@@ -107,7 +110,7 @@ async function main() {
   await seedStrategy(team)
   await seedImages(team, client.id)
   console.log(`Seeded ${data.clients.length} clients, ${data.deals.length} other pipeline deals and ${team.length + 3} logins.`)
-  console.log(`Sign in as jaden (super admin), alex (admin), mark, diego, sam or chris (client logins); pat must choose a new password.`)
+  console.log(`Sign in as jaden (super admin), mark or alex (management access), diego, sam or chris (client logins); pat must choose a new password.`)
   if (!process.env.SEED_PASSWORD) console.log(`Their password: ${password}`)
 }
 

@@ -1,14 +1,13 @@
-// Rules for people's logins, shared by the Users pages (super admins) and Portal access (admins).
+// Rules for people's logins, shared by the Users pages (super admins) and Portal access (All clients: Edit).
 import 'server-only'
 import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { users } from '@/db/schema'
 
-export type Role = 'super_admin' | 'admin' | 'team' | 'client'
+export type Role = 'super_admin' | 'team' | 'client'
 export const ROLES: { key: Role; label: string; hint: string }[] = [
-  { key: 'super_admin', label: 'Super admin', hint: 'Everything, plus people: makes logins, sets roles and resets passwords.' },
-  { key: 'admin', label: 'Admin', hint: 'The whole team’s view, plus adding clients, client settings and portal access.' },
-  { key: 'team', label: 'Team', hint: 'Both hubs and the Agency Hub: deliverables, QA, analytics, leads.' },
+  { key: 'super_admin', label: 'Super admin', hint: 'Every page, plus people: makes logins, sets roles, page access and passwords.' },
+  { key: 'team', label: 'Team', hint: 'The pages set for them on Page access, and what they can do there (view, edit, sign off).' },
   { key: 'client', label: 'Client login', hint: 'Only the client portal, for the accounts it’s given access to.' },
 ]
 export const roleOf = (u: { agencyRole: string | null }): Role => (u.agencyRole as Role | null) ?? 'client'

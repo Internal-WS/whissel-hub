@@ -7,6 +7,7 @@ import { contentItems, clients, statusLog, qaReviews, approvals, comments, qaChe
 import type { Me } from './perm'
 import { isMkt } from './format'
 import { STAFF_MOVES, QA2_NAME, personName } from './seo'
+import { itemRights, canMove, PUBLISH_MOVES } from './access'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 export class WorkflowError extends Error {}
@@ -32,6 +33,8 @@ export async function moveItem(me: Me, id: string, to: string) {
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
     if (!STAFF_MOVES[it.status]?.some(([s]) => s === to)) no(`It can’t go from “${it.status.replace('_', ' ')}” to “${to.replace('_', ' ')}” by hand.`)
+    // page access: publishing moves need Publishing: Edit, every other move Edit on the deliverable's page
+    if (!canMove(itemRights(me, it.kind, it.status), to)) no(PUBLISH_MOVES.includes(to) ? 'That step needs Publishing: Edit. A super admin can change your access.' : 'Moving it needs Edit on this kind of deliverable. A super admin can change your access.')
     if (to === 'published' && it.kind !== 'gbp' && !it.liveUrl) no('Add the live URL under Edit details before marking it published.')
     await setStatus(tx, it, to, me, 'team')
     return it
@@ -45,6 +48,7 @@ export async function qaReview(me: Me, id: string, passed: boolean, ticked: numb
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
     if (isMkt(it.kind)) no('Marketing deliverables are checked in Marketing QA.')
+    if (!itemRights(me, it.kind, it.status).signoff) no('Signing off needs QA: Sign off. A super admin can change your access.')
     if (it.status !== 'internal_qa') no('This one isn’t waiting for QA any more.')
     if (!passed && !why) no('Say what needs fixing.')
     const list = (await tx.select().from(qaChecklists).where(eq(qaChecklists.kind, it.kind)))[0]?.items ?? []
@@ -63,6 +67,7 @@ export async function finalReview(me: Me, id: string, passed: boolean, comment: 
   const why = comment.trim()
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
+    if (!itemRights(me, it.kind, it.status).signoff) no('Signing off needs QA: Sign off. A super admin can change your access.')
     if (it.status !== 'final_qa') no('This one isn’t waiting for final QA any more.')
     if (!passed && !why) no('Say what needs fixing.')
     const [c] = await tx.select({ seo: clients.seoClientApproval, mkt: clients.marketingClientApproval }).from(clients).where(eq(clients.id, it.clientId))
@@ -82,6 +87,7 @@ export async function marketingReview(me: Me, id: string, passed: boolean, ticke
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
     if (!isMkt(it.kind)) no('SEO deliverables go through SEO QA.')
+    if (!itemRights(me, it.kind, it.status).signoff) no('Marketing QA needs Marketing Hub access. A super admin can change it.')
     if (it.status !== 'internal_qa') no('This one isn’t waiting for QA any more.')
     if (!passed && !why) no('Say what needs fixing.')
     const list = (await tx.select().from(qaChecklists).where(eq(qaChecklists.kind, it.kind)))[0]?.items ?? []
@@ -103,6 +109,7 @@ export async function clientDecision(me: Me, id: string, decision: 'approved' | 
     const it = await lockItem(tx, id)
     const approver = me.memberships.some((m) => m.clientId === it.clientId && m.role === 'approver')
     if (!me.agencyRole && !approver) no('You can’t approve content for this account.')
+    if (me.agencyRole && !itemRights(me, it.kind, it.status).client) no('Recording the client’s answer needs Client approvals: Edit. A super admin can change your access.')
     if (it.status !== 'client_review') no('This one isn’t waiting for the client any more.')
     if (decision === 'changes_requested' && !why) no('Say what needs to change.')
     await setStatus(tx, it, decision, me, 'review')
@@ -118,6 +125,7 @@ export async function undoLast(me: Me, id: string) {
     const it = await lockItem(tx, id)
     const [last] = await tx.select().from(statusLog).where(eq(statusLog.itemId, id)).orderBy(desc(statusLog.id)).limit(1)
     if (!last || last.undone || last.byUser !== me.id || last.toStatus !== it.status || Date.now() - last.createdAt.getTime() > 10 * 60_000) no('There’s nothing of yours to undo on this one.')
+    if (!mayRedo(me, it.kind, last!)) no('Your access has changed since, so you can’t undo that step.')
     await tx.update(contentItems).set({ status: last!.fromStatus ?? 'planned', publishedAt: last!.fromPublishedAt, publishDate: last!.fromPublishDate, liveUrl: last!.fromLiveUrl, updatedAt: new Date() }).where(eq(contentItems.id, id))
     await tx.update(statusLog).set({ undone: true }).where(eq(statusLog.id, last!.id))
     // a QA pass/fail or client decision taken back is removed from the record too
@@ -134,8 +142,16 @@ export async function undoLast(me: Me, id: string) {
 }
 
 // can this person undo the item's last change? (for showing the Undo button)
-export async function canUndo(me: Me, id: string, status: string) {
-  const [last] = await db.select().from(statusLog).where(eq(statusLog.itemId, id)).orderBy(desc(statusLog.id)).limit(1)
-  return !!last && !last.undone && last.byUser === me.id && last.toStatus === status && Date.now() - last.createdAt.getTime() <= 10 * 60_000
+export async function canUndo(me: Me, it: { id: string; kind: string; status: string }) {
+  const [last] = await db.select().from(statusLog).where(eq(statusLog.itemId, it.id)).orderBy(desc(statusLog.id)).limit(1)
+  return !!last && !last.undone && last.byUser === me.id && last.toStatus === it.status && Date.now() - last.createdAt.getTime() <= 10 * 60_000 && mayRedo(me, it.kind, last)
+}
+
+// undoing a step takes the same access as taking it (page access may have changed in the meantime)
+function mayRedo(me: Me, kind: string, last: typeof statusLog.$inferSelect) {
+  const r = itemRights(me, kind, last.fromStatus ?? 'planned')
+  if (last.via === 'qa' || last.via === 'final' || last.via === 'marketing') return r.signoff
+  if (last.via === 'review') return !me.agencyRole || r.client
+  return canMove(r, last.toStatus)
 }
 

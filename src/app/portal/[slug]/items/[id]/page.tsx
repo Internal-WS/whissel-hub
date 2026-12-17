@@ -4,6 +4,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, comments, pageMetrics } from '@/db/schema'
 import { portalPage, VISIBLE, CLIENT_LABEL } from '@/lib/portal'
+import { itemRights } from '@/lib/access'
 import { fmtBytes, shortDay } from '@/lib/format'
 import { LIVE, monthLabel, itemName, typeLabel, when, words, pageKeyOf } from '@/lib/seo'
 import { Article } from '@/components/Article'
@@ -27,6 +28,9 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
   const { client } = ctx, base = `/portal/${slug}`, run = (await searchParams).run === '1'
   const [i] = await db.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.clientId, client.id), inArray(contentItems.status, VISIBLE)))
   if (!i) notFound()
+  // the team, previewing: what their page access lets them do to this item
+  const teamRights = ctx.team ? itemRights(ctx.me, i.kind, i.status) : null
+  const approve = teamRights ? teamRights.client : ctx.canApprove, commentOk = teamRights ? teamRights.comment : true
   const [notes, metrics, waiting, imgs, atts] = await Promise.all([
     db.select().from(comments).where(and(eq(comments.itemId, id), eq(comments.internal, false))).orderBy(asc(comments.createdAt)),
     i.liveUrl && LIVE.includes(i.status) ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, client.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
@@ -88,7 +92,7 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
           {!mkView && i.kind !== 'gbp' && (i.metaTitle || i.metaDescription) && <section><div className="boxh">How it could look on Google</div><Serp site={client.website} slug={i.urlSlug} title={i.metaTitle} desc={i.metaDescription} /></section>}
         </div>
         <aside className="grid gap-4">
-          {i.status === 'client_review' ? (ctx.canApprove ? (
+          {i.status === 'client_review' ? (approve ? (
             <section className="sidebox border-orange">
               <h2 className="text-orange-soft">Your decision</h2>
               <form action={portalDecision.bind(null, id)} className="grid gap-2">
@@ -111,7 +115,7 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
           <section className="sidebox">
             <h2>Comments{notes.length ? ` (${notes.length})` : ''}</h2>
             <div className="grid gap-2.5">{notes.map((n) => <div key={n.id} className="rounded-lg bg-[#1b1b1b] px-3 py-2"><div className="text-xs text-muted"><b className="text-ink">{n.author || 'Someone'}</b> · {when(n.createdAt)}</div><p className="mt-1 text-sm whitespace-pre-line">{n.body}</p></div>)}{!notes.length && <p className="sm">No comments yet.</p>}</div>
-            <form action={portalComment.bind(null, id)} className="mt-3 grid gap-2"><textarea name="body" rows={2} required placeholder="Ask a question or leave a note" aria-label="Comment" /><div><Submit className="btn btn-sm">Comment</Submit></div></form>
+            {commentOk && <form action={portalComment.bind(null, id)} className="mt-3 grid gap-2"><textarea name="body" rows={2} required placeholder="Ask a question or leave a note" aria-label="Comment" /><div><Submit className="btn btn-sm">Comment</Submit></div></form>}
           </section>
         </aside>
       </div>

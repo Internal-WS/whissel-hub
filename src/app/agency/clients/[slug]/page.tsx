@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { eq, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, clientMembers, onboardingSteps, pipelineDeals } from '@/db/schema'
-import { requireClientAccess, isAdmin } from '@/lib/perm'
+import { requireClientAccess, requirePage, can } from '@/lib/perm'
 import { performance } from '@/lib/data'
 import { KIND_LABEL, compact, isMkt, money } from '@/lib/format'
 import { Stat } from '@/components/Stat'
@@ -12,7 +12,8 @@ const STAGES_MKT = [['Creating', ['planned', 'drafting', 'needs_image', 'qa_fail
 
 export default async function Overview({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const { me, client } = await requireClientAccess(slug)
+  const me = await requirePage('clients')
+  const { client } = await requireClientAccess(slug)
   const base = `/agency/clients/${slug}`
   const [items, [logins], perf, deal] = await Promise.all([
     db.select({ kind: contentItems.kind, status: contentItems.status, n: sql<number>`count(*)::int` }).from(contentItems).where(eq(contentItems.clientId, client.id)).groupBy(contentItems.kind, contentItems.status),
@@ -33,7 +34,7 @@ export default async function Overview({ params }: { params: Promise<{ slug: str
         <ul className="m-0 list-none p-0">{list.map((t) => <li key={t.kind} className="flex justify-between border-b border-line py-1.5 text-sm"><span>{KIND_LABEL[t.kind] ?? t.kind}</span><b>{t.target ? `${t.target}/mo` : '—'}</b></li>)}</ul>
         <div className="mt-3 grid grid-cols-4 gap-2">{stages.map(([l, sts]) => <div key={l} className="grid place-items-center rounded-lg border border-line py-2.5"><b className="font-display text-3xl font-normal">{cnt(mk, sts)}</b><span className="text-[11px] uppercase tracking-wide text-muted">{l}</span></div>)}</div>
         <p className="sm mt-3 mb-0">{note}</p>
-      </> : <p className="sm">{client.name} doesn’t use this yet.{isAdmin(me) && <> Tick its deliverables on <Link href={`${base}/settings`}>Settings</Link>.</>}</p>}
+      </> : <p className="sm">{client.name} doesn’t use this yet.{can(me, 'clients', 'edit') && <> Tick its deliverables on <Link href={`${base}/settings`}>Settings</Link>.</>}</p>}
     </section>
   )
   return (

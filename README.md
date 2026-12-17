@@ -10,8 +10,9 @@ Tailwind CSS 4 · Tiptap (article editor) · file storage on disk or S3 · Sentr
 | Area | Where |
 |---|---|
 | Sign-in with username and password (scrypt hashes, lockout after repeated failures, new passwords changed at first sign-in) | `src/auth.ts`, `src/lib/password.ts`, `src/lib/login.ts`, `src/app/login`, `src/app/account` |
-| Users, for super admins: create, edit, deactivate, delete, reset passwords, roles, client access, history | `src/app/agency/users`, `src/lib/accounts.ts`, `src/lib/audit.ts` |
-| Roles and access checks (super admin, admin, team, reviewers, client approver/viewer) | `src/lib/perm.ts` |
+| Users, for super admins: create, edit, deactivate, delete, reset passwords, roles, page access, client access, history | `src/app/agency/users`, `src/lib/accounts.ts`, `src/lib/audit.ts` |
+| Page access: each team member's level (none, view, edit, sign off) on each page, and the presets from the SEO SOP | `src/lib/access.ts`, `src/app/agency/users/access` |
+| Roles and access checks (super admin, team, reviewers, client approver/viewer) | `src/lib/perm.ts` |
 | Database tables | `src/db/schema.ts` (migrations in `drizzle/`) |
 | Agency Hub: All clients, Analytics, Pipeline, Onboarding, Users | `src/app/agency` |
 | Client account: Overview, Onboarding, Settings, Connections, Portal access | `src/app/agency/clients/[slug]` |
@@ -32,8 +33,10 @@ Tailwind CSS 4 · Tiptap (article editor) · file storage on disk or S3 · Sentr
 | Error reporting (Sentry), filtered so passwords, form contents, cookies and keys are never sent | `src/instrumentation.ts`, `src/lib/sentryOptions.ts` |
 | Moving the data to another database | `scripts/data-migration.ts`, `docs/data-migration.md` |
 
-Every page and action checks permissions on the server (`requireAgency`, `requireAdmin`, `requireSuperAdmin`,
-`requireClientAccess`). Client logins can't open hub pages or other clients' accounts.
+Every page and action checks permissions on the server (`requirePage` and `requireAccess` for page access, `requireAgency`,
+`requireSuperAdmin`, `requireClientAccess`). Team members only see the pages set for them in **Agency Hub → Users → Page
+access**; super admins see everything. Client logins can't open hub pages or other clients' accounts. How the SEO team
+works, and what is planned next: `docs/SEO-SOP-SPEC.md`.
 
 ## Requirements
 
@@ -88,6 +91,9 @@ These steps are for an Ubuntu VPS with Caddy and systemd. Other setups need the 
 
 **Updating:** `git pull && pnpm install --frozen-lockfile && pnpm db:migrate && pnpm build && sudo systemctl restart whissel-hub`
 
+**Page access (migration 0014):** existing team members keep what they could do before; admins become team members with
+All clients: Edit (the admin role is gone). Adjust each person afterwards in **Agency Hub → Users → Page access**.
+
 **Coming from an older version** (email sign-in links): `pnpm db:migrate` makes every admin a super admin and drops the
 email sign-in tables. Nobody has a password yet: set yours with `pnpm users password <username>`, then reset the others'
 in **Agency Hub → Users**. Resend and its settings are no longer used.
@@ -119,7 +125,7 @@ source maps are then uploaded during `pnpm build`.
 | Command | What it does |
 |---|---|
 | `pnpm users list` · `create` · `password` · `unlock` · `role` | Logins from the server's command line (the first super admin, or when nobody can sign in) |
-| `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,google,meta,sheets,docs]` | The nightly data pull, run by hand |
+| `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]` | The nightly data pull, run by hand |
 | `pnpm sheets:import` · `pnpm docs:import` · `pnpm strategy:import` | Bring deliverables, article text and strategies in from Google Sheets and Docs (preview first, `--write` to save) |
 | `pnpm storage:to-s3 [--write]` | Copy the saved files from disk to the S3 bucket |
 | `pnpm data:export` · `pnpm data:import --from=<folder> [--write]` | Move all the data to another database, keeping every link (`docs/data-migration.md`) |

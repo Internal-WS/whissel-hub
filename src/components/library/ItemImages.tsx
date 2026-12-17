@@ -6,7 +6,8 @@ import type { ItemImage, LibraryData } from '@/lib/libraryData'
 import { ACCEPT, filterPhotos, isNew, plural, useUploader } from './shared'
 
 // A deliverable's Images panel (team): choose from the library or upload, alt text per image, featured, remove.
-export function ItemImages({ itemId, clientId, images, inArticle = 0 }: { itemId: string; clientId: string; images: ItemImage[]; inArticle?: number }) {
+// readOnly: can't change this deliverable; canUpload: may add photos to the client's library (Image library: Edit)
+export function ItemImages({ itemId, clientId, images, inArticle = 0, readOnly = false, canUpload = true }: { itemId: string; clientId: string; images: ItemImage[]; inArticle?: number; readOnly?: boolean; canUpload?: boolean }) {
   const router = useRouter(), [busy, start] = useTransition(), [picking, setPicking] = useState(false), [err, setErr] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const { upload, progress } = useUploader(clientId, { itemId })
@@ -17,11 +18,11 @@ export function ItemImages({ itemId, clientId, images, inArticle = 0 }: { itemId
     <section className="panel" id="images">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0">Images{images.length ? <span className="sm ml-2 font-normal">{images.length}</span> : null}</h2>
-        <div className="flex gap-2">
+        {!readOnly && <div className="flex gap-2">
           <button type="button" className="btn btn-sm" onClick={() => setPicking(true)}>Choose from library</button>
           <input ref={fileRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files) upload(e.target.files); e.target.value = '' }} />
-          <button type="button" className="btn btn-sm" disabled={!!progress} onClick={() => fileRef.current?.click()}>{progress ? `Uploading ${progress.done} of ${progress.total}…` : '+ Upload'}</button>
-        </div>
+          {canUpload && <button type="button" className="btn btn-sm" disabled={!!progress} onClick={() => fileRef.current?.click()}>{progress ? `Uploading ${progress.done} of ${progress.total}…` : '+ Upload'}</button>}
+        </div>}
       </div>
       {!images.length ? (inArticle ? <p className="sm mb-0">No featured image yet. The article has {plural(inArticle, 'image')} of its own.</p> : <p className="note-warn mb-0">No image yet.</p>) : noAlt > 0 && <p className="note-warn mb-3">{plural(noAlt, 'image')} missing alt text.</p>}
       {images.length > 0 && (
@@ -30,12 +31,13 @@ export function ItemImages({ itemId, clientId, images, inArticle = 0 }: { itemId
             <li key={im.useId}>
               <a href={im.full} target="_blank" rel="noopener noreferrer" className="lib-thumb"><img src={im.preview} alt="" loading="lazy" /></a>
               <div className="grid min-w-0 content-start gap-2">
+                {readOnly ? <p className="m-0 text-sm">{im.alt || <span className="text-amber">No alt text</span>}{im.featured && <span className="pill pill-orange ml-2">Featured</span>}</p> : <>
                 <input key={`${im.useId}${im.alt}`} defaultValue={im.alt} maxLength={250} placeholder="Alt text" aria-label="Alt text" className={!im.alt ? 'field-empty' : ''}
                   onBlur={(e) => { if (e.target.value.trim() !== im.alt) run(() => setUseAlt(im.useId, e.target.value)) }} />
                 <div className="flex flex-wrap items-center gap-2">
                   {im.featured ? <span className="pill pill-orange">Featured</span> : <button type="button" className="btn btn-sm" disabled={busy} onClick={() => run(() => makeFeatured(im.useId))}>Make featured</button>}
                   <button type="button" className="btn btn-sm btn-ghost btn-danger" disabled={busy} onClick={() => run(() => removeUse(im.useId))}>Remove</button>
-                </div>
+                </div></>}
               </div>
             </li>
           ))}

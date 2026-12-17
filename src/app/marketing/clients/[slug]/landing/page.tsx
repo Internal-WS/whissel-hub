@@ -6,11 +6,13 @@ import { seoClient } from '@/lib/seoData'
 import { runningAds } from '@/lib/adsData'
 import { PLAT, shortUrl } from '@/lib/format'
 import { LIVE, itemHref } from '@/lib/seo'
+import { requirePage } from '@/lib/perm'
 
 // landing pages: the address, whether it's live, and which running campaigns send people there
 const norm = (u: string | null | undefined) => String(u || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[?#]/)[0].replace(/\/+$/, '')
 
 export default async function Landing({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ f?: string }> }) {
+  await requirePage('marketing')
   const { slug } = await params, sp = await searchParams
   const client = await seoClient(slug)
   const [pages, { ads }] = await Promise.all([db.select().from(contentItems).where(and(eq(contentItems.clientId, client.id), eq(contentItems.kind, 'landing'))), runningAds(client.id)])

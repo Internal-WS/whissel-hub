@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { asc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, onboardingSteps, pipelineDeals, users } from '@/db/schema'
-import { requireAgency } from '@/lib/perm'
+import { requirePage, can } from '@/lib/perm'
 import { shortDay, today } from '@/lib/format'
 import { ClientLogo } from '@/components/ClientLogo'
 import { PageHead } from '@/components/PageHead'
@@ -13,7 +13,7 @@ import { StepRow } from '@/components/StepRow'
 const FILTERS = [['', 'All open'], ['team', 'Our team'], ['client', 'Waiting on client'], ['mine', 'Mine'], ['overdue', 'Overdue']] as const
 
 export default async function AllOnboarding({ searchParams }: { searchParams: Promise<{ f?: string; done?: string }> }) {
-  const me = await requireAgency()
+  const me = await requirePage('onboarding'), edit = can(me, 'onboarding', 'edit')
   const { f = '', done: showDone } = await searchParams
   const deals = await db.select().from(pipelineDeals).where(eq(pipelineDeals.stage, 'onboarding')).orderBy(asc(pipelineDeals.signedOn))
   const ids = deals.map((d) => d.clientId).filter(Boolean) as string[]
@@ -29,7 +29,7 @@ export default async function AllOnboarding({ searchParams }: { searchParams: Pr
   const link = (k: string, d = showDone) => { const p = new URLSearchParams({ ...(k ? { f: k } : {}), ...(d ? { done: '1' } : {}) }); return `/agency/onboarding${p.size ? `?${p}` : ''}` }
   return (
     <>
-      <PageHead title="Onboarding"><Link href="/agency/pipeline" className="btn">Pipeline</Link></PageHead>
+      <PageHead title="Onboarding">{can(me, 'pipeline') && <Link href="/agency/pipeline" className="btn">Pipeline</Link>}</PageHead>
       <div className="stats grid-cols-2 lg:grid-cols-4">
         <Stat label="Clients onboarding" value={deals.length} note={deals.some((d) => !d.clientId) ? `${deals.filter((d) => !d.clientId).length} not in the hub yet` : 'All in the hub'} />
         <Stat label="Our steps open" value={open.filter((s) => s.owner === 'team').length} note={`${open.filter((s) => s.owner === 'team' && !s.assigneeId).length} not assigned`} href={link('team')} />
@@ -49,11 +49,11 @@ export default async function AllOnboarding({ searchParams }: { searchParams: Pr
               {c ? <ClientLogo client={c} /> : <span />}
               <div className="grid gap-1.5"><b className="text-[17px]">{d.name}</b><div className="flex flex-wrap items-center gap-1.5"><TierPill tier={d.tier} /><ServicePills services={d.services} /><span className="sm">Signed {shortDay(d.signedOn)}</span></div></div>
               <div className="grid gap-1.5"><span className="sm">{doneN} of {mine.length} done{waiting ? ` · ${waiting} waiting on client` : ''}</span><div className="progress"><i style={{ width: `${Math.round((doneN / (mine.length || 1)) * 100)}%` }} /></div></div>
-              {c ? <Link className="btn btn-sm" href={`/agency/clients/${c.slug}/onboarding`}>Open</Link> : <Link className="btn btn-sm" href={`/agency/pipeline/${d.id}`}>Add to the hub</Link>}
+              {c ? <Link className="btn btn-sm" href={`/agency/clients/${c.slug}/onboarding`}>Open</Link> : can(me, 'pipeline') ? <Link className="btn btn-sm" href={`/agency/pipeline/${d.id}`}>Add to the hub</Link> : <span />}
             </div>
             {!c ? <p className="sm m-0">Not in the hub yet. Add them to start their onboarding steps.</p>
               : !mine.length ? <p className="sm m-0">No steps yet. <Link href={`/agency/clients/${c.slug}/onboarding`}>Start from the template</Link>.</p>
-              : shown.length ? <ul className="m-0 grid list-none gap-2 p-0">{shown.map((s) => <StepRow key={s.id} step={s} team={team} from="all" overdue={late(s)} />)}</ul>
+              : shown.length ? <ul className="m-0 grid list-none gap-2 p-0">{shown.map((s) => <StepRow key={s.id} step={s} team={team} from="all" overdue={late(s)} readOnly={!edit} />)}</ul>
               : <p className="sm m-0">Every step is done.</p>}
           </section>
         ) })}

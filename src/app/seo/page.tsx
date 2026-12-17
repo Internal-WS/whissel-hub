@@ -12,12 +12,14 @@ import { Change } from '@/components/Stat'
 import { DeliveryBar, BarLegend, MonthStep, monthQuery } from '@/components/seo'
 import { resolvePeriod, periodQuery } from '@/lib/periods'
 import { ClientsAnalytics } from '@/views/ClientsAnalytics'
+import { requirePage, can } from '@/lib/perm'
 
 export default async function SeoClients({ searchParams }: { searchParams: Promise<{ m?: string; view?: string; p?: string }> }) {
-  const sp = await searchParams, analytics = sp.view === 'analytics'
+  const me = await requirePage('clients'), seeNumbers = can(me, 'analytics')
+  const sp = await searchParams, analytics = sp.view === 'analytics' && seeNumbers
   const m = toPeriod(sp.m) ?? thisMonth()
   const [{ clients, hidden }, perf, items] = await Promise.all([
-    seoClients(), analytics ? null : performance(28),
+    seoClients(), analytics || !seeNumbers ? null : performance(28),
     analytics ? [] : db.select({ clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status }).from(contentItems).where(and(eq(contentItems.period, m), inArray(contentItems.kind, SEO_KINDS))),
   ])
   const per = resolvePeriod(sp.p, sp.m)
@@ -29,7 +31,7 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
           : <MonthStep month={m} href={(x) => `/seo${monthQuery(x)}`} />}
         <nav className="chips" aria-label="View">
           <Link href={`/seo${monthQuery(analytics && per.monthly ? per.month : m)}`} aria-current={analytics ? undefined : 'page'}>Deliverables</Link>
-          <Link href={`/seo${monthQuery(m, { view: 'analytics' })}`} aria-current={analytics ? 'page' : undefined}>Analytics</Link>
+          {seeNumbers && <Link href={`/seo${monthQuery(m, { view: 'analytics' })}`} aria-current={analytics ? 'page' : undefined}>Analytics</Link>}
         </nav>
       </div>
     </PageHead>

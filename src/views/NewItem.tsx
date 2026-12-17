@@ -5,11 +5,15 @@ import { HUB_BASE, PATH_KIND, typesFor, addMonths, thisMonth, type Hub } from '@
 import { ItemFields } from '@/components/ItemFields'
 import { Submit } from '@/components/Buttons'
 import { createItem } from '@/actions/work'
+import { requirePage, hubPage, itemPage } from '@/lib/perm'
 
 export async function NewItem({ hub, slug, type }: { hub: Hub; slug: string; type: string }) {
-  const kind = PATH_KIND[type], client = await seoClient(slug)
+  const kind = PATH_KIND[type]
+  if (!kind) notFound()
+  await requirePage(hubPage(hub, itemPage(kind)), 'edit')
+  const client = await seoClient(slug)
   const t = typesFor(client, hub).find((x) => x.kind === kind)
-  if (!kind || !t) notFound()
+  if (!t) notFound()
   return (
     <div className="max-w-3xl">
       <h2 className="mb-4 text-[32px]">Add {t.one}</h2>

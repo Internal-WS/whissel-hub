@@ -1,12 +1,12 @@
-import { requireClientAccess, isAdmin } from '@/lib/perm'
+import { requireClientAccess, requirePage } from '@/lib/perm'
 import { Submit } from '@/components/Buttons'
 import { TypesFields } from '@/components/TypesFields'
 import { saveAccount, saveSettings } from '../../actions'
 
 export default async function Settings({ params }: { params: Promise<{ slug: string }> }) {
+  await requirePage('clients', 'edit')
   const { slug } = await params
-  const { me, client } = await requireClientAccess(slug)
-  if (!isAdmin(me)) return <p className="panel muted">Only an admin can change client settings.</p>
+  const { client } = await requireClientAccess(slug)
   const check = (name: string, on: boolean, label: string, hint: string) => (
     <label className="flex items-start gap-3 font-normal"><input type="checkbox" name={name} defaultChecked={on} className="mt-1" /><span><b className="font-semibold">{label}</b><br /><span className="sm">{hint}</span></span></label>
   )

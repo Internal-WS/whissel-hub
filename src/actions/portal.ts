@@ -1,20 +1,20 @@
 'use server'
 // What a client can do in the portal: approve or ask for changes, comment, answer onboarding steps, comment on the strategy.
-// Each action checks the person belongs to that client (or is on the team, previewing).
+// Each action checks the person belongs to that client, or is on the team (previewing) with the page access it takes.
 import { redirect } from 'next/navigation'
 import { withFlash } from '@/lib/flash'
 import { revalidatePath } from 'next/cache'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, comments, contentItems, onboardingSteps, strategyComments, strategySections } from '@/db/schema'
-import { requireUser, type Me } from '@/lib/perm'
+import { requireUser, can, itemRights, type Me } from '@/lib/perm'
 import { personName } from '@/lib/seo'
 import { WorkflowError, clientDecision } from '@/lib/workflow'
 import { VISIBLE } from '@/lib/portal'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const str = (fd: FormData, k: string, max = 5000) => String(fd.get(k) ?? '').trim().slice(0, max)
-const member = (me: Me, clientId: string) => !!me.agencyRole || me.memberships.some((m) => m.clientId === clientId)
+const member = (me: Me, clientId: string) => (me.agencyRole ? can(me, 'clients') : me.memberships.some((m) => m.clientId === clientId))
 const slugOf = async (clientId: string) => (await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { slug: true } }))?.slug ?? ''
 
 async function visibleItem(me: Me, id: string) {
@@ -39,6 +39,7 @@ export async function portalDecision(id: string, fd: FormData) {
 export async function portalComment(id: string, fd: FormData) {
   const me = await requireUser()
   const it = await visibleItem(me, id), here = `/portal/${it.slug}/items/${id}`, body = str(fd, 'body')
+  if (me.agencyRole && !itemRights(me, it.kind, it.status).comment) return go(here, 'err', 'You don’t have access to do that. A super admin can change it.')
   if (!body) return go(here, 'err', 'Write a comment first.')
   await db.insert(comments).values({ itemId: id, clientId: it.clientId, userId: me.id, author: personName(me), body, internal: false })
   return go(here, 'ok', 'Comment sent')
@@ -48,7 +49,7 @@ export async function portalComment(id: string, fd: FormData) {
 export async function answerStep(stepId: string, fd: FormData) {
   const me = await requireUser()
   const step = await db.query.onboardingSteps.findFirst({ where: eq(onboardingSteps.id, stepId) })
-  if (!step || !member(me, step.clientId) || step.owner !== 'client') return go('/portal', 'err', 'That step isn’t available.')
+  if (!step || !member(me, step.clientId) || step.owner !== 'client' || (me.agencyRole && !can(me, 'onboarding', 'edit'))) return go('/portal', 'err', 'That step isn’t available.')
   const back = `/portal/${await slugOf(step.clientId)}/onboarding`, answer = str(fd, 'answer'), d = String(fd.get('done') ?? '')
   // passwords never belong here
   if (/\b(password|passwd|pwd)\s*[:=]/i.test(answer)) return go(back, 'err', 'Please don’t send passwords here. Add us as a user instead (see the step’s instructions).')
@@ -61,7 +62,7 @@ export async function answerStep(stepId: string, fd: FormData) {
 export async function portalStrategyComment(sectionId: string, fd: FormData) {
   const me = await requireUser()
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, sectionId) })
-  if (!s || !s.clientVisible || !member(me, s.clientId)) return go('/portal', 'err', 'That section isn’t available.')
+  if (!s || !s.clientVisible || !member(me, s.clientId) || (me.agencyRole && !can(me, 'strategy', 'edit'))) return go('/portal', 'err', 'That section isn’t available.')
   const back = `/portal/${await slugOf(s.clientId)}/strategy`, body = str(fd, 'body')
   if (!body) return go(back, 'err', 'Write a comment first.')
   await db.insert(strategyComments).values({ sectionId, clientId: s.clientId, authorId: me.id, authorName: personName(me), fromTeam: !!me.agencyRole, body })

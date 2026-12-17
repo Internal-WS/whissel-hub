@@ -8,7 +8,7 @@ const when = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZo
 const size = (n: number | null) => (n == null ? '' : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`)
 
 // One photo, over the grid (its own address: ?photo=<id>). Esc or a click outside closes it.
-export function PhotoDetail({ p, tags, team, onClose }: { p: LibPhoto; tags: LibTag[]; team: boolean; onClose: () => void }) {
+export function PhotoDetail({ p, tags, team, readOnly = false, onClose }: { p: LibPhoto; tags: LibTag[]; team: boolean; readOnly?: boolean; onClose: () => void }) {
   const router = useRouter(), [busy, start] = useTransition()
   const [newTag, setNewTag] = useState(''), [copied, setCopied] = useState(false), [err, setErr] = useState('')
   useEffect(() => {
@@ -36,12 +36,12 @@ export function PhotoDetail({ p, tags, team, onClose }: { p: LibPhoto; tags: Lib
             <div>
               <div className="boxh">Tags</div>
               <div className="flex flex-wrap gap-1.5">
-                {tags.map((t) => { const on = p.tagIds.includes(t.id); return <button key={t.id} type="button" className={`tag-toggle tag-${on ? 'on' : 'off'}`} aria-pressed={on} disabled={busy} onClick={() => run(() => setTag([p.id], t.id, !on))}>{t.name}</button> })}
+                {tags.map((t) => { const on = p.tagIds.includes(t.id); return <button key={t.id} type="button" className={`tag-toggle tag-${on ? 'on' : 'off'}`} aria-pressed={on} disabled={busy || readOnly} onClick={() => run(() => setTag([p.id], t.id, !on))}>{t.name}</button> })}
               </div>
-              <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const n = newTag.trim(); if (n) { setNewTag(''); run(() => addTagToPhoto(p.id, n)) } }}>
+              {!readOnly && <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const n = newTag.trim(); if (n) { setNewTag(''); run(() => addTagToPhoto(p.id, n)) } }}>
                 <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="New tag" aria-label="New tag" maxLength={60} />
                 <button className="btn btn-sm" disabled={busy}>Add</button>
-              </form>
+              </form>}
             </div>
           )}
           <label className="grid gap-1 text-sm font-semibold">Description

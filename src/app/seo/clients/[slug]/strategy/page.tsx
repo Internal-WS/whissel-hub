@@ -9,9 +9,12 @@ import { ScrollSpy } from '@/components/ScrollSpy'
 import { Submit } from '@/components/Buttons'
 import { aiReady, strategyHash } from '@/lib/aiReview'
 import { addSection, saveSection, aiBriefAction, saveAiBrief, moveSection, deleteSection, addStrategyComment, resolveStrategyComment } from '@/actions/work'
+import { requirePage, can } from '@/lib/perm'
 
 export default async function Strategy({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ edit?: string }> }) {
-  const { slug } = await params, { edit } = await searchParams
+  // Strategy: View reads it; Edit writes sections, comments and the AI brief
+  const me = await requirePage('strategy'), w = can(me, 'strategy', 'edit')
+  const { slug } = await params, edit = w ? (await searchParams).edit : undefined
   const client = await seoClient(slug)
   const sections = await db.select().from(strategySections).where(eq(strategySections.clientId, client.id)).orderBy(asc(strategySections.position))
   const ids = sections.map((s) => s.id)
@@ -26,7 +29,7 @@ export default async function Strategy({ params, searchParams }: { params: Promi
   const who = (id: string | null) => personName(people.find((p) => p.id === id)) || 'Someone'
   const base = `/seo/clients/${slug}/strategy`
   if (!sections.length) return (
-    <div className="panel py-12 text-center"><p className="mb-4 text-muted">No strategy for {client.name} yet.</p><form action={addSection.bind(null, client.id)}><Submit>Add the first section</Submit></form></div>
+    <div className="panel py-12 text-center"><p className="mb-4 text-muted">No strategy for {client.name} yet.</p>{w && <form action={addSection.bind(null, client.id)}><Submit>Add the first section</Submit></form>}</div>
   )
   return (
     <>
@@ -41,7 +44,7 @@ export default async function Strategy({ params, searchParams }: { params: Promi
           {brief && <p className="sm mt-1">Brief made {when(brief.updatedAt)}{brief.updatedBy ? ` by ${who(brief.updatedBy)}` : ' automatically'}{brief.editedByHand ? ' · edited by hand' : ''}</p>}
           {brief && brief.sourceHash !== hash && <p className="note-bad mt-2">The strategy has changed since this brief was made. Press AI checker to update it.</p>}
         </div>
-        {aiReady()
+        {!w ? null : aiReady()
           ? <form action={aiBriefAction.bind(null, client.id)}><Submit confirm={brief?.editedByHand ? 'Make a new brief? Your edits to the current one will be replaced.' : undefined}>{brief ? 'Update AI checker' : 'AI checker'}</Submit></form>
           : <p className="sm">Add ANTHROPIC_API_KEY to .env to turn the AI checker on.</p>}
       </div>
@@ -53,7 +56,7 @@ export default async function Strategy({ params, searchParams }: { params: Promi
       ) : (
         <div className="mt-4 border-t border-line pt-2">
           <Markdown text={brief.body} className="article article-strategy" />
-          <Link href={`${base}?edit=brief#ai-brief`} className="btn btn-sm mt-3">Edit the brief</Link>
+          {w && <Link href={`${base}?edit=brief#ai-brief`} className="btn btn-sm mt-3">Edit the brief</Link>}
         </div>
       ))}
     </details>
@@ -61,7 +64,7 @@ export default async function Strategy({ params, searchParams }: { params: Promi
       <ScrollSpy /><nav className="panel strat-nav" aria-label="Sections">
         {sections.map((s) => { const open = notes.filter((n) => n.sectionId === s.id && !n.resolvedAt).length
           return <a key={s.id} href={`#s-${s.id}`} className="flex items-start justify-between gap-2"><span className={`min-w-0 ${s.clientVisible ? '' : 'text-muted'}`}>{s.title}</span>{open > 0 && <span className="pill pill-orange flex-none px-1.5 py-0">{open}</span>}</a> })}
-        <form action={addSection.bind(null, client.id)} className="mt-2 border-t border-line pt-2"><Submit className="btn btn-sm btn-ghost w-full">+ Add section</Submit></form>
+        {w && <form action={addSection.bind(null, client.id)} className="mt-2 border-t border-line pt-2"><Submit className="btn btn-sm btn-ghost w-full">+ Add section</Submit></form>}
       </nav>
       <div className="grid min-w-0 gap-5">
         {sections.map((s, n) => {
@@ -79,11 +82,11 @@ export default async function Strategy({ params, searchParams }: { params: Promi
                 <>
                   <div className="phase-bar">
                     <h2>{s.title}</h2>
-                    <div className="flex flex-none gap-1">
+                    {w && <div className="flex flex-none gap-1">
                       {n > 0 && <form action={moveSection.bind(null, s.id, -1)}><Submit className="btn btn-sm btn-ghost">↑<span className="sr-only">Move up</span></Submit></form>}
                       {n < sections.length - 1 && <form action={moveSection.bind(null, s.id, 1)}><Submit className="btn btn-sm btn-ghost">↓<span className="sr-only">Move down</span></Submit></form>}
                       <Link href={`${base}?edit=${s.id}#s-${s.id}`} className="btn btn-sm">Edit</Link>
-                    </div>
+                    </div>}
                   </div>
                   <p className="sm mb-3">{s.clientVisible ? 'Client can see' : 'Team only'} · Updated {when(s.updatedAt)}{s.updatedBy ? ` by ${who(s.updatedBy)}` : ''}</p>
                   {s.body.trim() ? <Markdown text={s.body} className="article article-strategy" /> : <p className="text-muted">Nothing written yet.</p>}
@@ -91,16 +94,16 @@ export default async function Strategy({ params, searchParams }: { params: Promi
               )}
               <div className="mt-5 grid gap-2 border-t border-line pt-4">
                 <div className="boxh m-0">Comments{open.length ? ` (${open.length} open)` : ''}</div>
-                {open.map((c) => <Comment key={c.id} c={c} clientName={client.name} />)}
-                {closed.length > 0 && <details><summary className="sm cursor-pointer">{closed.length} resolved</summary><div className="mt-2 grid gap-2">{closed.map((c) => <Comment key={c.id} c={c} clientName={client.name} />)}</div></details>}
-                <form action={addStrategyComment.bind(null, s.id)} className="flex gap-2"><input name="body" placeholder="Add a comment for the team or client" aria-label="Comment" required /><Submit className="btn btn-sm flex-none">Comment</Submit></form>
+                {open.map((c) => <Comment key={c.id} c={c} clientName={client.name} canResolve={w} />)}
+                {closed.length > 0 && <details><summary className="sm cursor-pointer">{closed.length} resolved</summary><div className="mt-2 grid gap-2">{closed.map((c) => <Comment key={c.id} c={c} clientName={client.name} canResolve={w} />)}</div></details>}
+                {w && <form action={addStrategyComment.bind(null, s.id)} className="flex gap-2"><input name="body" placeholder="Add a comment for the team or client" aria-label="Comment" required /><Submit className="btn btn-sm flex-none">Comment</Submit></form>}
               </div>
               {old.length > 0 && edit !== s.id && (
                 <details className="mt-4"><summary className="sm cursor-pointer">Earlier versions ({old.length})</summary>
                   <ul className="mt-2 grid gap-2">{old.slice(0, 10).map((r) => <li key={r.id}><details className="rounded-lg bg-[#1b1b1b] px-3 py-2"><summary className="cursor-pointer text-sm">{when(r.savedAt)}{r.savedBy ? ` · ${who(r.savedBy)}` : ''} · {r.title}</summary><Markdown text={r.body} className="article article-strategy mt-2 text-sm" /></details></li>)}</ul>
                 </details>
               )}
-              {edit !== s.id && <details className="mt-3"><summary className="sm cursor-pointer">Delete this section</summary><form action={deleteSection.bind(null, s.id)} className="mt-2"><Submit className="btn btn-sm btn-danger" confirm="Delete this section and its comments?">Delete section</Submit></form></details>}
+              {w && edit !== s.id && <details className="mt-3"><summary className="sm cursor-pointer">Delete this section</summary><form action={deleteSection.bind(null, s.id)} className="mt-2"><Submit className="btn btn-sm btn-danger" confirm="Delete this section and its comments?">Delete section</Submit></form></details>}
             </section>
           )
         })}
@@ -110,11 +113,11 @@ export default async function Strategy({ params, searchParams }: { params: Promi
   )
 }
 
-function Comment({ c, clientName }: { c: typeof strategyComments.$inferSelect; clientName: string }) {
+function Comment({ c, clientName, canResolve }: { c: typeof strategyComments.$inferSelect; clientName: string; canResolve: boolean }) {
   return (
     <div className={`rounded-lg px-3 py-2 ${c.fromTeam ? 'bg-[#1b1b1b]' : 'bg-blue-bg'} ${c.resolvedAt ? 'opacity-60' : ''}`}>
       <div className="flex items-center gap-2 text-xs text-muted"><b className="text-ink">{c.authorName || (c.fromTeam ? 'Team' : 'Client')}</b><span className="pill px-1.5 py-0">{c.fromTeam ? 'Whissel' : clientName}</span>{when(c.createdAt)}
-        <form action={resolveStrategyComment.bind(null, c.id, !c.resolvedAt)} className="ml-auto"><Submit className="text-xs font-semibold text-orange-soft">{c.resolvedAt ? 'Reopen' : 'Resolve'}</Submit></form></div>
+        {canResolve && <form action={resolveStrategyComment.bind(null, c.id, !c.resolvedAt)} className="ml-auto"><Submit className="text-xs font-semibold text-orange-soft">{c.resolvedAt ? 'Reopen' : 'Resolve'}</Submit></form>}</div>
       <p className="mt-1 text-sm whitespace-pre-line">{c.body}</p>
     </div>
   )

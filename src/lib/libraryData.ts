@@ -16,7 +16,8 @@ export type LibPhoto = {
 }
 export type LibraryData = { clientId: string; photos: LibPhoto[]; tags: LibTag[]; team: boolean }
 
-export async function loadLibrary(clientId: string, opts: { team: boolean; meId: string; portalSlug?: string }): Promise<LibraryData> {
+// readOnly: a team member with Image library: View (sees everything, changes nothing)
+export async function loadLibrary(clientId: string, opts: { team: boolean; meId: string; portalSlug?: string; readOnly?: boolean }): Promise<LibraryData> {
   const rows = await db.select({ i: libraryImages, by: users.name, byEmail: users.email }).from(libraryImages).leftJoin(users, eq(users.id, libraryImages.uploadedBy))
     .where(and(eq(libraryImages.clientId, clientId), isNull(libraryImages.archivedAt))).orderBy(desc(libraryImages.createdAt))
   const ids = rows.map((r) => r.i.id)
@@ -32,7 +33,7 @@ export async function loadLibrary(clientId: string, opts: { team: boolean; meId:
     addedBy: i.fromClient ? 'Added by the client' : `Added by Whissel${opts.team && (by || byEmail) ? ` · ${by || byEmail}` : ''}`,
     createdAt: i.createdAt.toISOString(), width: i.width, height: i.height, size: i.sizeBytes,
     tagIds: opts.team ? links.filter((l) => l.imageId === i.id).map((l) => l.tagId) : [],
-    mine: opts.team || (i.fromClient && i.uploadedBy === opts.meId),
+    mine: opts.team ? !opts.readOnly : i.fromClient && i.uploadedBy === opts.meId,
     uses: uses.filter((u) => u.imageId === i.id).map((u) => ({ id: u.id, name: `${itemName(u)} · ${monthLabel(u.period)}`, href: itemHref(u) })),
   }))
   return {

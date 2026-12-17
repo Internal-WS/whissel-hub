@@ -8,11 +8,13 @@ import { pullAnalytics } from '@/actions/analytics'
 import { ClientLogo } from '@/components/ClientLogo'
 import { Change } from '@/components/Stat'
 import { Submit } from '@/components/Buttons'
+import { requirePage, can } from '@/lib/perm'
 
 type Client = typeof clients.$inferSelect
 
 // SEO Hub → Clients, Analytics view: each client's search numbers for a period, against the period it's compared with
 export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Period }) {
+  const pull = can(await requirePage('analytics'), 'analytics', 'edit')
   const from = [per.cur.start, per.prev.start].sort()[0]
   const rows = list.length ? await db.select().from(analyticsDaily).where(and(inArray(analyticsDaily.clientId, list.map((c) => c.id)), gte(analyticsDaily.day, from), lte(analyticsDaily.day, per.cur.end))) : []
   const here = `/seo${periodQuery(per, { view: 'analytics' })}`
@@ -26,14 +28,15 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
       </div>
       {list.length ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} back={here} />)}
+          {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} back={here} pull={pull} />)}
         </div>
       ) : <p className="panel text-center text-muted">No SEO clients yet. Give a client SEO deliverables in the Agency Hub (Settings).</p>}
     </>
   )
 }
 
-function Card({ c, per, rows, back }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; back: string }) {
+// pull = Analytics: Edit (link accounts, pull now)
+function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; back: string; pull: boolean }) {
   const href = `/seo/clients/${c.slug}/analytics${periodQuery(per)}`
   const linked = [c.gscSite, c.ga4Property, c.aiclicksDomain].filter(Boolean).length
   const cur = totals(rows, per.cur), prev = totals(rows, per.prev)
@@ -54,12 +57,12 @@ function Card({ c, per, rows, back }: { c: Client; per: Period; rows: (typeof an
       {!linked ? (
         <div className="grid gap-2">
           <p className="m-0 text-sm text-muted">No analytics connected</p>
-          <Link href={`/seo/clients/${c.slug}/analytics`} className="relative z-10 w-fit text-sm text-orange-soft">Connect →</Link>
+          {pull && <Link href={`/agency/clients/${c.slug}/connections`} className="relative z-10 w-fit text-sm text-orange-soft">Connect →</Link>}
         </div>
       ) : !hasNumbers ? (
         <div className="grid gap-2">
           <p className="m-0 text-sm text-muted">Connected · {c.analyticsSyncedAt ? `no numbers came back (last pull ${ago(c.analyticsSyncedAt)})` : 'waiting for the first pull'}</p>
-          <form action={pullAnalytics.bind(null, c.id, back)} className="relative z-10"><Submit className="btn btn-sm">Pull now</Submit></form>
+          {pull && <form action={pullAnalytics.bind(null, c.id, back)} className="relative z-10"><Submit className="btn btn-sm">Pull now</Submit></form>}
         </div>
       ) : (
         <>

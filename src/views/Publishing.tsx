@@ -10,6 +10,7 @@ import { ClientLogo } from '@/components/ClientLogo'
 import { AutoSubmit, Submit } from '@/components/Buttons'
 import { Ext } from '@/components/seo'
 import { setPublishDate, spreadAction } from '@/actions/work'
+import { requirePage, can, hubPage } from '@/lib/perm'
 
 // SEO: approved → (Grok puts it in WordPress) → scheduled → published on its date. Marketing: approved → scheduled to launch → live
 const WORDS = {
@@ -17,6 +18,7 @@ const WORDS = {
   marketing: { waiting: 'Ready to launch', waitingNote: 'Dated and approved', sched: 'Scheduled', schedNote: 'Set to go live on their date', link: 'Live link ↗' },
 }
 export async function PublishingView({ hub, sp }: { hub: Hub; sp: { k?: string; c?: string } }) {
+  const page = hubPage(hub, 'publishing'), me = await requirePage(page), edit = can(me, page, 'edit')
   const KINDS = HUB_KINDS[hub], base = `${HUB_BASE[hub]}/publishing`, W = WORDS[hub], kf = KINDS.includes(sp.k ?? '') ? sp.k! : ''
   const [ready, recent] = await Promise.all([
     queue(['approved', 'scheduled'], hub),
@@ -52,13 +54,13 @@ export async function PublishingView({ hub, sp }: { hub: Hub; sp: { k?: string; 
                 <ClientLogo client={{ name: g.c.clientName, logoUrl: g.c.logoUrl, website: g.c.website }} size={32} />
                 <Link href={`${HUB_BASE[hub]}/clients/${g.c.clientSlug}/${hub === 'seo' ? 'deliverables' : 'creative'}`} className="font-bold no-underline hover:underline">{g.c.clientName}</Link>
                 <span className="ml-auto flex flex-wrap gap-2 text-[13px] text-muted">{g.undated.length > 0 && <b className="text-orange-soft">{g.undated.length} need a date</b>}<span>{g.waiting.length} {W.waiting.toLowerCase()}</span><span>{g.wp.length} {W.sched.toLowerCase()}</span></span>
-                {g.undated.length > 1 && <form action={spreadAction.bind(null, g.undated.map((i) => i.id), month, back)}><Submit className="btn btn-sm">Spread across {monthLabel(month)}</Submit></form>}
+                {edit && g.undated.length > 1 && <form action={spreadAction.bind(null, g.undated.map((i) => i.id), month, back)}><Submit className="btn btn-sm">Spread across {monthLabel(month)}</Submit></form>}
               </div>
-              {g.undated.length > 0 && <ul className="divide-y divide-line">{g.undated.map((i) => <PubRow key={i.id} i={i} back={back} hub={hub} />)}</ul>}
+              {g.undated.length > 0 && <ul className="divide-y divide-line">{g.undated.map((i) => <PubRow key={i.id} i={i} back={back} hub={hub} edit={edit} />)}</ul>}
               {g.waiting.length + g.wp.length > 0 && (
                 <details className={g.undated.length ? 'border-t border-line' : ''}>
                   <summary className="cursor-pointer px-5 py-3 text-sm text-muted hover:text-ink">Dated and scheduled ({g.waiting.length + g.wp.length})</summary>
-                  <ul className="divide-y divide-line border-t border-line">{[...g.waiting.sort(byDate), ...g.wp.sort(byDate)].map((i) => <PubRow key={i.id} i={i} back={back} hub={hub} />)}</ul>
+                  <ul className="divide-y divide-line border-t border-line">{[...g.waiting.sort(byDate), ...g.wp.sort(byDate)].map((i) => <PubRow key={i.id} i={i} back={back} hub={hub} edit={edit} />)}</ul>
                 </details>
               )}
             </section>
@@ -77,7 +79,7 @@ export async function PublishingView({ hub, sp }: { hub: Hub; sp: { k?: string; 
 
 const byDate = (a: QueueRow, b: QueueRow) => (a.publishDate || '9999').localeCompare(b.publishDate || '9999')
 
-function PubRow({ i, back, hub }: { i: QueueRow; back: string; hub: Hub }) {
+function PubRow({ i, back, hub, edit }: { i: QueueRow; back: string; hub: Hub; edit: boolean }) {
   const today = torontoDay(), d = i.publishDate
   return (
     <li className="flex flex-wrap items-center gap-3 px-5 py-3">
@@ -87,9 +89,9 @@ function PubRow({ i, back, hub }: { i: QueueRow; back: string; hub: Hub }) {
       ) : (
         <>
           {!d ? <span className="pill pill-amber">No date</span> : <span className={`text-sm font-semibold ${d < today ? 'text-red' : d === today ? 'text-amber' : 'text-muted'}`}>{d < today ? 'Late · ' : d === today ? 'Today · ' : ''}</span>}
-          <form action={setPublishDate.bind(null, i.id, back)} className="w-40">
+          {edit ? <form action={setPublishDate.bind(null, i.id, back)} className="w-40">
             <AutoSubmit><input type="date" name="date" defaultValue={d ?? ''} min={today} aria-label={`Publish date for ${itemName(i)}`} /></AutoSubmit>
-          </form>
+          </form> : <span className="w-32 text-right text-sm font-semibold">{d ? shortDay(d) : '—'}</span>}
         </>
       )}
     </li>

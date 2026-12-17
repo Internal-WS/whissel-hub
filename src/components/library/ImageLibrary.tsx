@@ -8,8 +8,9 @@ import { PhotoDetail } from './PhotoDetail'
 import { ManageTags } from './ManageTags'
 
 // The Images tab (team) and the portal's Images page (client): photo cards, filters, search, uploads,
-// bulk tagging, managing tags, and the photo detail at ?photo=<id>.
-export function ImageLibrary({ data, team }: { data: LibraryData; team: boolean }) {
+// bulk tagging, managing tags, and the photo detail at ?photo=<id>. readOnly (Image library: View) shows it all without
+// anything to add or change.
+export function ImageLibrary({ data, team, readOnly = false }: { data: LibraryData; team: boolean; readOnly?: boolean }) {
   const { params, set } = useUrlState(), router = useRouter()
   const f = params.get('f') ?? 'all', q = params.get('q') ?? '', open = params.get('photo')
   const [search, setSearch] = useState(q)
@@ -36,9 +37,10 @@ export function ImageLibrary({ data, team }: { data: LibraryData; team: boolean 
     const leave = (e: DragEvent) => { if (!has(e)) return; depth = Math.max(0, depth - 1); if (!depth) setDrag(false) }
     const over = (e: DragEvent) => { if (has(e)) e.preventDefault() }
     const drop = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); depth = 0; setDrag(false); if (e.dataTransfer?.files.length) upload(e.dataTransfer.files, note) }
+    if (readOnly) return
     window.addEventListener('dragenter', enter); window.addEventListener('dragleave', leave); window.addEventListener('dragover', over); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave); window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
-  }, [upload, note])
+  }, [upload, note, readOnly])
 
   const counts = { all: photos.length, new: photos.filter(isNew).length, untagged: photos.filter((p) => !p.tagIds.length).length }
   const chips: [string, string, number][] = team ? [['all', 'All', counts.all], ['new', 'New from client', counts.new], ['untagged', 'Untagged', counts.untagged], ...tags.map((t) => [t.id, t.name, t.count] as [string, string, number])] : []
@@ -55,17 +57,17 @@ export function ImageLibrary({ data, team }: { data: LibraryData; team: boolean 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={team ? 'Search tags, descriptions, alt text' : 'Search descriptions'} aria-label="Search photos" className="w-72" />
-          {team && <button type="button" className={`btn btn-sm ${bulk ? 'btn-primary' : ''}`} onClick={() => { setBulk(!bulk); if (bulk) setPicked(new Set()) }}>{bulk ? 'Done' : 'Bulk tag'}</button>}
-          {team && <button type="button" className="btn btn-sm" onClick={() => setTagsOpen(!tagsOpen)} aria-expanded={tagsOpen}>Manage tags</button>}
+          {team && !readOnly && <button type="button" className={`btn btn-sm ${bulk ? 'btn-primary' : ''}`} onClick={() => { setBulk(!bulk); if (bulk) setPicked(new Set()) }}>{bulk ? 'Done' : 'Bulk tag'}</button>}
+          {team && !readOnly && <button type="button" className="btn btn-sm" onClick={() => setTagsOpen(!tagsOpen)} aria-expanded={tagsOpen}>Manage tags</button>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {!readOnly && <div className="flex flex-wrap items-center gap-2">
           {!team && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What’s in these photos? (optional)" aria-label="What’s in these photos?" className="w-72" maxLength={500} />}
           <input ref={fileRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files) upload(e.target.files, note); e.target.value = '' }} />
           <button type="button" className="btn btn-sm btn-primary" disabled={!!progress} onClick={() => fileRef.current?.click()}>{progress ? `Uploading ${progress.done} of ${progress.total}…` : '+ Add photos'}</button>
-        </div>
+        </div>}
       </div>
       {progress && <div className="upload-bar mb-4" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><span style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>}
-      {tagsOpen && team && <ManageTags clientId={data.clientId} tags={tags} />}
+      {tagsOpen && team && !readOnly && <ManageTags clientId={data.clientId} tags={tags} />}
       {team && (
         <nav className="chips mb-4" aria-label="Filter photos">
           {chips.map(([key, label, n]) => <a key={key} href={`?f=${key}`} aria-current={filter === key ? 'page' : undefined} onClick={(e) => { e.preventDefault(); set({ f: key === 'all' ? null : key }) }}>{label}<b>{n}</b></a>)}
@@ -90,13 +92,13 @@ export function ImageLibrary({ data, team }: { data: LibraryData; team: boolean 
           ) : <p className="sm mt-2">No tags yet. Add some under Manage tags.</p>}
         </div>
       )}
-      {!photos.length ? <p className="panel text-center text-muted">{team ? 'No photos yet. Add some, or drag them onto this page.' : 'No photos yet. Add some, or drag them onto this page.'}</p>
+      {!photos.length ? <p className="panel text-center text-muted">{readOnly ? 'No photos yet.' : 'No photos yet. Add some, or drag them onto this page.'}</p>
         : !shown.length ? <p className="panel text-center text-muted">No photos match.</p> : (
           <div className="lib-grid">
             {shown.map((p) => <Card key={p.id} p={p} team={team} tagName={tagName} bulk={bulk} picked={picked.has(p.id)} onClick={() => (bulk ? toggle(p.id) : set({ photo: p.id }, true))} />)}
           </div>
         )}
-      {current && <PhotoDetail p={current} tags={tags} team={team} onClose={() => set({ photo: null })} />}
+      {current && <PhotoDetail p={current} tags={tags} team={team} readOnly={readOnly} onClose={() => set({ photo: null })} />}
     </>
   )
 }

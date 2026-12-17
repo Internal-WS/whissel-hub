@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { and, count, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, strategyComments } from '@/db/schema'
-import { getMe, isAdmin } from '@/lib/perm'
+import { requireAgency, can } from '@/lib/perm'
 import { seoClient } from '@/lib/seoData'
 import { newFromClientCount } from '@/lib/libraryData'
 import { seoTypes, KIND_PATH } from '@/lib/seo'
@@ -14,8 +14,10 @@ import { SubNavOnly } from '@/components/SubNavOnly'
 
 export default async function SeoClientLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const [me, client] = await Promise.all([getMe(), seoClient(slug)])
-  const base = `/seo/clients/${slug}`, types = seoTypes(client)
+  const [me, client] = await Promise.all([requireAgency(), seoClient(slug)])
+  const base = `/seo/clients/${slug}`
+  // only the tabs and deliverable types this person may open (Page access); each page checks again for itself
+  const allTypes = seoTypes(client), types = allTypes.filter((t) => can(me, t.kind === 'gbp' ? 'gbp' : 'content'))
   const [counts, [open], newPhotos] = await Promise.all([
     db.select({ kind: contentItems.kind, n: count() }).from(contentItems).where(and(eq(contentItems.clientId, client.id), inArray(contentItems.kind, SEO_KINDS))).groupBy(contentItems.kind),
     db.select({ n: count() }).from(strategyComments).where(and(eq(strategyComments.clientId, client.id), eq(strategyComments.fromTeam, false), isNull(strategyComments.resolvedAt))),
@@ -33,24 +35,26 @@ export default async function SeoClientLayout({ children, params }: { children: 
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {isAdmin(me) && <Link className="btn btn-sm" href={`/agency/clients/${slug}/settings`}>Settings</Link>}
+          {can(me, 'clients', 'edit') && <Link className="btn btn-sm" href={`/agency/clients/${slug}/settings`}>Settings</Link>}
           <Link className="btn btn-sm" href={`/portal/${slug}`}>View as client</Link>
-          <Link className="btn btn-sm btn-primary" href={`${base}/plan`}>Plan deliverables</Link>
+          {can(me, 'calendar', 'edit') && <Link className="btn btn-sm btn-primary" href={`${base}/plan`}>Plan deliverables</Link>}
         </div>
       </div>
-      <PathTabs label={client.name} items={[
-        { href: base, label: 'Overview' },
-        { href: `${base}/analytics`, label: 'Analytics' },
-        { href: `${base}/deliverables`, label: 'Deliverables', also: typePaths },
-        { href: `${base}/images`, label: <>Images{newPhotos ? <span className="pill pill-red ml-1.5 px-1.5 py-0" title="Client uploads not tagged yet">{newPhotos}</span> : null}</> },
-        { href: `${base}/strategy`, label: <>Strategy{open?.n ? <span className="pill pill-orange ml-1.5 px-1.5 py-0" title="Open client comments">{open.n}</span> : null}</> },
-      ]} />
-      {!types.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {isAdmin(me) && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
+      <PathTabs label={client.name} items={([
+        can(me, 'clients') && { href: base, label: 'Overview' },
+        can(me, 'analytics') && { href: `${base}/analytics`, label: 'Analytics' },
+        can(me, 'calendar') && { href: `${base}/deliverables`, label: 'Deliverables', also: typePaths },
+        can(me, 'images') && { href: `${base}/images`, label: <>Images{newPhotos ? <span className="pill pill-red ml-1.5 px-1.5 py-0" title="Client uploads not tagged yet">{newPhotos}</span> : null}</> },
+        can(me, 'strategy') && { href: `${base}/strategy`, label: <>Strategy{open?.n ? <span className="pill pill-orange ml-1.5 px-1.5 py-0" title="Open client comments">{open.n}</span> : null}</> },
+      ] as (Tab | false)[]).filter((x): x is Tab => !!x)} />
+      {!allTypes.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {can(me, 'clients', 'edit') && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
       <SubNav base={base} items={[{ href: `${base}/deliverables`, label: 'Calendar' }, ...types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> }))]} />
       {children}
     </>
   )
 }
+
+type Tab = { href: string; label: React.ReactNode; also?: string[] }
 
 // the content-type menu, only on the Deliverables pages
 function SubNav({ base, items }: { base: string; items: { href: string; label: React.ReactNode }[] }) {

@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import { eq, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { users, clientMembers, clients } from '@/db/schema'
-import { requireAgency, isSuperAdmin, userColumns } from '@/lib/perm'
+import { requireAgency, isSuperAdmin, userColumns, homeFor } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { ROLES, ROLE_LABEL, roleOf } from '@/lib/accounts'
 import { ago } from '@/lib/format'
@@ -11,11 +11,11 @@ import { PageHead } from '@/components/PageHead'
 import { RowLink } from '@/components/Buttons'
 
 const FILTERS = [['', 'Everyone'], ['team', 'Team'], ['clients', 'Client logins'], ['off', 'Turned off']] as const
-const ORDER = { super_admin: 0, admin: 1, team: 2, client: 3 }
+const ORDER = { super_admin: 0, team: 1, client: 2 }
 
 export default async function Users({ searchParams }: { searchParams: Promise<{ s?: string; q?: string }> }) {
   const me = await requireAgency()
-  if (!isSuperAdmin(me)) redirect(withFlash('/agency', 'err', 'Only a super admin can manage people.'))
+  if (!isSuperAdmin(me)) redirect(withFlash(homeFor(me), 'err', 'Only a super admin can manage people.'))
   const { s = '', q = '' } = await searchParams
   const [rows, members] = await Promise.all([
     db.select({ ...userColumns, hasPassword: sql<boolean>`${users.passwordHash} is not null` }).from(users),
@@ -38,7 +38,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
             : <span className="pill pill-green">Active</span>
   return (
     <>
-      <PageHead title="People and logins"><Link href="/agency/users/new" className="btn btn-primary">+ Add a person</Link></PageHead>
+      <PageHead title="People and logins"><div className="flex gap-2"><Link href="/agency/users/access" className="btn">Page access</Link><Link href="/agency/users/new" className="btn btn-primary">+ Add a person</Link></div></PageHead>
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <nav className="chips" aria-label="Filter">
           {FILTERS.map(([k, l]) => <Link key={k} href={`/agency/users${k ? `?s=${k}` : ''}`} aria-current={s === k ? 'page' : undefined}>{l}<b>{rows.filter((u) => match(u, k)).length}</b></Link>)}
@@ -73,7 +73,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
         <dl className="grid gap-2 sm:grid-cols-2">
           {ROLES.map((r) => <div key={r.key}><dt className="font-bold">{r.label}</dt><dd className="sm m-0">{r.hint}</dd></div>)}
         </dl>
-        <p className="sm mt-3 mb-0">QA steps (first reviewer, final reviewer, marketing reviewer) are set on each team member’s page. Clients only see work that has passed internal QA.</p>
+        <p className="sm mt-3 mb-0">What each team member can open and do is set on <Link href="/agency/users/access">Page access</Link>. QA steps (first reviewer, final reviewer, marketing reviewer) are set on each team member’s page; signing off takes both. Clients only see work that has passed internal QA.</p>
       </section>
     </>
   )

@@ -6,12 +6,14 @@ import { STAGES, TIERS, daysAgo, shortDay } from '@/lib/format'
 import { PageHead } from '@/components/PageHead'
 import { Stat } from '@/components/Stat'
 import { ServicePills, TierPill } from '@/components/Pills'
+import { requirePage, can } from '@/lib/perm'
 
 type Deal = typeof pipelineDeals.$inferSelect
 const FILTERS = [['', 'All'], ['seo', 'SEO'], ['marketing', 'Marketing'], ...TIERS] as const
 const LIMIT = 8
 
 export default async function Pipeline({ searchParams }: { searchParams: Promise<{ s?: string; all?: string }> }) {
+  const me = await requirePage('pipeline')
   const { s = '', all } = await searchParams
   const [deals, steps] = await Promise.all([
     db.select().from(pipelineDeals).orderBy(desc(pipelineDeals.updatedAt)),
@@ -30,7 +32,7 @@ export default async function Pipeline({ searchParams }: { searchParams: Promise
     <>
       <PageHead title="Pipeline">
         <nav className="chips" aria-label="Filter">{FILTERS.map(([k, l]) => <Link key={k} href={href(k ? { s: k } : {})} aria-current={s === k ? 'page' : undefined}>{l}</Link>)}</nav>
-        <Link href="/agency/pipeline/new" className="btn btn-primary">+ Add prospect</Link>
+        {can(me, 'pipeline', 'edit') && <Link href="/agency/pipeline/new" className="btn btn-primary">+ Add prospect</Link>}
       </PageHead>
       <div className="stats grid-cols-2 lg:grid-cols-5">
         <Stat label="Prospects" value={by('prospect').length} note="Talking to them" />

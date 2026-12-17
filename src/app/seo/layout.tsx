@@ -1,16 +1,18 @@
-import { Header } from '@/components/Header'
-import { requireAgency, isSuperAdmin } from '@/lib/perm'
+import { Header, type NavItem } from '@/components/Header'
+import { requireAgency, can, isSuperAdmin } from '@/lib/perm'
 
+// the menu shows only the pages this person may open (Page access); each page checks again for itself
 export default async function SeoLayout({ children }: { children: React.ReactNode }) {
   const me = await requireAgency()
+  const nav: (NavItem | false)[] = [
+    can(me, 'clients') && { href: '/seo', label: 'Clients', match: ['/seo', '/seo/clients', '/seo/items'] },
+    can(me, 'qa') && { href: '/seo/qa', label: 'Quality Assurance' },
+    can(me, 'publishing') && { href: '/seo/publishing', label: 'Publishing' },
+    isSuperAdmin(me) && { href: '/seo/tasks', label: 'Tasks' },
+  ]
   return (
     <>
-      <Header hub="seo" nav={[
-        { href: '/seo', label: 'Clients', match: ['/seo', '/seo/clients', '/seo/items'] },
-        { href: '/seo/qa', label: 'Quality Assurance' },
-        { href: '/seo/publishing', label: 'Publishing' },
-        ...(isSuperAdmin(me) ? [{ href: '/seo/tasks', label: 'Tasks' }] : []),
-      ]} />
+      <Header hub="seo" nav={nav.filter((x): x is NavItem => !!x)} />
       <main className="wrap py-9">{children}</main>
     </>
   )

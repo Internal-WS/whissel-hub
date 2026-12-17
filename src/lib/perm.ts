@@ -6,12 +6,16 @@ import { and, eq } from 'drizzle-orm'
 import { auth } from '@/auth'
 import { db } from '@/db'
 import { users, clientMembers, clients } from '@/db/schema'
+import { withFlash } from '@/lib/flash'
+import { can, homeFor, type Ability, type PageKey } from '@/lib/access'
+
+export { can, homeFor, hubLinks, itemRights, canMove, hubPage, itemPage, type PageKey, type Ability } from '@/lib/access'
 
 // everything about a person except their password hash, which never leaves the database layer
 export const userColumns = {
   id: users.id, name: users.name, email: users.email, username: users.username, mustChangePassword: users.mustChangePassword,
   passwordChangedAt: users.passwordChangedAt, sessionVersion: users.sessionVersion, failedLogins: users.failedLogins, lockedUntil: users.lockedUntil,
-  lastLoginAt: users.lastLoginAt, deactivatedAt: users.deactivatedAt, agencyRole: users.agencyRole, firstReviewer: users.firstReviewer,
+  lastLoginAt: users.lastLoginAt, deactivatedAt: users.deactivatedAt, agencyRole: users.agencyRole, pageAccess: users.pageAccess, firstReviewer: users.firstReviewer,
   finalReviewer: users.finalReviewer, marketingReviewer: users.marketingReviewer, createdAt: users.createdAt, updatedAt: users.updatedAt,
 }
 export type User = Omit<typeof users.$inferSelect, 'passwordHash'>
@@ -35,16 +39,23 @@ export async function requireUser({ allowPasswordChange = false } = {}) {
   if (me.mustChangePassword && !allowPasswordChange) redirect('/account')
   return me
 }
-// the Whissel team (both hubs and the Agency Hub)
+// the Whissel team (both hubs and the Agency Hub). Which pages each of them may open is page access, below.
 export async function requireAgency() {
   const me = await requireUser()
   if (!me.agencyRole) redirect('/portal')
   return me
 }
-// clients, client settings and portal access
-export async function requireAdmin() {
+// a page this person may open (Agency Hub → Users → Page access); anyone else goes to their first page with a message.
+// Every page checks this itself: a layout's check doesn't run again when someone moves between its pages.
+export async function requirePage(page: PageKey, ability: Ability = 'view') {
   const me = await requireAgency()
-  if (!isAdmin(me)) throw new Error('Only an admin can do this.')
+  if (!can(me, page, ability)) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
+  return me
+}
+// an action this person may take. The buttons are hidden from people who can't use them, so this only stops a forged request.
+export async function requireAccess(page: PageKey, ability: Ability = 'edit') {
+  const me = await requireAgency()
+  if (!can(me, page, ability)) throw new Error('You don’t have access to do that. A super admin can change it on the Page access page.')
   return me
 }
 // people, roles and passwords
@@ -59,7 +70,6 @@ export async function requireSuperAdminPage() {
   if (!isSuperAdmin(me)) notFound()
   return me
 }
-export const isAdmin = (me: Pick<User, 'agencyRole'> | null) => me?.agencyRole === 'admin' || me?.agencyRole === 'super_admin'
 export const isSuperAdmin = (me: Pick<User, 'agencyRole'> | null) => me?.agencyRole === 'super_admin'
 
 // a client account the signed-in person may open: any client for the team, only their own for client logins

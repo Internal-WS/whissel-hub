@@ -11,7 +11,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm dev`: run locally at http://localhost:3000 (needs PostgreSQL and `.env`; after `pnpm db:seed`, sign in as `jaden` with the password it printed, or `SEED_PASSWORD`)
 - `pnpm db:migrate` / `pnpm db:seed` (sample data, **local only, never on the server**)
 - Before every commit: `pnpm typecheck && pnpm lint && pnpm build`
-- `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
+- `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
 - `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
 - `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
@@ -22,17 +22,26 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `src/views`: pages both hubs share (deliverable page, lists, calendar, plan, publishing, tasks, analytics, ads, report). Route files are thin wrappers.
 - `src/actions`: server actions (`work.ts` deliverables/QA/tasks/strategy, `leads.ts`, `portal.ts`). Agency actions live next to their pages.
 - `src/lib/aiReview.ts`: the AI check (the "AI checker" button on the Strategy tab makes a short brief; each deliverable is checked against it when it's sent to Mark, or with "Check with AI"). Needs `ANTHROPIC_API_KEY`.
-- `src/jobs`: the nightly pull (Search Console, GA4, Google Ads, Meta). Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`.
+- `src/jobs`: the nightly pull (Search Console, GA4, Google Business Profile, Google Ads, Meta). Business Profile (`gbp.ts`)
+  goes straight to Google with the hub's own sign-in, never through a third-party tool; `pnpm gbp:locations` lists the profiles it can reach. Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`.
 - Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, stored under `library/<clientId>/`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
 - Files: `src/lib/storage.ts` (one API for disk or S3, `STORAGE_DRIVER`; the same keys either way: `library/…`, `images/<item>/…` for Docs images, `files/<client>/…` for attachments), `src/lib/files.ts` (every stored file gets a `files` row; types checked by their bytes), `src/lib/serveFile.ts` (serving: nosniff, sandbox CSP, signed S3 links). Attachments on deliverables: `src/components/ItemFiles.tsx`, `src/actions/files.ts`, downloads through `src/app/files/[id]`.
 - Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
 - Sign-in: `src/auth.ts` (Credentials + JWT; bumping `users.session_version` signs someone out everywhere), `src/lib/password.ts` (scrypt), `src/lib/login.ts` (lockout and throttling). People: `src/app/agency/users`, `src/lib/accounts.ts`, `scripts/users.ts`; changes are logged in `audit_log` (`src/lib/audit.ts`).
 - Sentry: `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/sentry.server.config.ts`; what may be sent is decided in `src/lib/sentryOptions.ts`. The nightly job uses `src/jobs/sentry.ts`.
 - `src/lib/workflow.ts`: the only place a deliverable's status changes.
-- `src/lib/perm.ts` (`requireAgency`, `requireAdmin`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
+- `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
+- `src/lib/access.ts`: page access. The pages, levels (none, view, edit, sign off, edit + sign off), presets, and
+  `itemRights` (what someone may do to one deliverable). Plain module (no server-only), also used by scripts and the seed.
+  Super admins set it in **Agency Hub → Users → Page access** (`users.page_access`).
+- `docs/SEO-SOP-SPEC.md`: how the SEO team works and the staged plan; its section 7 records the decisions so far.
 
 ## Rules that must not break
-- **Every server action checks permissions first** (`requireAgency` / `requireAdmin` / portal membership). Pages are not the security boundary; actions are.
+- **Every server action checks permissions first** (`requireAccess(page)` or `itemRights` for team members, `requireSuperAdmin`,
+  portal membership). Pages are not the security boundary; actions are.
+- **Every page checks page access itself** (`requirePage(page)` in the page or its view), because layouts don't re-run on
+  navigation. Menus and buttons show only what the person can use. Status changes check `itemRights` in `src/lib/workflow.ts`;
+  signing off needs QA: Sign off *and* the QA step ticked on the person's page.
 - **QA order:** SEO = writer → Mark (first reviewer, checklist) → Jaden (final reviewer) → client → published. Marketing = writer → Diego (marketing reviewer, checklist) → client. Clients with approval turned off skip the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes).
 - **Clients only see work past internal QA** (`VISIBLE` in `src/lib/portal.ts`), never `internal` comments, team-only strategy sections, spam leads, lead notes or AI notes (`ai_reviews`). Viewers can't approve; approvers can.
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
@@ -40,7 +49,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
 - **Only super admins see and change tasks** (the task board, task pages, and the task panels on client and deliverable
   pages): pages use `requireSuperAdminPage`, task actions `requireSuperAdmin`.
-- **Only super admins manage people** (create, edit, deactivate, delete, passwords, roles: `requireSuperAdmin`), and there
+- **Only super admins manage people** (create, edit, deactivate, delete, passwords, roles, page access: `requireSuperAdmin`), and there
   must always be one active super admin left.
 - Passwords exist only as scrypt hashes in `users.password_hash`. Never put a password in a URL, flash message, log,
   audit entry or Sentry event.
@@ -62,7 +71,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 ## Decisions so far
 - **Sign-in (Phase 1):** username and password only. No email verification, codes or automated password recovery: a
   super admin resets passwords. New passwords are changed at first sign-in (on by default).
-- **Roles:** `super_admin` (people, passwords, roles), `admin` (clients, settings, portal access), `team`.
+- **Roles:** `super_admin` (every page, plus people, passwords, roles and page access) and `team` (the pages their page
+  access allows). The `admin` role was removed in migration 0014 (admins became team with All clients: Edit). Client
+  logins have no agency role.
+- **Page access (stage 1 of `docs/SEO-SOP-SPEC.md`):** per person, per page, managed by super admins only. Pages not
+  built yet get their rows when they're built; the Marketing Hub has one on/off row for now.
 - **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
 - **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
   (`content`), so the imports and the AI check keep working; one renderer everywhere.
@@ -71,8 +84,12 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 
 ## Still to do
 1. Import screens for clients and content plans from the Google Sheets.
-2. Nightly jobs: Search Console, GA4, Google Ads and Meta are done (`src/jobs`). Still to add: AIclicks, TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages and Analytics, search volume on the Plan page).
+2. Nightly jobs: Search Console, GA4, Google Business Profile, Google Ads and Meta are done (`src/jobs`; Business Profile waits
+   on Google approving API access). Still to add: AIclicks, TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages and Analytics, search volume on the Plan page).
 3. Meta and Google lead-form webhooks (website forms already work).
 4. The connection for Grok and the writer to publish to WordPress.
 5. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
    `pnpm storage:to-s3`), and the Sentry DSN. Until files move to S3, back up `UPLOADS_DIR` with the database.
+6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): workflows stored as data with separate QA1, QA2 and Final QA
+   and a Shopify-style History on each deliverable (stage 2), onboarding/strategy and monthly report QA (stage 3), integrations
+   (stage 4), the workflow builder (stage 5).

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { requireAgency } from '@/lib/perm'
+import { requirePage, can } from '@/lib/perm'
 import { queue } from '@/lib/seoData'
 import { QA1, QA2, QA1_NAME, QA2_NAME, addMonths, thisMonth, monthLabel, mParam } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
@@ -10,8 +10,10 @@ type SP = { stage?: string; c?: string; m?: string }
 const STATUS = { qa: 'internal_qa', final: 'final_qa' } as const
 
 export default async function QA({ searchParams }: { searchParams: Promise<SP> }) {
-  const me = await requireAgency(), sp = await searchParams
-  const stage = sp.stage === 'qa' || sp.stage === 'final' || sp.stage === 'all' ? sp.stage : me.firstReviewer ? 'qa' : me.finalReviewer ? 'final' : 'all'
+  const me = await requirePage('qa'), sp = await searchParams
+  // signing off takes QA: Sign off and the QA step ticked on the person's page (Agency Hub → Users)
+  const signs = can(me, 'qa', 'signoff'), first = signs && me.firstReviewer, final = signs && me.finalReviewer
+  const stage = sp.stage === 'qa' || sp.stage === 'final' || sp.stage === 'all' ? sp.stage : first ? 'qa' : final ? 'final' : 'all'
   const all = await queue(['internal_qa', 'final_qa', 'qa_failed'])
   const waiting = all.filter((r) => (stage === 'all' ? r.status !== 'qa_failed' : r.status === STATUS[stage]))
   const byClient = waiting.filter((r) => !sp.c || r.clientSlug === sp.c)
@@ -23,7 +25,7 @@ export default async function QA({ searchParams }: { searchParams: Promise<SP> }
   const failed = all.filter((r) => r.status === 'qa_failed' && (!sp.c || r.clientSlug === sp.c))
   const months = [...new Set([...byClient.map((r) => r.period?.slice(0, 7) ?? ''), next])].filter(Boolean).sort()
   const clients = [...new Map(waiting.map((r) => [r.clientSlug, r.clientName])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  const mine = stage !== 'all' && (stage === 'qa' ? me.firstReviewer : me.finalReviewer)
+  const mine = stage !== 'all' && (stage === 'qa' ? first : final)
   const link = (s: string) => { const p = new URLSearchParams({ stage: s }); if (sp.c) p.set('c', sp.c); if (sp.m) p.set('m', sp.m); return `/seo/qa?${p}` }
   const count = (s: 'qa' | 'final') => all.filter((r) => r.status === STATUS[s] && (!sp.c || r.clientSlug === sp.c)).length
   const runQuery = `run=${stage}&c=${encodeURIComponent(sp.c ?? '')}&m=${m}`

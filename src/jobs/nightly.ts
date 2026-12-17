@@ -1,5 +1,5 @@
-// The nightly pull: Search Console, GA4, Google Ads and Meta for every active client with that account linked.
-// Run: pnpm jobs:nightly [--only=gsc,ga4,google,meta,sheets,docs] [--client=<slug>] [--days=35]
+// The nightly pull: Search Console, GA4, Google Business Profile, Google Ads and Meta for every active client with that account linked.
+// Run: pnpm jobs:nightly [--only=gsc,ga4,gbp,google,meta,sheets,docs] [--client=<slug>] [--days=35]
 // While SHEETS_SYNC=on is in .env it also brings the SEO deliverables in from the Google Sheets (sheetsSync.ts),
 // and, when DOCS_FROM=YYYY-MM is set too, the article text from each deliverable's Google Doc (docs.ts).
 // A client's first pull goes back further (16 months of search numbers, 13 months of ads) so the charts start full.
@@ -7,9 +7,10 @@
 import { and, eq } from 'drizzle-orm'
 import { clients } from '../db/schema'
 import { db, pg, recentMonths, type Client } from './common'
-import { googleReady } from './google'
+import { googleReady, hasOAuth } from './google'
 import { syncGsc } from './gsc'
 import { syncGa4 } from './ga4'
+import { syncGbp } from './gbp'
 import { googleAdsReady, syncGoogleAds } from './googleAds'
 import { metaReady, syncMeta } from './meta'
 import { syncSheets } from './sheetsSync'
@@ -27,6 +28,8 @@ const SEO: Job[] = [
     run: (c, first) => syncGsc(c, daysArg ?? (first ? 480 : 35)) },
   { key: 'ga4', label: 'GA4', linked: (c) => c.ga4Property, ready: googleReady, setup: 'the Google sign-in',
     run: (c, first) => syncGa4(c, daysArg ?? (first ? 480 : 35), recentMonths(first ? 13 : 2)) },
+  { key: 'gbp', label: 'Business Profile', linked: (c) => c.gbpLocations.length, ready: hasOAuth, setup: 'the Google sign-in',
+    run: (c) => syncGbp(c, daysArg) },
 ]
 const ADS: Job[] = [
   { key: 'google', label: 'Google Ads', linked: (c) => c.googleAdsCustomer, ready: googleAdsReady, setup: 'the Google sign-in',

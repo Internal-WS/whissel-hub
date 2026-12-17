@@ -3,9 +3,11 @@ import { HUB_BASE, PLAN_OPEN, statusLabel, typesFor, addMonths, thisMonth, toPer
 import { MonthStep } from '@/components/seo'
 import { planMonth } from '@/actions/work'
 import { PlanForm } from '@/components/PlanForm'
+import { requirePage, hubPage } from '@/lib/perm'
 
 // add a month's keywords (SEO) or creative (Marketing) in one go
 export async function Plan({ hub, slug, month }: { hub: Hub; slug: string; month?: string }) {
+  await requirePage(hubPage(hub, 'calendar'), 'edit')
   const client = await seoClient(slug), m = toPeriod(month) ?? addMonths(thisMonth(), 1)
   const all = await clientItems(client.id, hub)
   const carry = all.filter((i) => i.period && i.period < m && PLAN_OPEN.includes(i.status)).sort((a, b) => String(a.period).localeCompare(String(b.period)))

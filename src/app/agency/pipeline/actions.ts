@@ -1,11 +1,12 @@
 'use server'
+// The sales pipeline. Every action needs Sales pipeline: Edit; archiving or deleting also needs All clients: Edit.
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { pipelineDeals, clients } from '@/db/schema'
-import { requireAgency, requireAdmin, isAdmin } from '@/lib/perm'
+import { requireAccess, can } from '@/lib/perm'
 import { cleanUrl, today, LOST_REASONS } from '@/lib/format'
 
 const done = (path: string, msg: string): never => { revalidatePath('/agency', 'layout'); redirect(`${path}?ok=${encodeURIComponent(msg)}`) }
@@ -24,7 +25,7 @@ const Deal = z.object({
 })
 
 export async function saveDeal(id: string | null, fd: FormData) {
-  await requireAgency()
+  await requireAccess('pipeline')
   const back = id ? `/agency/pipeline/${id}` : '/agency/pipeline/new'
   const p = Deal.safeParse(Object.fromEntries(fd))
   if (!p.success) fail(back, p.error.issues[0].message)
@@ -46,7 +47,7 @@ export async function saveDeal(id: string | null, fd: FormData) {
 }
 
 export async function moveDeal(id: string, fd: FormData) {
-  await requireAgency()
+  await requireAccess('pipeline')
   const stage = z.enum(['prospect', 'pitched', 'onboarding', 'active']).safeParse(fd.get('stage'))
   if (!stage.success) fail(`/agency/pipeline/${id}`, 'Pick a stage.')
   const cur = await db.query.pipelineDeals.findFirst({ where: eq(pipelineDeals.id, id) })
@@ -62,22 +63,22 @@ export async function moveDeal(id: string, fd: FormData) {
 }
 
 export async function loseDeal(id: string, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireAccess('pipeline')
   const reason = String(fd.get('reason') || '')
   if (!LOST_REASONS.includes(reason)) fail(`/agency/pipeline/${id}`, 'Pick a reason.')
+  if (fd.get('archive') === 'on' && !can(me, 'clients', 'edit')) fail(`/agency/pipeline/${id}`, 'Archiving a client needs All clients: Edit.')
   const note = String(fd.get('note') || '').trim().slice(0, 500), lostOn = String(fd.get('lostOn') || '')
   const [d] = await db.update(pipelineDeals).set({ stage: 'lost', lostReason: note ? `${reason} (${note})` : reason, lostOn: /^\d{4}-\d{2}-\d{2}$/.test(lostOn) ? lostOn : today(), updatedAt: new Date() })
     .where(eq(pipelineDeals.id, id)).returning({ clientId: pipelineDeals.clientId })
   const archive = fd.get('archive') === 'on' && d?.clientId
   if (archive) {
-    if (!isAdmin(me)) fail(`/agency/pipeline/${id}`, 'Only an admin can archive a client.')
     await db.update(clients).set({ active: false }).where(eq(clients.id, d.clientId!))
   }
   done(`/agency/pipeline/${id}`, archive ? 'Marked lost and archived in the hub' : 'Marked lost')
 }
 
 export async function linkDealClient(id: string, fd: FormData) {
-  await requireAgency()
+  await requireAccess('pipeline')
   const clientId = String(fd.get('clientId') || '')
   if (!z.uuid().safeParse(clientId).success) fail(`/agency/pipeline/${id}`, 'Pick a client.')
   const taken = await db.query.pipelineDeals.findFirst({ where: eq(pipelineDeals.clientId, clientId) })
@@ -87,7 +88,8 @@ export async function linkDealClient(id: string, fd: FormData) {
 }
 
 export async function deleteDeal(id: string) {
-  await requireAdmin()
+  const me = await requireAccess('pipeline')
+  if (!can(me, 'clients', 'edit')) fail(`/agency/pipeline/${id}`, 'Deleting a deal needs All clients: Edit.')
   await db.delete(pipelineDeals).where(eq(pipelineDeals.id, id))
   done('/agency/pipeline', 'Deleted from the pipeline')
 }

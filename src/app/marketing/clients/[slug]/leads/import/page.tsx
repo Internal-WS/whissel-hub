@@ -1,8 +1,10 @@
 import { seoClient } from '@/lib/seoData'
 import { importLeads } from '@/actions/leads'
 import { ImportForm } from './ImportForm'
+import { requirePage } from '@/lib/perm'
 
 export default async function ImportLeads({ params }: { params: Promise<{ slug: string }> }) {
+  await requirePage('marketing')
   const { slug } = await params
   const client = await seoClient(slug), back = `/marketing/clients/${slug}/leads`
   return (

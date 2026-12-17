@@ -6,8 +6,10 @@ import { PageHead } from '@/components/PageHead'
 import { Change } from '@/components/Stat'
 import { RowLink } from '@/components/Buttons'
 import { ServicePills } from '@/components/Pills'
+import { requirePage } from '@/lib/perm'
 
 export default async function Analytics() {
+  await requirePage('analytics')
   const [rows, perf] = await Promise.all([clientOverview(), performance(28)])
   const dash = <span className="sm">—</span>
   const total = (f: (id: string) => number | null | undefined) => rows.reduce((a, r) => a + (Number(f(r.c.id)) || 0), 0)

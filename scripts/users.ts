@@ -1,10 +1,11 @@
 // Logins from the server's command line: for the first super admin after a deploy, or if nobody can sign in.
 // Everything else is done in the hub (Agency Hub → Users).
 //   pnpm users list
-//   pnpm users create --username=jaden --email=jaden@example.com [--name="Jaden"] [--role=super_admin|admin|team|client] [--must-change]
+//   pnpm users create --username=jaden --email=jaden@example.com [--name="Jaden"] [--role=super_admin|team|client] [--must-change]
 //   pnpm users password <username or email> [--must-change] [--generate]
 //   pnpm users unlock <username or email>
-//   pnpm users role <username or email> <super_admin|admin|team|client>
+//   pnpm users role <username or email> <super_admin|team|client>
+// A team login made here starts with View only page access; change it in Agency Hub → Users → Page access.
 // Passwords are typed at a hidden prompt (or piped in on one line). --generate makes a random one and shows it once.
 import { randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
@@ -13,8 +14,9 @@ import { users, auditLog, clientMembers } from '../src/db/schema'
 import { db, pg } from '../src/jobs/common'
 import { hashPassword } from '../src/lib/password'
 import { cleanEmail, cleanUsername, emailProblem, makePassword, passwordProblem, usernameProblem } from '../src/lib/loginRules'
+import { presetAccess } from '../src/lib/access'
 
-const ROLES = ['super_admin', 'admin', 'team', 'client'] as const
+const ROLES = ['super_admin', 'team', 'client'] as const
 type Role = (typeof ROLES)[number]
 const args = process.argv.slice(2)
 const flag = (k: string) => args.includes(`--${k}`)
@@ -75,7 +77,7 @@ async function main() {
     const taken = await db.select({ id: users.id }).from(users).where(or(eq(sql`lower(${users.username})`, username), eq(sql`lower(${users.email})`, email))).limit(1)
     if (taken.length) throw new Error('that username or email already has a login (use "password" to set its password)')
     const password = await newPassword({ username, email, name })
-    const [u] = await db.insert(users).values({ username, email, name, agencyRole: role === 'client' ? null : role, passwordHash: await hashPassword(password),
+    const [u] = await db.insert(users).values({ username, email, name, agencyRole: role === 'client' ? null : role, pageAccess: role === 'team' ? presetAccess('view') : {}, passwordHash: await hashPassword(password),
       mustChangePassword: flag('must-change'), passwordChangedAt: new Date() }).returning()
     await log('user.create', u, { role })
     console.log(`Made ${username} (${role}). They can sign in now.`)
@@ -94,7 +96,9 @@ async function main() {
   } else if (cmd === 'role') {
     const u = await find(plain[1]), role = plain[2] as Role
     if (!ROLES.includes(role)) throw new Error(`role must be one of ${ROLES.join(', ')}`)
-    await db.update(users).set({ agencyRole: role === 'client' ? null : role, updatedAt: new Date() }).where(eq(users.id, u.id))
+    // joining the team with no page access yet: View only; a client login keeps none
+    const access = role === 'client' ? { pageAccess: {} } : role === 'team' && !Object.keys(u.pageAccess ?? {}).length ? { pageAccess: presetAccess('view') } : {}
+    await db.update(users).set({ agencyRole: role === 'client' ? null : role, ...access, updatedAt: new Date() }).where(eq(users.id, u.id))
     if (role !== 'client') await db.delete(clientMembers).where(eq(clientMembers.userId, u.id)) // the team sees every client
     await log('user.role', u, { from: u.agencyRole ?? 'client', to: role })
     console.log(`${u.username} is now ${role}.`)

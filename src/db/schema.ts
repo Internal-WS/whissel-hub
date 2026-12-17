@@ -3,10 +3,12 @@ import {
   pgTable, pgEnum, text, timestamp, boolean, integer, uuid, jsonb, date, numeric, primaryKey, uniqueIndex, index,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
+import type { PageAccess } from '../lib/access'
 
 // ───────────────────────────────────────────── people and sign-in (usernames and passwords, see src/auth.ts and src/lib/password.ts)
-// super_admin = manages users, roles and passwords; admin = clients, settings and portal access; team = everyone else at Whissel
-export const agencyRole = pgEnum('agency_role', ['super_admin', 'admin', 'team'])
+// super_admin = everything, plus people, roles, passwords and page access; team = everyone else at Whissel, who can open the
+// pages their page access allows (src/lib/access.ts). The old 'admin' role became team with All clients: Edit (migration 0014).
+export const agencyRole = pgEnum('agency_role', ['super_admin', 'team'])
 
 export const users = pgTable('users', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -21,8 +23,10 @@ export const users = pgTable('users', {
   lockedUntil: timestamp('locked_until', { withTimezone: true }), // too many wrong passwords
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   deactivatedAt: timestamp('deactivated_at', { withTimezone: true }), // can't sign in; kept for history
-  // null = a client login; 'team', 'admin' and 'super_admin' = Whissel staff
+  // null = a client login; 'team' and 'super_admin' = Whissel staff
   agencyRole: agencyRole('agency_role'),
+  // the team's level on each page (src/lib/access.ts), set by super admins on the Page access page; missing = no access
+  pageAccess: jsonb('page_access').$type<PageAccess>().notNull().default(sql`'{}'::jsonb`),
   firstReviewer: boolean('first_reviewer').notNull().default(false), // SEO QA step 1 (Mark)
   finalReviewer: boolean('final_reviewer').notNull().default(false), // SEO QA step 2 (Jaden)
   marketingReviewer: boolean('marketing_reviewer').notNull().default(false), // Marketing QA (Diego)
@@ -65,6 +69,8 @@ export const clients = pgTable('clients', {
   gscSite: text('gsc_site'),
   ga4Property: text('ga4_property'),
   aiclicksDomain: text('aiclicks_domain'),
+  // Google Business Profile locations, e.g. ['accounts/123/locations/456'] (pnpm gbp:locations lists them)
+  gbpLocations: jsonb('gbp_locations').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   analyticsSyncedAt: timestamp('analytics_synced_at', { withTimezone: true }),
   analyticsError: text('analytics_error'),
   // ad accounts
@@ -325,6 +331,30 @@ export const pageMetrics = pgTable('page_metrics', {
   periodStart: date('period_start'),
   periodEnd: date('period_end'),
 }, (t) => [primaryKey({ columns: [t.clientId, t.pageKey] })])
+
+// Google Business Profile numbers per location per day (Business Profile Performance API)
+export const gbpDaily = pgTable('gbp_daily', {
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  location: text('location').notNull(), // 'locations/456'
+  day: date('day').notNull(),
+  searchViews: integer('search_views').notNull().default(0), // profile shown in Google Search (desktop + mobile)
+  mapsViews: integer('maps_views').notNull().default(0), // profile shown in Google Maps
+  calls: integer('calls').notNull().default(0),
+  directions: integer('directions').notNull().default(0),
+  websiteClicks: integer('website_clicks').notNull().default(0),
+  bookings: integer('bookings').notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.clientId, t.location, t.day] })])
+
+// each linked Business Profile location as of the last pull: name, address, rating and review count
+export const gbpLocationsCurrent = pgTable('gbp_locations_current', {
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  location: text('location').notNull(),
+  title: text('title'),
+  address: text('address'),
+  rating: numeric('rating', { mode: 'number' }),
+  reviewCount: integer('review_count'),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.clientId, t.location] })])
 
 export const adPlatform = pgEnum('ad_platform', ['google', 'meta', 'tiktok'])
 

@@ -1,16 +1,17 @@
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clientMembers, users } from '@/db/schema'
-import { requireClientAccess, isAdmin, isSuperAdmin } from '@/lib/perm'
+import { requireClientAccess, requirePage, can, isSuperAdmin } from '@/lib/perm'
 import { ago, isMkt, shortUrl } from '@/lib/format'
 import { AutoSubmit, Submit } from '@/components/Buttons'
 import { PasswordField } from '@/components/PasswordField'
 import { addMember, setMemberRole, removeMember } from '../../actions'
 
 export default async function Access({ params }: { params: Promise<{ slug: string }> }) {
+  const me = await requirePage('clients')
   const { slug } = await params
-  const { me, client } = await requireClientAccess(slug)
-  const admin = isAdmin(me)
+  const { client } = await requireClientAccess(slug)
+  const admin = can(me, 'clients', 'edit')
   const people = await db.select({ id: users.id, email: users.email, name: users.name, username: users.username, lastLoginAt: users.lastLoginAt, deactivatedAt: users.deactivatedAt, role: clientMembers.role, since: clientMembers.createdAt })
     .from(clientMembers).innerJoin(users, eq(users.id, clientMembers.userId)).where(eq(clientMembers.clientId, client.id)).orderBy(users.email)
   const seo = client.contentTypes.some((t) => !isMkt(t.kind)), mkt = client.contentTypes.some((t) => isMkt(t.kind))
@@ -48,7 +49,7 @@ export default async function Access({ params }: { params: Promise<{ slug: strin
             <div><Submit>Give portal access</Submit></div>
             <p className="sm m-0">They sign in at the hub with their username (or email) and password, and choose their own password the first time. Give them the password in person or by phone, not in the same email as the username. If the email already has a login, they just get access to this account.</p>
           </form>
-        ) : <p className="sm">Only an admin can give portal access.</p>}
+        ) : <p className="sm">Giving portal access needs All clients: Edit.</p>}
         <h3 className="mt-5 mb-1.5 font-sans text-base font-bold">What they see</h3>
         <ul className="sm m-0 list-disc pl-5">
           <li>{seo ? `SEO deliverables to review${client.seoClientApproval ? '' : ' (approval is off: they only see approved work)'}, analytics and strategy` : 'No SEO'}</li>

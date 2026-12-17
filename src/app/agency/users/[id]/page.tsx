@@ -3,9 +3,10 @@ import { notFound, redirect } from 'next/navigation'
 import { asc, desc, eq, or, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { users, clientMembers, clients, auditLog } from '@/db/schema'
-import { requireAgency, isSuperAdmin, userColumns } from '@/lib/perm'
+import { requireAgency, isSuperAdmin, userColumns, homeFor } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { ROLES, ROLE_LABEL, roleOf } from '@/lib/accounts'
+import { PAGES, LEVEL_LABEL } from '@/lib/access'
 import { AUDIT_LABEL } from '@/lib/audit'
 import { ago, longDay } from '@/lib/format'
 import { when } from '@/lib/seo'
@@ -19,7 +20,7 @@ import {
 
 export default async function UserPage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireAgency()
-  if (!isSuperAdmin(me)) redirect(withFlash('/agency', 'err', 'Only a super admin can manage people.'))
+  if (!isSuperAdmin(me)) redirect(withFlash(homeFor(me), 'err', 'Only a super admin can manage people.'))
   const { id } = await params
   const [u] = await db.select({ ...userColumns, hasPassword: sql<boolean>`${users.passwordHash} is not null` }).from(users).where(eq(users.id, id)).limit(1)
   if (!u) notFound()
@@ -61,6 +62,19 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
               </form>
             )}
           </section>
+
+          {role !== 'client' && (
+            <section className="panel">
+              <h2>Page access</h2>
+              {role === 'super_admin' ? <p className="sm m-0">Super admins can open every page and do everything.</p> : (() => {
+                const open = PAGES.filter((p) => (u.pageAccess?.[p.key] ?? 'none') !== 'none')
+                return open.length ? (
+                  <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">{open.map((p) => <div key={p.key} className="contents"><dt className="text-muted">{p.label}</dt><dd className="m-0">{LEVEL_LABEL[u.pageAccess![p.key]!]}</dd></div>)}</dl>
+                ) : <p className="note-warn m-0">No pages yet: they can sign in but can’t open anything.</p>
+              })()}
+              {role === 'team' && <Link href="/agency/users/access" className="btn btn-sm mt-3">Change page access</Link>}
+            </section>
+          )}
 
           {role === 'client' && (
             <section className="panel">

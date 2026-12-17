@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { and, desc, eq, gte, lt, lte } from 'drizzle-orm'
 import { db } from '@/db'
 import { adMetricsDaily, leads } from '@/db/schema'
-import { getMe, isAdmin } from '@/lib/perm'
+import { requirePage, can } from '@/lib/perm'
 import { seoClient } from '@/lib/seoData'
 import { money } from '@/lib/format'
 import { LEAD_SOURCE, LEAD_STATUS, MONTHS, leadDay, monthRange } from '@/lib/leads'
@@ -12,7 +12,8 @@ import { addLead, setLeadStatus, leadSpam, leadNote, saveLeadSettings, newLeadKe
 
 export default async function ClientLeads({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ m?: string; s?: string }> }) {
   const { slug } = await params, sp = await searchParams
-  const [me, client] = await Promise.all([getMe(), seoClient(slug)])
+  const me = await requirePage('marketing')
+  const client = await seoClient(slug)
   const now = thisMonth().slice(0, 7), m = sp.m === 'all' ? 'all' : /^\d{4}-\d{2}$/.test(sp.m ?? '') ? sp.m! : now
   const st = LEAD_STATUS.some(([k]) => k === sp.s) || sp.s === 'guess' ? sp.s! : ''
   const range = m === 'all' ? null : monthRange(m)
@@ -85,7 +86,7 @@ export default async function ClientLeads({ params, searchParams }: { params: Pr
           <div><Submit className="btn btn-primary btn-sm">Add lead</Submit></div>
         </form>
       </details>
-      {isAdmin(me) && (
+      {can(me, 'clients', 'edit') && (
         <details className="panel mt-4">
           <summary className="cursor-pointer"><b>Lead settings</b> <span className="sm">how leads get in, and who sees them</span></summary>
           <form action={saveLeadSettings.bind(null, client.id)} className="mt-4 grid gap-3">

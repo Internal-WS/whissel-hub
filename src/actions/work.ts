@@ -1,6 +1,7 @@
 'use server'
 // Deliverables, QA, planning, publishing dates, tasks and strategy, for both the SEO and Marketing hubs.
-// Each action checks who is signed in first.
+// Each action checks who is signed in first, and what their page access lets them do (src/lib/access.ts): deliverables
+// by itemRights, status changes in src/lib/workflow.ts, planning by Monthly plan, dates by Publishing, strategy by Strategy.
 import { redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { withFlash } from '@/lib/flash'
@@ -9,7 +10,7 @@ import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs } from '@/db/schema'
-import { requireAgency, requireSuperAdmin } from '@/lib/perm'
+import { requireAgency, requireSuperAdmin, requireAccess, can, homeFor, itemRights, itemPage, hubPage } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
 import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, aiReady, itemText, lastAiReview, makeBrief, reviewHash } from '@/lib/aiReview'
@@ -24,6 +25,17 @@ const orNull = (v: string) => (v === '' ? null : v)
 const isId = (v: string) => z.uuid().safeParse(v).success
 // an item's page, in the hub its type belongs to
 const itemPath = async (id: string) => { const it = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id), columns: { kind: true } }); return it ? itemHref({ id, kind: it.kind }) : '/seo' }
+
+type Rights = ReturnType<typeof itemRights>
+// the deliverable, if the signed-in person's page access lets them do this to it; otherwise back with a message
+async function guard(id: string, need: (r: Rights) => boolean) {
+  const me = await requireAgency()
+  const it = isId(id) ? await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) }) : undefined
+  if (!it) return fail('/seo', 'That deliverable no longer exists.')
+  const r = itemRights(me, it.kind, it.status)
+  if (!need(r)) return fail(r.open ? itemHref(it) : homeFor(me), 'You don’t have access to do that. A super admin can change it.')
+  return { me, it }
+}
 
 // run a workflow step; a rule it breaks comes back as a message on the page
 async function step<T>(back: string, fn: () => Promise<T>): Promise<T> {
@@ -66,7 +78,7 @@ function readFields(fd: FormData, kind: string, scope: ImageScope) {
 }
 
 export async function createItem(clientId: string, kind: string, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireAccess(itemPage(kind))
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) })
   if (!c || !KIND_PATH[kind]) return fail('/seo', 'That client or type doesn’t exist.')
   const back = `${HUB_BASE[hubOf(kind)]}/clients/${c.slug}/${KIND_PATH[kind]}`
@@ -78,9 +90,7 @@ export async function createItem(clientId: string, kind: string, fd: FormData) {
 }
 
 export async function updateItem(id: string, fd: FormData) {
-  await requireAgency()
-  const it = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) })
-  if (!it) return fail('/seo', 'That deliverable no longer exists.')
+  const { it } = await guard(id, (r) => r.edit)
   let f: ReturnType<typeof readFields>
   try { f = readFields(fd, it.kind, { clientId: it.clientId, itemId: it.id }) } catch (e) { if (e instanceof FieldError) return fail(`${itemHref(it)}?tab=edit`, e.message); throw e }
   await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(eq(contentItems.id, id))
@@ -88,7 +98,7 @@ export async function updateItem(id: string, fd: FormData) {
 }
 
 export async function deleteItem(id: string) {
-  await requireAgency()
+  await guard(id, (r) => r.edit)
   const [it] = await db.select({ kind: contentItems.kind, slug: clients.slug, status: contentItems.status }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId)).where(eq(contentItems.id, id))
   if (!it) return fail('/seo', 'That deliverable no longer exists.')
   if (!PLAN_OPEN.includes(it.status)) return fail(itemHref({ id, kind: it.kind }), 'Only deliverables that haven’t reached QA can be deleted.')
@@ -97,7 +107,7 @@ export async function deleteItem(id: string) {
 }
 
 export async function addComment(id: string, fd: FormData) {
-  const me = await requireAgency()
+  const { me } = await guard(id, (r) => r.comment)
   const body = str(fd, 'body').slice(0, 5000)
   const it = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id), columns: { clientId: true, kind: true } })
   if (!it) return fail('/seo', 'That deliverable no longer exists.')
@@ -108,8 +118,7 @@ export async function addComment(id: string, fd: FormData) {
 
 // the AI compares the deliverable with the client's strategy and leaves team-only notes
 export async function aiCheckAction(id: string) {
-  const me = await requireAgency()
-  if (!isId(id)) return fail('/seo', 'That deliverable no longer exists.')
+  const { me } = await guard(id, (r) => r.edit || r.signoff)
   const back = await itemPath(id)
   let verdict: string
   try { verdict = (await aiCheck(db, id, me.id)).verdict }
@@ -190,7 +199,7 @@ export async function undoAction(id: string) {
 
 // ───────────────────────────── planning a month
 export async function planMonth(clientId: string, hub: Hub, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireAccess(hubPage(hub, 'calendar'))
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) })
   const m = toPeriod(str(fd, 'month'))
   if (!c || !m) return fail(HUB_BASE[hub], 'Pick a client and month.')
@@ -226,9 +235,12 @@ export async function planMonth(clientId: string, hub: Hub, fd: FormData) {
 
 // spread items without a date across a month's weekdays
 export async function spreadAction(ids: string[], month: string, back: string) {
-  await requireAgency()
+  const me = await requireAgency()
   const m = toPeriod(month), list = ids.filter(isId)
   if (!m || !list.length) return fail(back, 'Nothing to spread.')
+  // dates are Publishing: Edit (Marketing Hub for marketing deliverables)
+  const kinds = await db.select({ kind: contentItems.kind }).from(contentItems).where(inArray(contentItems.id, list))
+  if (kinds.some((k) => !can(me, isMkt(k.kind) ? 'marketing' : 'publishing', 'edit'))) return fail(back, 'Setting dates needs Publishing: Edit.')
   const days = spreadDays(m, list.length)
   for (const [n, id] of list.entries()) await db.update(contentItems).set({ publishDate: days[n], updatedAt: new Date() }).where(and(eq(contentItems.id, id), isNull(contentItems.publishDate)))
   return done(back, `${list.length} dated across the month`)
@@ -236,12 +248,22 @@ export async function spreadAction(ids: string[], month: string, back: string) {
 
 // a publish date from the Publishing page (approved items only: scheduled ones are already in WordPress)
 export async function setPublishDate(id: string, back: string, fd: FormData) {
-  await requireAgency()
+  await guard(id, (r) => r.publish)
   const d = str(fd, 'date')
   if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(back, 'That isn’t a date.')
   const r = await db.update(contentItems).set({ publishDate: d || null, updatedAt: new Date() }).where(and(eq(contentItems.id, id), eq(contentItems.status, 'approved'))).returning({ id: contentItems.id })
   if (!r.length) return fail(back, 'Couldn’t change it: it may already be scheduled in WordPress.')
   return done(back, d ? 'Date set' : 'Date removed')
+}
+
+// the live address, from the deliverable page: publishers add it when the page goes up (they can't edit the deliverable)
+export async function setLiveUrl(id: string, fd: FormData) {
+  const { it } = await guard(id, (r) => r.publish || r.edit)
+  if (it.kind === 'gbp' || isMkt(it.kind) || !['approved', 'scheduled', 'published', 'optimized'].includes(it.status)) return fail(itemHref(it), 'The live URL goes on once it’s approved.')
+  const url = cleanUrl(str(fd, 'liveUrl').slice(0, 2000))
+  if (!url || /\s/.test(url)) return fail(itemHref(it), 'Paste the page’s full web address.')
+  await db.update(contentItems).set({ liveUrl: url, updatedAt: new Date() }).where(eq(contentItems.id, id))
+  return done(itemHref(it), 'Live URL saved')
 }
 
 // ───────────────────────────── tasks
@@ -279,14 +301,14 @@ export async function deleteTask(id: string, base: string) {
 const stratPath = async (clientId: string) => `/seo/clients/${(await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { slug: true } }))?.slug}/strategy`
 
 export async function addSection(clientId: string) {
-  const me = await requireAgency()
+  const me = await requireAccess('strategy')
   const [{ p }] = await db.select({ p: max(strategySections.position) }).from(strategySections).where(eq(strategySections.clientId, clientId))
   const [s] = await db.insert(strategySections).values({ clientId, position: (p ?? -1) + 1, title: 'New section', updatedBy: me.id }).returning({ id: strategySections.id })
   return done(`${await stratPath(clientId)}?edit=${s.id}#s-${s.id}`, 'Section added')
 }
 // "AI checker": turn the client's full strategy into the short brief the AI check reads
 export async function aiBriefAction(clientId: string) {
-  const me = await requireAgency()
+  const me = await requireAccess('strategy')
   if (!isId(clientId)) return fail('/seo', 'That client no longer exists.')
   const back = await stratPath(clientId)
   try { await makeBrief(db, clientId, me.id) }
@@ -295,7 +317,7 @@ export async function aiBriefAction(clientId: string) {
 }
 // a person correcting the brief by hand
 export async function saveAiBrief(clientId: string, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireAccess('strategy')
   if (!isId(clientId)) return fail('/seo', 'That client no longer exists.')
   const back = await stratPath(clientId), body = String(fd.get('body') ?? '').trim().slice(0, 60000)
   if (!body) return fail(`${back}?edit=brief#ai-brief`, 'The brief can’t be empty. Press AI checker to make a new one.')
@@ -305,7 +327,7 @@ export async function saveAiBrief(clientId: string, fd: FormData) {
 }
 
 export async function saveSection(id: string, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, id) })
   if (!s) return fail('/seo', 'That section no longer exists.')
   const back = await stratPath(s.clientId), title = str(fd, 'title').slice(0, 200), body = String(fd.get('body') ?? '').slice(0, 200000)
@@ -317,7 +339,7 @@ export async function saveSection(id: string, fd: FormData) {
   return done(`${back}#s-${id}`, 'Section saved')
 }
 export async function moveSection(id: string, dir: -1 | 1) {
-  await requireAgency()
+  await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, id) })
   if (!s) return fail('/seo', 'That section no longer exists.')
   const all = await db.select({ id: strategySections.id }).from(strategySections).where(eq(strategySections.clientId, s.clientId)).orderBy(asc(strategySections.position))
@@ -326,14 +348,14 @@ export async function moveSection(id: string, dir: -1 | 1) {
   return done(`${await stratPath(s.clientId)}#s-${id}`, 'Moved')
 }
 export async function deleteSection(id: string) {
-  await requireAgency()
+  await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, id) })
   if (!s) return fail('/seo', 'That section no longer exists.')
   await db.delete(strategySections).where(eq(strategySections.id, id))
   return done(await stratPath(s.clientId), 'Section deleted')
 }
 export async function addStrategyComment(sectionId: string, fd: FormData) {
-  const me = await requireAgency()
+  const me = await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, sectionId) })
   const body = str(fd, 'body').slice(0, 5000)
   if (!s) return fail('/seo', 'That section no longer exists.')
@@ -342,7 +364,7 @@ export async function addStrategyComment(sectionId: string, fd: FormData) {
   return done(`${await stratPath(s.clientId)}#s-${sectionId}`, 'Comment added')
 }
 export async function resolveStrategyComment(id: string, resolve: boolean) {
-  const me = await requireAgency()
+  const me = await requireAccess('strategy')
   const [n] = await db.update(strategyComments).set(resolve ? { resolvedAt: new Date(), resolvedBy: me.id } : { resolvedAt: null, resolvedBy: null }).where(eq(strategyComments.id, id)).returning()
   if (!n) return fail('/seo', 'That comment no longer exists.')
   return done(`${await stratPath(n.clientId)}#s-${n.sectionId}`, resolve ? 'Resolved' : 'Reopened')

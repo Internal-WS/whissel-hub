@@ -19,7 +19,7 @@ The Google sign-in reads whatever the signed-in Google account can see. Use a sh
 
 ---
 
-## 1. Google Cloud project and sign-in (Search Console, GA4, Google Ads, Sheets import)
+## 1. Google Cloud project and sign-in (Search Console, GA4, Business Profile, Google Ads, Sheets import)
 
 1. Go to https://console.cloud.google.com and create a project, for example "Whissel Hub".
 2. **APIs & Services → Library**: turn on **Google Search Console API**, **Google Analytics Data API** and **Google Ads API**.
@@ -58,7 +58,28 @@ The sign-in from step 1 already covers Google Ads.
 **For each client:** link their account under the manager account (they accept the request), then enter their
 customer ID on the client's **Settings** page.
 
-## 3. Meta Ads
+## 3. Google Business Profile
+
+Pulled straight from Google with the sign-in from step 1: daily profile views (Search and Maps), calls, direction
+requests, website clicks and bookings, plus each location's rating and review count. Shown on the client's Analytics page.
+
+1. **API access:** Google has to approve Business Profile API access for the Cloud project from step 1. Submit the
+   access request form from Google's Business Profile API "Prerequisites" page, with that project's number. Until it is
+   approved the APIs have a quota of 0 and the pull says so.
+2. **APIs & Services → Library**: turn on **My Business Account Management API**, **My Business Business Information API**,
+   **Business Profile Performance API** and **Google My Business API** (reviews).
+3. Run `pnpm google:token --save` again and tick every permission: the sign-in needs the new Business Profile permission.
+   Put the new `GOOGLE_REFRESH_TOKEN` on the server too.
+
+**For each client:** the agency Google account must be a **Manager** (or Owner) of their profile. Then:
+```bash
+pnpm gbp:locations          # every profile the hub can reach, matched to clients by website, and the clients with none
+pnpm gbp:locations --link   # links the matched profiles to clients that have none linked yet
+```
+Or enter the locations by hand on the client's **Connections** page (`accounts/123/locations/456`, one per line).
+A service account can't be used for Business Profile.
+
+## 4. Meta Ads
 
 1. In **Business Manager** (business.facebook.com) → Business settings → **Users → System users → Add**.
    Name it `whissel-hub`, role **Employee**.
@@ -70,14 +91,14 @@ customer ID on the client's **Settings** page.
 **For each client:** the ad account must be shared with your Business Manager (the client adds you as a partner),
 and assigned to the system user (step 3). Then enter the ad account ID (the number after `act_`) on **Settings**.
 
-## 4. Run it
+## 5. Run it
 
 On the server, after editing `.env`:
 
 ```bash
 pnpm jobs:nightly --client=<slug>     # one client first, to check
 pnpm jobs:nightly                     # everyone
-pnpm jobs:nightly --only=gsc,ga4      # only some sources (gsc, ga4, google, meta)
+pnpm jobs:nightly --only=gsc,ga4      # only some sources (gsc, ga4, gbp, google, meta)
 ```
 
 A client's first pull goes back 16 months for search numbers and 13 months for ads; after that it pulls the last 35 days

@@ -7,10 +7,12 @@ import { saveDeal, deleteDeal } from './actions'
 type Deal = typeof pipelineDeals.$inferSelect
 type Person = Pick<typeof users.$inferSelect, 'id' | 'name' | 'email'>
 
-export function DealForm({ deal, team, admin }: { deal: Deal | null; team: Person[]; admin: boolean }) {
+// edit = Sales pipeline: Edit; remove = also All clients: Edit (deleting a deal)
+export function DealForm({ deal, team, edit = true, remove = false }: { deal: Deal | null; team: Person[]; edit?: boolean; remove?: boolean }) {
   return (
     <form action={saveDeal.bind(null, deal?.id ?? null)} className="panel grid gap-4">
       <h2 className="m-0">{deal ? 'Details' : 'Prospect'}</h2>
+      <fieldset disabled={!edit} className="m-0 grid min-w-0 gap-4 border-0 p-0 disabled:opacity-70">
       <div className="grid gap-4 sm:grid-cols-2">
         <label>Business name<input name="name" required maxLength={120} defaultValue={deal?.name} placeholder="e.g. Northside Physio" /></label>
         <label>Website<input name="website" inputMode="url" defaultValue={deal?.website ?? ''} placeholder="northsidephysio.ca" /></label>
@@ -27,10 +29,11 @@ export function DealForm({ deal, team, admin }: { deal: Deal | null; team: Perso
         {[['seo', 'SEO'], ['marketing', 'Marketing']].map(([k, l]) => <label key={k} className="flex items-center gap-2 font-normal"><input type="checkbox" name="services" value={k} defaultChecked={deal?.services.includes(k)} /> {l}</label>)}
       </fieldset>
       <label>Notes<textarea name="notes" rows={3} defaultValue={deal?.notes ?? ''} placeholder="Anything the team should know" /></label>
+      </fieldset>
       <div className="flex flex-wrap items-center gap-2.5">
-        <Submit>{deal ? 'Save' : 'Add to pipeline'}</Submit>
+        {edit && <Submit>{deal ? 'Save' : 'Add to pipeline'}</Submit>}
         <Link href="/agency/pipeline" className="btn">{deal ? 'Back' : 'Cancel'}</Link>
-        {deal && admin && <Submit className="btn btn-ghost btn-danger ml-auto" confirm="Delete this pipeline entry? The client in the hub (if any) isn’t touched." formAction={deleteDeal.bind(null, deal.id)}>Delete</Submit>}
+        {deal && edit && remove && <Submit className="btn btn-ghost btn-danger ml-auto" confirm="Delete this pipeline entry? The client in the hub (if any) isn’t touched." formAction={deleteDeal.bind(null, deal.id)}>Delete</Submit>}
       </div>
     </form>
   )

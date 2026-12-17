@@ -9,13 +9,14 @@ import { DRAFT, LIVE, REVIEW, SCHEDULED, TEAM_STAGES, seoTypes, thisMonth, toPer
 import { Change } from '@/components/Stat'
 import { DeliveryBar, BarLegend, MonthStep, monthQuery, StatusPill, IndexPill, Ext } from '@/components/seo'
 import { DueChip } from '@/components/Due'
-import { getMe, isSuperAdmin } from '@/lib/perm'
+import { requirePage, can, isSuperAdmin } from '@/lib/perm'
 
 export default async function SeoOverview({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ m?: string }> }) {
+  const me = await requirePage('clients'), boss = isSuperAdmin(me), seeNumbers = can(me, 'analytics')
   const { slug } = await params, m = toPeriod((await searchParams).m) ?? thisMonth()
-  const client = await seoClient(slug), base = `/seo/clients/${slug}`, boss = isSuperAdmin(await getMe())
+  const client = await seoClient(slug), base = `/seo/clients/${slug}`
   const [items, perf, open, people] = await Promise.all([
-    clientItems(client.id), performance(28),
+    clientItems(client.id), seeNumbers ? performance(28) : null,
     boss ? db.select().from(tasks).where(and(eq(tasks.clientId, client.id), inArray(tasks.status, ['todo', 'doing']))) : Promise.resolve([]),
     team(),
   ])
@@ -23,7 +24,7 @@ export default async function SeoOverview({ params, searchParams }: { params: Pr
   const attention = items.map((i) => ({ i, why: i.status === 'qa_failed' ? 'Sent back in QA' : i.status === 'changes_requested' ? 'Client asked for changes' : i.status === 'needs_image' ? 'Needs an image'
     : LIVE.includes(i.status) && ['not_indexed', 'quota_exceeded'].includes(i.indexStatus) ? 'Not indexed' : null })).filter((x) => x.why)
   const live = items.filter((i) => LIVE.includes(i.status)).sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
-  const P = perf.seo.get(client.id), pmap = new Map(people.map((p) => [p.id, p]))
+  const P = perf?.seo.get(client.id), pmap = new Map(people.map((p) => [p.id, p]))
   const openTasks = open.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'))
   return (
     <>
@@ -44,15 +45,15 @@ export default async function SeoOverview({ params, searchParams }: { params: Pr
             </div>
             <BarLegend />
           </section>
-          <section className="panel">
+          {seeNumbers && <section className="panel">
             <div className="mb-3 flex items-center justify-between gap-3"><h2 className="m-0">Search · last 28 days</h2><Link href={`${base}/analytics`} className="btn btn-sm">Open analytics →</Link></div>
             {P ? (
               <div className="stats m-0 grid-cols-2 sm:grid-cols-4">
                 {[['Clicks', P.clicks, P.clicksPrev], ['Visits from search', P.sessions, P.sessionsPrev], ['Leads from search', P.leads, P.leadsPrev], ['AI visibility', P.ai, P.aiPrev]].map(([l, v, p]) => (
                   <div key={l as string} className="stat bg-[#1b1b1b]"><span>{l}</span><b>{v == null ? '—' : l === 'AI visibility' ? `${(v as number).toFixed(1)}%` : compact(v as number)}</b><small><Change value={l === 'AI visibility' ? (v != null && p != null ? (v as number) - (p as number) : null) : pct(v as number, p as number)} unit={l === 'AI visibility' ? ' pts' : '%'} digits={l === 'AI visibility' ? 1 : 0} /></small></div>))}
               </div>
-            ) : <p className="text-muted">Not connected yet. <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console, GA4 and AIclicks</Link>.</p>}
-          </section>
+            ) : <p className="text-muted">Not connected yet.{can(me, 'analytics', 'edit') && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console, GA4 and AIclicks</Link>.</>}</p>}
+          </section>}
         </div>
         <section className="panel content-start">
           <h2>Needs attention{attention.length ? ` (${attention.length})` : ''}</h2>
