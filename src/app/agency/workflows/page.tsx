@@ -7,7 +7,9 @@ import { flows } from '@/lib/workflow'
 import { liveFlows, ownerText, type Flow } from '@/lib/flow'
 import { personName, statusLabel } from '@/lib/seo'
 import { KIND_LABEL } from '@/lib/format'
+import Link from 'next/link'
 import { PageHead } from '@/components/PageHead'
+import { WorkflowMap } from '@/components/WorkflowMap'
 import { Submit } from '@/components/Buttons'
 import { saveStepOwner, saveChecklist } from './actions'
 
@@ -18,8 +20,9 @@ const TYPE: Record<string, string> = { work: 'Work', review: 'QA check', client:
 // strategies and monthly reports have workflows too (stage 3), though they aren't deliverable types
 const kindLabel = (k: string) => ({ strategy: 'Strategies', report: 'Monthly reports' } as Record<string, string>)[k] ?? KIND_LABEL[k] ?? k
 
-export default async function Workflows() {
+export default async function Workflows({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   await requireSuperAdminPage()
+  const map = (await searchParams).view === 'map'
   const [all, team, lists] = await Promise.all([
     flows(),
     db.select({ id: users.id, name: users.name, email: users.email, agencyRole: users.agencyRole, pageAccess: users.pageAccess }).from(users)
@@ -33,9 +36,30 @@ export default async function Workflows() {
   const kinds = [...new Set(live.flatMap((f) => f.kinds))]
   const stages = [...new Map(live.flatMap((f) => f.steps.filter((s) => s.stepType === 'review' && s.checklist).map((s) => [s.key, s.label] as const))).entries()]
   const items = (kind: string, stage: string) => lists.find((l) => l.kind === kind && l.stage === stage)?.items ?? []
+  const views = (
+    <nav className="chips" aria-label="View">
+      <Link href="/agency/workflows" aria-current={map ? undefined : 'page'}>Settings</Link>
+      <Link href="/agency/workflows?view=map" aria-current={map ? 'page' : undefined}>Map</Link>
+    </nav>
+  )
+  if (map) {
+    // a step's people as the map shows them: names, or "any QA except the writer"
+    const people = (key: string, step: string) => {
+      const s = live.find((f) => f.key === key)?.steps.find((x) => x.key === step)
+      if (!s) return null
+      return s.owner.rule === 'users' ? ownerText(s, who) : s.owner.rule === 'signoff_not_author' ? 'anyone but the writer' : null
+    }
+    return (
+      <>
+        <PageHead title="Workflows">{views}</PageHead>
+        <p className="mb-5 max-w-[90ch] text-sm text-muted">The whole SEO process on one map. Names on the QA steps of Content creation, Content refresh, GBP posts, strategies and monthly reports come from the settings, so they change when you change them there. The rest is the SOP as agreed, with what isn’t built yet marked planned.</p>
+        <WorkflowMap people={people} />
+      </>
+    )
+  }
   return (
     <>
-      <PageHead title="Workflows" />
+      <PageHead title="Workflows">{views}</PageHead>
       <div className="mb-5 grid max-w-[90ch] gap-1.5 text-sm text-muted">
         <p className="m-0">The steps SEO deliverables, strategies and monthly reports go through. A QA check passes it to the next step or sends it back to the writer with a note. Passing or sending back takes <b className="text-ink">QA: Sign off</b> on Page access as well as being one of the step’s people.</p>
         <p className="m-0">Clients who don’t approve SEO work skip the client step. Marketing deliverables keep their own order for now: writer → Diego → client.</p>
@@ -69,7 +93,7 @@ export default async function Workflows() {
 function FlowPanel({ f, who, same, team }: { f: Flow; who: (id: string) => string; same: (s: Flow['steps'][number]) => boolean; team: { id: string; name: string; signs: boolean }[] }) {
   const label = (id: string) => f.steps.find((s) => s.id === id)?.label ?? '?'
   return (
-    <section className="panel mb-5">
+    <section id={`flow-${f.key}`} className="panel mb-5 scroll-mt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="m-0">{f.name}</h2>
         <span className="sm">{f.kinds.length ? f.kinds.map(kindLabel).join(', ') : 'Chosen when adding or editing a page, for one that’s already live'}{f.version > 1 ? ` · version ${f.version}` : ''}</span>

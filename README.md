@@ -91,7 +91,7 @@ These steps are for an Ubuntu VPS with Caddy and systemd. Other setups need the 
    `sudo systemctl enable --now whissel-jobs.timer` (setup of the APIs: `docs/connect-apis.md`).
 10. **Backups:** back up the database (`pg_dump`) and `UPLOADS_DIR` (if files are on disk) every night, to storage off the server.
 
-**Updating:** `git pull && pnpm install --frozen-lockfile && pnpm db:migrate && pnpm build && sudo systemctl restart whissel-hub`
+**Updating:** `git pull && pnpm install --frozen-lockfile && pnpm build && pnpm db:migrate && sudo systemctl restart whissel-hub` (build before migrating: the running version keeps working until the restart, even when a migration removes columns)
 
 **Page access (migration 0014):** existing team members keep what they could do before; admins become team members with
 All clients: Edit (the admin role is gone). Adjust each person afterwards in **Agency Hub → Users → Page access**.
