@@ -10,7 +10,7 @@ const ArticleEditor = dynamic(() => import('./ArticleEditor').then((m) => m.Arti
   loading: () => <div className="editor"><div className="article editor-body text-muted">Loading the editor…</div></div>,
 })
 
-type Item = Partial<Record<'keyword' | 'title' | 'category' | 'body' | 'cta' | 'content' | 'metaTitle' | 'metaDescription' | 'urlSlug' | 'linkedUrl' | 'docUrl' | 'liveUrl' | 'refreshStatus' | 'indexStatus' | 'period', string | null>> & { slot?: number | null }
+type Item = Partial<Record<'keyword' | 'title' | 'h1' | 'category' | 'body' | 'cta' | 'content' | 'metaTitle' | 'metaDescription' | 'urlSlug' | 'linkedUrl' | 'docUrl' | 'liveUrl' | 'refreshStatus' | 'indexStatus' | 'period', string | null>> & { slot?: number | null }
 
 // a text box with a live character count against the ideal length (green inside it, amber outside)
 function Counted({ name, label, ideal, rows, value }: { name: string; label: string; ideal: [number, number]; rows?: number; value: string }) {
@@ -80,6 +80,7 @@ export function ItemFields({ kind, i = {}, keywordLabel, clientId, doc = null, w
     <>
       <div className="grid gap-4 sm:grid-cols-2"><label>{keywordLabel ?? (kind === 'location' ? 'Area / neighbourhood' : kind === 'landing' ? 'Campaign / offer' : 'Target keyword')}<input name="keyword" defaultValue={v('keyword')} /></label><label>Month<input type="month" name="period" defaultValue={month} /></label></div>
       <label>Page title<input name="title" defaultValue={v('title')} /></label>
+      {kind !== 'landing' && <label><span>H1 <span className="sm font-normal">the headline at the top of the page</span></span><input name="h1" defaultValue={v('h1')} /></label>}
       {workflows && workflows.length > 1 && <label>Workflow<Sel name="workflow" opts={workflows.map((w) => [w.key, w.name])} value={workflow ?? workflows[0].key} /><span className="sm font-normal">Content refresh is for updating a page that’s already live: it skips the client’s approval.</span></label>}
       {kind === 'blog' && <label>Category<input name="category" defaultValue={v('category')} /></label>}
       <label>Brief or notes for the writer<textarea name="body" rows={3} defaultValue={v('body')} /></label>

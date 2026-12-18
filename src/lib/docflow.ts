@@ -6,7 +6,7 @@
 import 'server-only'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
-import { clients, qaChecklists, seoReports, strategyRounds, strategySections, workflowLog, type StrategySnapshot } from '@/db/schema'
+import { clients, qaChecklists, seoReports, strategyRounds, strategySections, workflowLog, REPORT_NOTES, type ReportNotes, type StrategySnapshot } from '@/db/schema'
 import { can, type Me } from './perm'
 import { WorkflowError, flows } from './workflow'
 import { flowOf, follow, liveFlows, ownsStep, stepOf, submitTo, type Flow } from './flow'
@@ -153,12 +153,17 @@ export async function refreshReport(me: Me, id: string) {
   })
 }
 
-export async function saveReport(me: Me, id: string, commentary: string) {
+// the overview (commentary) and the notes under each section; only the known notes are kept, empty ones left out.
+// Browsers send a text box's line breaks as \r\n: they're stored as \n.
+const plainLines = (s: string) => s.replace(/\r\n?/g, '\n')
+export async function saveReport(me: Me, id: string, commentary: string, notes: ReportNotes) {
   if (!can(me, 'reports', 'edit')) no('Changing a report needs Monthly reports: Edit.')
+  const kept: ReportNotes = {}
+  for (const k of REPORT_NOTES) { const t = plainLines(notes[k] ?? '').trim(); if (t) kept[k] = t.slice(0, 20000) }
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id)
     await workStep(r)
-    await tx.update(seoReports).set({ commentary: commentary.slice(0, 100000), updatedAt: new Date(), updatedBy: me.id }).where(eq(seoReports.id, id))
+    await tx.update(seoReports).set({ commentary: plainLines(commentary).slice(0, 100000), notes: kept, updatedAt: new Date(), updatedBy: me.id }).where(eq(seoReports.id, id))
     return r
   })
 }
@@ -167,7 +172,7 @@ export async function submitReport(me: Me, id: string) {
   if (!can(me, 'reports', 'edit')) no('Sending a report on needs Monthly reports: Edit.')
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id), flow = await workStep(r)
-    if (!r.commentary.trim()) no('Write the commentary first.')
+    if (!r.commentary.trim()) no('Write the overview first.')
     const to = submitTo(flow, r.status, false) ?? no('The report workflow is missing a step.')
     await tx.update(seoReports).set({ status: to.status, submittedBy: me.id, submittedAt: new Date(), updatedAt: new Date() }).where(eq(seoReports.id, id))
     await log(tx, 'report', r, r.status, to.status, me)

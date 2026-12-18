@@ -70,6 +70,7 @@ function readFields(fd: FormData, kind: string, scope: ImageScope) {
     indexStatus: ['unknown', 'pending', 'indexed', 'not_indexed', 'quota_exceeded'].includes(str(fd, 'indexStatus')) ? str(fd, 'indexStatus') : 'unknown',
     content: fd.has('content') ? String(fd.get('content') ?? '').replace(/\s+$/, '') || null : undefined as string | null | undefined,
     contentJson: fd.has('content') ? null : undefined, // a plain-text script (videos) has no editor copy
+    h1: fd.has('h1') ? orNull(str(fd, 'h1')) : undefined,
     metaTitle: fd.has('metaTitle') ? orNull(str(fd, 'metaTitle')) : undefined,
     metaDescription: fd.has('metaDescription') ? orNull(str(fd, 'metaDescription')) : undefined,
     docUrl: fd.has('docUrl') ? cleanUrl(str(fd, 'docUrl')) : undefined,

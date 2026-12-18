@@ -7,7 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
-import { clients, seoReports, strategyRounds } from '@/db/schema'
+import { clients, seoReports, strategyRounds, REPORT_NOTES } from '@/db/schema'
 import { requireAccess, requireAgency, can } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { WorkflowError } from '@/lib/workflow'
@@ -82,12 +82,13 @@ export async function startReportAction(clientId: string, fd: FormData) {
   return go(await reportPath(r), 'ok', 'Report started with that month’s numbers')
 }
 
-// save the commentary; with "then" = submit, send it to QA1 as well
+// save the overview and the notes under each section; with "then" = submit, send it to QA1 as well
 export async function saveReportAction(id: string, fd: FormData) {
   const me = await requireAccess('reports')
   const r = await reportOf(id), back = await reportPath(r)
-  await attempt(back, () => saveReport(me, id, text(fd, 'commentary')))
-  if (text(fd, 'then') !== 'submit') return go(back, 'ok', 'Commentary saved')
+  const notes = Object.fromEntries(REPORT_NOTES.map((k) => [k, text(fd, `note_${k}`)]))
+  await attempt(back, () => saveReport(me, id, text(fd, 'commentary'), notes))
+  if (text(fd, 'then') !== 'submit') return go(back, 'ok', 'Report saved')
   const { to } = await attempt(back, () => submitReport(me, id))
   return go(back, 'ok', `Saved and sent to ${to.step.label}`)
 }

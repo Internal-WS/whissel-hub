@@ -48,11 +48,11 @@ export default async function SeoOverview({ params, searchParams }: { params: Pr
           {seeNumbers && <section className="panel">
             <div className="mb-3 flex items-center justify-between gap-3"><h2 className="m-0">Search · last 28 days</h2><Link href={`${base}/analytics`} className="btn btn-sm">Open analytics →</Link></div>
             {P ? (
-              <div className="stats m-0 grid-cols-2 sm:grid-cols-4">
-                {[['Clicks', P.clicks, P.clicksPrev], ['Visits from search', P.sessions, P.sessionsPrev], ['Leads from search', P.leads, P.leadsPrev], ['AI visibility', P.ai, P.aiPrev]].map(([l, v, p]) => (
-                  <div key={l as string} className="stat bg-[#1b1b1b]"><span>{l}</span><b>{v == null ? '—' : l === 'AI visibility' ? `${(v as number).toFixed(1)}%` : compact(v as number)}</b><small><Change value={l === 'AI visibility' ? (v != null && p != null ? (v as number) - (p as number) : null) : pct(v as number, p as number)} unit={l === 'AI visibility' ? ' pts' : '%'} digits={l === 'AI visibility' ? 1 : 0} /></small></div>))}
+              <div className="stats m-0 grid-cols-2 sm:grid-cols-3">
+                {([['Clicks', P.clicks, P.clicksPrev], ['Visits from search', P.sessions, P.sessionsPrev], ['Leads from search', P.leads, P.leadsPrev]] as const).map(([l, v, p]) => (
+                  <div key={l} className="stat bg-[#1b1b1b]"><span>{l}</span><b>{v == null ? '—' : compact(v)}</b><small><Change value={v == null || p == null ? null : pct(v, p)} /></small></div>))}
               </div>
-            ) : <p className="text-muted">Not connected yet.{can(me, 'analytics', 'edit') && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console, GA4 and AIclicks</Link>.</>}</p>}
+            ) : <p className="text-muted">Not connected yet.{can(me, 'analytics', 'edit') && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console and GA4</Link>.</>}</p>}
           </section>}
         </div>
         <section className="panel content-start">

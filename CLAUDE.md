@@ -24,10 +24,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `src/actions`: server actions (`work.ts` deliverables/QA/tasks/strategy, `leads.ts`, `portal.ts`). Agency actions live next to their pages.
 - `src/lib/aiReview.ts`: the AI check (the "AI checker" button on the Strategy tab makes a short brief; each deliverable is checked against it when it's sent to Mark, or with "Check with AI"). Needs `ANTHROPIC_API_KEY`.
 - `src/jobs`: the nightly pull (Search Console, GA4, Google Business Profile, Google Ads, Meta). Business Profile (`gbp.ts`)
-  goes straight to Google with the hub's own sign-in, never through a third-party tool; `pnpm gbp:locations` lists the profiles it can reach. Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`.
+  goes straight to Google with the hub's own sign-in, never through a third-party tool; `pnpm gbp:locations` lists the profiles it can reach. Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`. `seoMonth.ts` saves each month's numbers for the monthly SEO report
+  (`seo_monthly`; `--months=N` fills in past months).
 - Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, stored under `library/<clientId>/`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
 - Files: `src/lib/storage.ts` (one API for disk or S3, `STORAGE_DRIVER`; the same keys either way: `library/…`, `images/<item>/…` for Docs images, `files/<client>/…` for attachments), `src/lib/files.ts` (every stored file gets a `files` row; types checked by their bytes), `src/lib/serveFile.ts` (serving: nosniff, sandbox CSP, signed S3 links). Attachments on deliverables: `src/components/ItemFiles.tsx`, `src/actions/files.ts`, downloads through `src/app/files/[id]`.
-- Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
+- Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON, the H1 and heading helpers), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
 - Sign-in: `src/auth.ts` (Credentials + JWT; bumping `users.session_version` signs someone out everywhere), `src/lib/password.ts` (scrypt), `src/lib/login.ts` (lockout and throttling). People: `src/app/agency/users`, `src/lib/accounts.ts`, `scripts/users.ts`; changes are logged in `audit_log` (`src/lib/audit.ts`).
 - Sentry: `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/sentry.server.config.ts`; what may be sent is decided in `src/lib/sentryOptions.ts`. The nightly job uses `src/jobs/sentry.ts`.
 - `src/lib/workflow.ts`: the only place a deliverable's status changes. SEO deliverables follow their workflow: tables
@@ -39,9 +40,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   decisions at the bottom of each deliverable.
 - `src/lib/docflow.ts`: strategies and monthly SEO reports going through their workflows (stage 3, migration 0016):
   `strategy_rounds` (each version of a strategy sent on, with the copy of its sections that QA and the client read),
-  `seo_reports` (one per client and month: the numbers saved from `src/lib/reportData.ts`, plus the commentary) and
+  `seo_reports` (one per client and month: the numbers saved from `src/lib/reportData.ts`, the overview in `commentary`,
+  the notes under each section and the next steps in `notes`) and
   `workflow_log` (their History). Actions in `src/actions/docs.ts`, the status panel and History entries in
-  `src/components/DocFlow.tsx`, the report itself in `src/components/ReportView.tsx` (team and portal).
+  `src/components/DocFlow.tsx`, the report itself in `src/components/ReportView.tsx` (team and portal; while it's with the writer the team page
+  shows it with a text box in each section).
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
   sign-in. `src/lib/oauth.ts`: app registration, the Allow page's checks (`src/app/oauth/authorize`), codes and tokens
@@ -76,7 +79,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
 - Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
   (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
-- **Only super admins see and change tasks** (the task board, task pages, and the task panels on client and deliverable
+- **Only super admins see and change tasks** (the task board, task pages, and the task panel on client
   pages): pages use `requireSuperAdminPage`, task actions `requireSuperAdmin`.
 - **Only super admins manage people** (create, edit, deactivate, delete, passwords, roles, page access: `requireSuperAdmin`), and there
   must always be one active super admin left.
@@ -117,23 +120,40 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - **Strategy and monthly report QA (stage 3):** workflows 4 (Strategy) and 5 (Monthly report) with their own checklists
   (kinds `strategy` and `report` in `qa_checklists`). Strategies that existed before count as approved (version 1), so
   portals kept showing them. Onboarding itself has no QA: the strategy written from it does. New page: Monthly reports.
+- **Monthly SEO report (18 Dec 2026):** modelled on the Legacy Garage Doors report, cleaner. The nightly pull saves each
+  month's numbers (`seo_monthly`): Search Console (totals, search terms by position, top terms and pages), GA4 (channels,
+  devices, landing pages, key events, visits from AI assistants) and Business Profile (views on phones and computers,
+  search terms). Each month is compared with the one before. Mark writes the overview, a note under each section and the
+  next steps. AIclicks isn't used (its columns went in migration 0019), and Search Atlas's own scores are left out;
+  rankings and backlinks will come from DataForSEO.
 - **Claude and Grok connector:** the team's bots stay in Claude's and Grok's own apps (no AI API, nothing for the hub to
   pay) and save into the hub through a connector instead of the Google Sheet. Each person connects their own app and
   signs in on the hub's page; the bot works as them. Access is a page-access row, off except for super admins (View: read,
   Edit: save, within their other page access). SEO deliverables only. Bots write ordinary Markdown (`##` sections); the
-  connector shifts headings to the hub's (`#` = H2) and leaves out a top `#` title and outside images.
+  connector shifts headings to the hub's (`#` = H2), leaves out outside images, and takes a top `#` title off as the H1
+  (only filling an empty H1; bots send `h1` to change one).
 - **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
 - **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
-  (`content`), so the imports and the AI check keep working; one renderer everywhere.
+  (`content`), so the imports and the AI check keep working; one renderer everywhere. The page's headline is its own
+  field, `content_items.h1` (migration 0018), drawn above the article, never inside it: stored Markdown starts at the
+  sections, with the hub's headings one `#` shorter than ordinary Markdown (`#` = H2). The Docs import and the
+  connector convert at the edge with `takeTitle`, `headingsIn` and `headingsOut` (`src/lib/article.ts`); `title` stays
+  the working title the Sheets sync matches on. Articles imported before 0018 are still in the old layout (see Still to do).
 - The agency's existing data lives in **Google Sheets**, not a database. Bringing it in = import screens (leads already have one on each client's Leads tab; clients and content plans still need one).
-- **Data sources for the nightly jobs (not built yet):** free official APIs first (Search Console, GA4, Google Ads, Meta, Google Business Profile, AIclicks, Search Atlas for backlinks), **DataForSEO as the fallback** when a source isn't connected, fails or has no data (SERP ranks, keyword volume, LLM mentions, reviews, backlinks, traffic estimates). Store the source on every number, label estimates, never mix estimates into real totals, and cap DataForSEO spend per day.
+- **Data sources for the nightly jobs (not built yet):** free official APIs first (Search Console, GA4, Google Ads, Meta, Google Business Profile, Search Atlas for backlinks), **DataForSEO as the fallback** when a source isn't connected, fails or has no data (SERP ranks, keyword volume, LLM mentions, reviews, backlinks, traffic estimates). Store the source on every number, label estimates, never mix estimates into real totals, and cap DataForSEO spend per day.
 
 ## Still to do
+0. Older article text (paused 18 Dec 2026): the ~920 articles imported before the H1 field still have the doc's title as a
+   `#` heading and every heading a level too small. `pnpm docs:fix-headings` converts them, but before it's run with
+   `--write` it must also shift the 11 title-less articles and skip articles already in the new layout (now it would
+   shift those twice on a second run). Then `pnpm docs:import --from=2025-02 --to=2026-10 --undated --write` brings in
+   the older text (preview: 2,825 Docs read, 2,824 deliverables would change; one test Doc can't be opened). Both run
+   locally before the data moves to the server.
 1. Import screens for clients and content plans from the Google Sheets.
 2. Nightly jobs: Search Console, GA4, Google Business Profile, Google Ads and Meta are done (`src/jobs`; Business Profile waits
-   on Google approving API access). Still to add: AIclicks, TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages and Analytics, search volume on the Plan page).
+   on Google approving API access). Still to add: TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages, Analytics and the monthly report, search volume on the Plan page, the report's backlinks).
 3. Meta and Google lead-form webhooks (website forms already work).
-4. The connection for Grok and the writer to publish to WordPress.
+4. Publishing to WordPress isn't planned in the hub: someone is building a separate publishing tool (18 Dec 2026).
    The Claude and Grok connector is built (`docs/connector.md`): turn it on per person in Page access, check Grok's
    sign-in on the public address (its return address isn't documented: `CONNECTOR_REDIRECT_HOSTS`), then turn the Sheets
    import off (`SHEETS_SYNC`) once every bot saves through it.

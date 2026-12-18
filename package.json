@@ -21,6 +21,7 @@
     "gbp:locations": "tsx scripts/gbp-locations.ts",
     "sheets:import": "tsx src/jobs/importSheets.ts",
     "docs:import": "tsx src/jobs/importDocs.ts",
+    "docs:fix-headings": "tsx scripts/fix-doc-headings.ts",
     "strategy:import": "tsx scripts/import-strategy.ts"
   },
   "dependencies": {

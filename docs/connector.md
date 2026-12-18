@@ -57,9 +57,9 @@ Paste this into each bot's instructions (the Project's instructions in Claude, t
 
 > Save your work in Whissel Hub with the Whissel Hub connector, not in the Google Sheet. Find the deliverable with
 > list_deliverables (stage to_write) and read its keyword, brief and any QA or client feedback with get_deliverable.
-> Save with save_draft: the article in Markdown (## for sections, no title heading, no images), plus the meta title,
-> meta description and URL slug. Never replace an article that's already there without asking me first. Don't send
-> anything to QA: I check it in the hub and send it on.
+> Save with save_draft: the H1 headline (h1), the article in Markdown (## for sections, no title heading, no images),
+> plus the meta title, meta description and URL slug. Never replace an article that's already there without asking me
+> first. Don't send anything to QA: I check it in the hub and send it on.
 
 For bots that publish or check indexing, add:
 
@@ -72,17 +72,19 @@ For bots that publish or check indexing, add:
 |---|---|
 | `list_clients` | The active clients and their deliverable types; also says who it's signed in as and whether it can save |
 | `list_deliverables` | A client's deliverables, filtered by month, type, stage (to write, in QA, with the client, approved, live) or a word |
-| `get_deliverable` | One deliverable: keyword, title, brief, the article (Markdown), meta fields, QA and client feedback, live URL |
+| `get_deliverable` | One deliverable: keyword, title, brief, the H1 and the article (Markdown), meta fields, QA and client feedback, live URL |
 | `add_deliverables` | Adds planned deliverables to a month, one per keyword; keywords the client already has are skipped |
-| `save_draft` | Saves the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting |
+| `save_draft` | Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting |
 | `save_live_url` | Saves the live address once it's approved, and can mark it published |
 | `record_indexing` | Records whether Google has indexed the page, with a note on what was checked |
 | `add_note` | A team-only note in the deliverable's History |
 
-- **Articles:** the bot writes ordinary Markdown with `##` for sections and `###` below them. A `#` title at the top is
-  left out (the title is the page's H1). Images are left out too: people add them in the hub, from the client's photo
-  library. An article that's already there is only replaced when the bot says so (`replace_article`), and the bot is
-  told to ask first.
+- **Articles:** the bot writes ordinary Markdown with `##` for sections and `###` below them. The headline is the
+  deliverable's H1 field (`h1`), shown above the article. A `#` title at the top of the article is taken off: it becomes
+  the H1 when the deliverable has none yet, and otherwise the H1 stays as it is (the bot sends `h1` to change it), so
+  resending an article can't undo an H1 someone changed in the hub. Images are left out too: people add them in the
+  hub, from the client's photo library. An article that's already there is only replaced when the bot says so
+  (`replace_article`), and the bot is told to ask first.
 - **Only while it's with the writer:** once a deliverable is in QA, with the client or approved, drafts can only be
   changed in the hub. QA sends work back to the writer as usual.
 - **SEO deliverables only:** strategies, monthly reports, leads, tasks and the Marketing Hub aren't in the connector.

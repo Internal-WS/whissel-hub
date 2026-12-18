@@ -25,7 +25,7 @@ export default async function Overview({ params }: { params: Promise<{ slug: str
   const S = perf.seo.get(client.id), A = perf.ads.get(client.id)
   const seo = client.contentTypes.filter((t) => !isMkt(t.kind)), mkt = client.contentTypes.filter((t) => isMkt(t.kind))
   const cnt = (mk: boolean, sts: readonly string[]) => items.filter((i) => isMkt(i.kind) === mk && sts.includes(i.status)).reduce((a, i) => a + i.n, 0)
-  const checks = [[seo.length, 'Search Console', client.gscSite], [seo.length, 'Google Analytics 4', client.ga4Property], [seo.length, 'AIclicks', client.aiclicksDomain],
+  const checks = [[seo.length, 'Search Console', client.gscSite], [seo.length, 'Google Analytics 4', client.ga4Property],
     [mkt.length, 'An ad account', client.googleAdsCustomer || client.metaAdAccount || client.tiktokAdvertiserId], [1, 'Portal login', logins?.n]] as const
   const service = (title: string, list: typeof seo, stages: typeof STAGES_SEO | typeof STAGES_MKT, mk: boolean, note: string) => (
     <section className="panel">

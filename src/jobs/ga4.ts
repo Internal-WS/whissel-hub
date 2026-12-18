@@ -1,4 +1,5 @@
 // GA4 → analytics_daily (organic sessions and key events per day) and report_monthly 'ga4' (the marketing report).
+// The monthly SEO report's numbers come from seoMonth.ts, through runGa4.
 import { sql } from 'drizzle-orm'
 import { analyticsDaily, reportMonthly, type ReportData } from '../db/schema'
 import { db, getJson, dayIn, daysBetween, monthRange, num, round, chunks, type Client } from './common'
@@ -8,13 +9,14 @@ type Raw = { rows?: { dimensionValues?: { value: string }[]; metricValues: { val
 const metrics = (...names: string[]) => names.map((name) => ({ name }))
 const toDay = (d: string) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` // GA4 dates are YYYYMMDD
 
-async function run(property: string, body: object) {
+export async function runGa4(property: string, body: object) {
   const token = await googleToken('https://www.googleapis.com/auth/analytics.readonly')
   const r = await getJson<Raw>(`https://analyticsdata.googleapis.com/v1beta/properties/${property}:runReport`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
   return (r.rows ?? []).map((row) => ({ d: (row.dimensionValues ?? []).map((v) => v.value), m: row.metricValues.map((v) => num(v.value)) }))
 }
+const run = runGa4
 
 export async function syncGa4(c: Client, days: number, months: string[]) {
   const p = c.ga4Property!, start = dayIn(days), end = dayIn(1)

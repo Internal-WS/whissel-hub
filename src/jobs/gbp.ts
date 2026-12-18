@@ -5,7 +5,7 @@
 // by Google for the Cloud project, and these APIs turned on in that project: My Business Account Management API,
 // My Business Business Information API, Business Profile Performance API and Google My Business API (reviews).
 import { and, eq, sql } from 'drizzle-orm'
-import { gbpDaily, gbpLocationsCurrent } from '../db/schema'
+import { gbpDaily, gbpLocationsCurrent, type GbpKeyword } from '../db/schema'
 import { db, getJson, dayIn, chunks, type Client } from './common'
 import { oauthToken } from './google'
 
@@ -56,12 +56,13 @@ export async function listGbpLocations(): Promise<GbpListing[]> {
 type Loc = { name: string; title?: string; websiteUri?: string; storefrontAddress?: { addressLines?: string[]; locality?: string; administrativeArea?: string } }
 const addressOf = (l: Loc) => [l.storefrontAddress?.addressLines?.join(', '), l.storefrontAddress?.locality, l.storefrontAddress?.administrativeArea].filter(Boolean).join(', ')
 
+// each Google metric and the columns it adds to (Search and Maps views keep their phone part apart too)
 const METRICS = {
-  BUSINESS_IMPRESSIONS_DESKTOP_SEARCH: 'searchViews', BUSINESS_IMPRESSIONS_MOBILE_SEARCH: 'searchViews',
-  BUSINESS_IMPRESSIONS_DESKTOP_MAPS: 'mapsViews', BUSINESS_IMPRESSIONS_MOBILE_MAPS: 'mapsViews',
-  CALL_CLICKS: 'calls', BUSINESS_DIRECTION_REQUESTS: 'directions', WEBSITE_CLICKS: 'websiteClicks', BUSINESS_BOOKINGS: 'bookings',
+  BUSINESS_IMPRESSIONS_DESKTOP_SEARCH: ['searchViews'], BUSINESS_IMPRESSIONS_MOBILE_SEARCH: ['searchViews', 'searchMobile'],
+  BUSINESS_IMPRESSIONS_DESKTOP_MAPS: ['mapsViews'], BUSINESS_IMPRESSIONS_MOBILE_MAPS: ['mapsViews', 'mapsMobile'],
+  CALL_CLICKS: ['calls'], BUSINESS_DIRECTION_REQUESTS: ['directions'], WEBSITE_CLICKS: ['websiteClicks'], BUSINESS_BOOKINGS: ['bookings'],
 } as const
-type Field = (typeof METRICS)[keyof typeof METRICS]
+type Field = (typeof METRICS)[keyof typeof METRICS][number]
 type Series = { multiDailyMetricTimeSeries?: { dailyMetricTimeSeries?: { dailyMetric: keyof typeof METRICS; timeSeries?: { datedValues?: { date: { year: number; month: number; day: number }; value?: string }[] } }[] }[] }
 
 const ymd = (d: string, key: string) => { const [y, m, dd] = d.split('-').map(Number); return `${key}.year=${y}&${key}.month=${m}&${key}.day=${dd}` }
@@ -79,18 +80,18 @@ export async function syncGbp(c: Client, daysArg: number | null) {
       const r = await get<Series>(`https://businessprofileperformance.googleapis.com/v1/${short}:fetchMultiDailyMetricsTimeSeries?${q}`)
       const byDay = new Map<string, Record<Field, number>>()
       for (const s of r.multiDailyMetricTimeSeries?.flatMap((x) => x.dailyMetricTimeSeries ?? []) ?? []) {
-        const field = METRICS[s.dailyMetric]
-        if (!field) continue
+        const fields = METRICS[s.dailyMetric]
+        if (!fields) continue
         for (const v of s.timeSeries?.datedValues ?? []) {
           const day = `${v.date.year}-${String(v.date.month).padStart(2, '0')}-${String(v.date.day).padStart(2, '0')}`
-          const row = byDay.get(day) ?? { searchViews: 0, mapsViews: 0, calls: 0, directions: 0, websiteClicks: 0, bookings: 0 }
-          row[field] += Number(v.value ?? 0) || 0 // Google leaves the value out on days with none
+          const row = byDay.get(day) ?? { searchViews: 0, mapsViews: 0, searchMobile: 0, mapsMobile: 0, calls: 0, directions: 0, websiteClicks: 0, bookings: 0 }
+          for (const f of fields) row[f] += Number(v.value ?? 0) || 0 // Google leaves the value out on days with none
           byDay.set(day, row)
         }
       }
       for (const part of chunks([...byDay])) {
         await db.insert(gbpDaily).values(part.map(([day, v]) => ({ clientId: c.id, location: short, day, ...v })))
-          .onConflictDoUpdate({ target: [gbpDaily.clientId, gbpDaily.location, gbpDaily.day], set: { searchViews: sql`excluded.search_views`, mapsViews: sql`excluded.maps_views`, calls: sql`excluded.calls`, directions: sql`excluded.directions`, websiteClicks: sql`excluded.website_clicks`, bookings: sql`excluded.bookings` } })
+          .onConflictDoUpdate({ target: [gbpDaily.clientId, gbpDaily.location, gbpDaily.day], set: { searchViews: sql`excluded.search_views`, mapsViews: sql`excluded.maps_views`, searchMobile: sql`excluded.search_mobile`, mapsMobile: sql`excluded.maps_mobile`, calls: sql`excluded.calls`, directions: sql`excluded.directions`, websiteClicks: sql`excluded.website_clicks`, bookings: sql`excluded.bookings` } })
       }
       days = Math.max(days, byDay.size)
 
@@ -113,4 +114,28 @@ export async function syncGbp(c: Client, daysArg: number | null) {
   // any failed location is reported (saved on the client's Connections page); the ones that worked are already stored
   if (errors.size) throw new Error(`${done ? `${done} of ${c.gbpLocations.length} locations pulled; ` : ''}${[...errors].map(([msg, locs]) => (c.gbpLocations.length > 1 ? `${locs.length === c.gbpLocations.length ? 'all locations' : locs.join(', ')}: ${msg}` : msg)).join(' ')}`)
   return `${done} locations, ${days} days`
+}
+
+// the search terms people used to find the client's profiles in one month (for the SEO report): every linked location
+// added up, most first. Google gives a count only above a threshold (15); under it, it only says "fewer than" that.
+type KeywordPage = { searchKeywordsCounts?: { searchKeyword: string; insightsValue?: { value?: string; threshold?: string } }[]; nextPageToken?: string }
+export async function gbpKeywords(c: Client, month: string): Promise<GbpKeyword[]> {
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7))
+  const range = `monthlyRange.startMonth.year=${y}&monthlyRange.startMonth.month=${m}&monthlyRange.endMonth.year=${y}&monthlyRange.endMonth.month=${m}`
+  const by = new Map<string, GbpKeyword>()
+  for (const loc of c.gbpLocations) {
+    const short = `locations/${loc.split('/').pop()}`
+    for (let page = '', n = 0; n < 10; n++) { // at most 1,000 terms a location
+      const r = await get<KeywordPage>(`https://businessprofileperformance.googleapis.com/v1/${short}/searchkeywords/impressions/monthly?${range}&pageSize=100${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`)
+      for (const k of r.searchKeywordsCounts ?? []) {
+        const key = k.searchKeyword.trim().toLowerCase(), cur = by.get(key) ?? { keyword: k.searchKeyword.trim(), impressions: 0 }
+        if (k.insightsValue?.value != null) { cur.impressions += Number(k.insightsValue.value) || 0; delete cur.under }
+        else if (!cur.impressions && k.insightsValue?.threshold) cur.under = Number(k.insightsValue.threshold) || undefined
+        by.set(key, cur)
+      }
+      if (!r.nextPageToken) break
+      page = r.nextPageToken
+    }
+  }
+  return [...by.values()].sort((a, b) => b.impressions - a.impressions || a.keyword.localeCompare(b.keyword))
 }

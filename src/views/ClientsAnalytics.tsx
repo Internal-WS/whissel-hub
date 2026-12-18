@@ -38,9 +38,9 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
 // pull = Analytics: Edit (link accounts, pull now)
 function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; back: string; pull: boolean }) {
   const href = `/seo/clients/${c.slug}/analytics${periodQuery(per)}`
-  const linked = [c.gscSite, c.ga4Property, c.aiclicksDomain].filter(Boolean).length
+  const linked = [c.gscSite, c.ga4Property].filter(Boolean).length
   const cur = totals(rows, per.cur), prev = totals(rows, per.prev)
-  const hasNumbers = [cur.clicks, cur.impressions, cur.sessions, cur.leads, cur.ai].some((v) => v != null)
+  const hasNumbers = [cur.clicks, cur.impressions, cur.sessions, cur.leads].some((v) => v != null)
   const line = (label: string, value: string, change: React.ReactNode) => (
     <li className="flex items-baseline justify-between gap-3 border-t border-line py-1.5 text-[13px]"><span className="text-muted">{label}</span><span className="tabular-nums"><b>{value}</b>{change}</span></li>
   )
@@ -51,7 +51,7 @@ function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typ
         <Link href={href} className="min-w-0 flex-1 truncate font-bold no-underline after:absolute after:inset-0">{c.name}</Link>
         {c.analyticsError
           ? <span className="relative z-10 cursor-help text-xs font-semibold text-red" title={c.analyticsError}>Sync problem</span>
-          : <span className="text-xs text-muted">{linked} of 3 connected</span>}
+          : <span className="text-xs text-muted">{linked} of 2 connected</span>}
       </header>
 
       {!linked ? (
@@ -79,7 +79,6 @@ function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typ
             {line('Avg position', cur.position == null ? '—' : cur.position.toFixed(1), <Change value={cur.position != null && prev.position != null ? cur.position - prev.position : null} unit="" digits={1} invert />)}
             {line('Visits from search', compact(cur.sessions), <Change value={pct(cur.sessions, prev.sessions)} />)}
             {line('Leads from search', compact(cur.leads), <Change value={pct(cur.leads, prev.leads)} />)}
-            {line('AI visibility', cur.ai == null ? '—' : `${cur.ai.toFixed(1)}%`, <Change value={cur.ai != null && prev.ai != null ? cur.ai - prev.ai : null} unit=" pts" digits={1} />)}
           </ul>
         </>
       )}

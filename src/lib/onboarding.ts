@@ -13,7 +13,7 @@ export const ONBOARD_TEMPLATE: { section: string; title: string; owner: 'team' |
   { section: 'Access', title: 'Website access', owner: 'client', details: 'Add a user for us on your website (WordPress, Shopify, Wix…) with the email from your welcome email. Please don’t type passwords here.', needs: 'seo' },
   { section: 'Access', title: 'Meta (Facebook and Instagram) access', owner: 'client', details: 'In Meta Business Suite: Settings → Partners → Add partner. We’ll send you our Business ID.', needs: 'marketing' },
   { section: 'Access', title: 'Google Ads access', owner: 'client', details: 'Accept the link request from our Google Ads manager account (Admin → Access and security → Managers), or tell us if you don’t have an account yet.', needs: 'marketing' },
-  { section: 'Our setup', title: 'Link Search Console, GA4 and AIclicks', owner: 'team', details: 'Account page → Connections.', needs: 'seo' },
+  { section: 'Our setup', title: 'Link Search Console and GA4', owner: 'team', details: 'Account page → Connections.', needs: 'seo' },
   { section: 'Our setup', title: 'Link the ad accounts', owner: 'team', details: 'Account page → Settings → Ad accounts.', needs: 'marketing' },
   { section: 'Our setup', title: 'Set up the Google Drive photo folder', owner: 'team', details: '', needs: '' },
   { section: 'Our setup', title: 'Keyword and competitor research', owner: 'team', details: '', needs: 'seo' },

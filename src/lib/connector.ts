@@ -15,7 +15,7 @@ import { can, itemPage, itemRights, type Me } from './perm'
 import { PAGES } from './access'
 import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
 import { INDEX_LABEL, KIND_PATH, SUBMIT_FROM, itemHref, normKw, personName, qaStage, statusLabel, typesFor, words } from './seo'
-import { imageOk, markdownToDoc, sanitizeDoc, storedArticle, type ImageScope } from './article'
+import { headingsIn, headingsOut, imageOk, markdownToDoc, sanitizeDoc, storedArticle, takeTitle, type ImageScope } from './article'
 import { WorkflowError, moveItem } from './workflow'
 import { changedFields, fieldLabel, logEvent, logEvents } from './events'
 import { hubBase } from './oauth'
@@ -49,25 +49,19 @@ const id = z.string().max(64).describe('The deliverable’s id, from list_delive
 
 type ClientRow = { id: string; slug: string; name: string; website: string | null; contentTypes: ContentType[] }
 
-// Markdown at the connector's edge. Bots write ordinary Markdown (## sections, ### sub-sections, the title as the page's H1
-// and so not in the article); the hub stores the editor's headings one # shorter (# = H2, src/lib/article.ts).
-const HEADING = /^(#{1,6})(\s+.*)$/
-const fromHub = (md: string | null) => md && md.split('\n').map((l) => { const h = HEADING.exec(l); return h ? '#'.repeat(Math.min(6, h[1].length + 1)) + h[2] : l }).join('\n')
-// …and back: a # heading at the very top is the title, so it's left out; images that aren't already the hub's are left out
-// too (they're added in the hub, from the client's photo library)
+// Markdown at the connector's edge. Bots write ordinary Markdown (the title as a # heading, ## sections, ### sub-sections);
+// the hub keeps the title as the H1 and stores headings one # shorter (src/lib/article.ts). Images that aren't already the
+// hub's are left out: they're added in the hub, from the client's photo library.
 function toHub(md: string, scope: ImageScope) {
-  const lines = md.replace(/\r\n?/g, '\n').split('\n'), first = lines.findIndex((l) => l.trim())
-  const titleDropped = first >= 0 && /^#\s+\S/.test(lines[first])
-  if (titleDropped) lines.splice(first, 1)
+  const { title, rest } = takeTitle(md)
   let images = 0
-  const out = lines.map((l) => { const h = HEADING.exec(l); return h ? '#'.repeat(Math.max(1, h[1].length - 1)) + h[2] : l }).join('\n')
-    .replace(/!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (all, _alt, src) => (imageOk(src, scope) ? all : (images++, '')))
-  return { md: out, images, titleDropped }
+  const out = headingsIn(rest).replace(/!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (all, _alt, src) => (imageOk(src, scope) ? all : (images++, '')))
+  return { md: out, images, title }
 }
 
 const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' SEO deliverables (blogs, service, location and other pages, GBP posts). You're working as the person who connected you, with their access.
 - Finding work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, brief, QA or client feedback and the current article.
-- Saving work: save_draft puts the article (ordinary Markdown: ## for sections, ### for sub-sections, no title heading), meta title, meta description and URL slug on a deliverable while it's with the writer. Saving doesn't send it to QA: the person checks it in the hub, adds images and sends it on.
+- Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Saving doesn't send it to QA: the person checks it in the hub, adds images and sends it on.
 - After it's live: save_live_url, and record_indexing once you've checked Google.
 - add_note leaves a team-only note in the deliverable's History; add_deliverables adds planned work to a month.
 - You can't pass QA, approve, publish to websites or add images. Everything you save is marked as done through you in the History. Clients never see the History or notes.`
@@ -173,7 +167,7 @@ export function hubServer(me: Me, app: string) {
 
   server.registerTool('get_deliverable', {
     title: 'Get a deliverable',
-    description: 'One deliverable in full: client, type, keyword, title, brief, the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
+    description: 'One deliverable in full: client, type, keyword, title, brief, the H1 and the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
     inputSchema: { id },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, (a) => run(async () => {
@@ -189,8 +183,8 @@ export function hubServer(me: Me, app: string) {
       id: it.id, client: { name: client.name, slug: client.slug, website: client.website }, type: typeName(client, it.kind), month: month(it.period),
       status: statusLabel(it.status, it.kind), with_the_writer: writing,
       ...(gbp ? { post_copy: it.body, button: it.cta, post_type: it.category } : {
-        keyword: it.keyword, title: it.title, category: it.category, brief: it.body,
-        article_markdown: fromHub(it.content), article_words: words(it.content), meta_title: it.metaTitle, meta_description: it.metaDescription, url_slug: it.urlSlug,
+        keyword: it.keyword, title: it.title, category: it.category, brief: it.body, h1: it.h1,
+        article_markdown: it.content && headingsOut(it.content), article_words: words(it.content), meta_title: it.metaTitle, meta_description: it.metaDescription, url_slug: it.urlSlug,
       }),
       linked_page: it.linkedUrl, doc_link: it.docUrl, images_in_hub: images?.n ?? 0, publish_date: it.publishDate,
       live_url: it.liveUrl, ...(it.liveUrl ? { indexing: INDEX_LABEL[it.indexStatus] ?? it.indexStatus } : {}),
@@ -251,10 +245,11 @@ export function hubServer(me: Me, app: string) {
 
   server.registerTool('save_draft', {
     title: 'Save a draft',
-    description: 'Saves writing on a deliverable while it’s with the writer (planned, drafting, or sent back by QA or the client): the article as Markdown, meta title, meta description, URL slug, title, keyword, category; for GBP posts the post copy and button. Fields left out stay as they are. Images in the Markdown are left out (add them in the hub). Replacing an article that’s already there needs replace_article. It doesn’t send the work to QA: the person checks it in the hub and sends it on.',
+    description: 'Saves writing on a deliverable while it’s with the writer (planned, drafting, or sent back by QA or the client): the H1 headline, the article as Markdown, meta title, meta description, URL slug, title, keyword, category; for GBP posts the post copy and button. Fields left out stay as they are. A # heading at the top of the article becomes the H1 when it has none yet (send h1 to change one it has). Images in the Markdown are left out (add them in the hub). Replacing an article that’s already there needs replace_article. It doesn’t send the work to QA: the person checks it in the hub and sends it on.',
     inputSchema: {
       id,
-      article_markdown: z.string().max(400_000).optional().describe('The whole article in ordinary Markdown: ## for sections (H2), ### for sub-sections, paragraphs, lists, links, bold, tables. Leave the title out: it’s the page’s H1'),
+      h1: z.string().max(300).optional().describe('The H1: the headline at the top of the page'),
+      article_markdown: z.string().max(400_000).optional().describe('The whole article in ordinary Markdown: ## for sections (H2), ### for sub-sections, paragraphs, lists, links, bold, tables. The headline goes in h1 (a # heading at the top is used as the H1 when there isn’t one yet)'),
       replace_article: z.boolean().optional().describe('true to replace an article it already has (check with the person first)'),
       meta_title: z.string().max(300).optional(),
       meta_description: z.string().max(1000).optional(),
@@ -272,11 +267,11 @@ export function hubServer(me: Me, app: string) {
     if (!rights.edit) no(`Changing a ${typeName(client, it.kind).toLowerCase()} deliverable needs ${editNeed(it.kind)}. A super admin can change your Page access.`)
     if (!SUBMIT_FROM.includes(it.status)) no(`It’s at ${statusLabel(it.status, it.kind)} now, so it can only be changed in the hub (QA can send it back to the writer).`)
     const gbp = it.kind === 'gbp'
-    if (gbp && [a.article_markdown, a.meta_title, a.meta_description, a.url_slug, a.title, a.keyword].some((v) => v !== undefined)) no('GBP posts have post_copy, button and category, not an article.')
+    if (gbp && [a.article_markdown, a.h1, a.meta_title, a.meta_description, a.url_slug, a.title, a.keyword].some((v) => v !== undefined)) no('GBP posts have post_copy, button and category, not an article.')
     if (!gbp && (a.post_copy !== undefined || a.button !== undefined)) no('post_copy and button are only for GBP posts.')
     const f: Partial<typeof contentItems.$inferInsert> = {}
     const text = (v: string | undefined) => (v === undefined ? undefined : v.trim() || null)
-    let left = { images: 0, titleDropped: false }
+    let left: { images: number; title: string | null } = { images: 0, title: null }
     if (a.article_markdown !== undefined) {
       const scope = { clientId: it.clientId, itemId: it.id }, hub = toHub(a.article_markdown, scope)
       const next = hub.md.trim() ? storedArticle(sanitizeDoc(markdownToDoc(hub.md), scope)) : { content: null, contentJson: null }
@@ -284,6 +279,15 @@ export function hubServer(me: Me, app: string) {
       Object.assign(f, next)
       left = hub
     }
+    // an H1 sent as h1 is saved like any field; one taken from the article only fills an empty H1, so resending an article
+    // can't undo an H1 changed in the hub
+    if (a.h1 !== undefined) f.h1 = text(a.h1)
+    else if (left.title && !it.h1) f.h1 = left.title
+    const aboutTitle = !left.title ? null
+      : a.h1 !== undefined ? { title_heading_left_out: 'The # heading at the top was left out of the article: the H1 is the one you sent.' }
+      : !it.h1 ? { h1_from_article: `The # heading at the top was saved as the H1: “${left.title}”.` }
+      : it.h1 === left.title ? { title_heading_left_out: 'The # heading at the top is the H1, so it was left out of the article.' }
+      : { title_heading_left_out: `The # heading at the top was left out of the article. The H1 stays “${it.h1}”: send h1 to change it.` }
     if (a.meta_title !== undefined) f.metaTitle = text(a.meta_title)
     if (a.meta_description !== undefined) f.metaDescription = text(a.meta_description)
     if (a.url_slug !== undefined) f.urlSlug = a.url_slug.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || null
@@ -303,7 +307,7 @@ export function hubServer(me: Me, app: string) {
     return {
       saved: fields, status: statusLabel(status, it.kind),
       ...(left.images ? { images_left_out: left.images, about_images: 'Images can’t come in through the connector: they’re added in the hub, from the client’s photo library.' } : {}),
-      ...(left.titleDropped ? { title_heading_left_out: 'The # heading at the top was left out: the title is the page’s H1.' } : {}),
+      ...aboutTitle,
       next: 'The person checks it in the hub, adds images and sends it to QA.', link: link(it),
     }
   }))

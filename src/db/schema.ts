@@ -67,7 +67,6 @@ export const clients = pgTable('clients', {
   // analytics sources
   gscSite: text('gsc_site'),
   ga4Property: text('ga4_property'),
-  aiclicksDomain: text('aiclicks_domain'),
   // Google Business Profile locations, e.g. ['accounts/123/locations/456'] (pnpm gbp:locations lists them)
   gbpLocations: jsonb('gbp_locations').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   analyticsSyncedAt: timestamp('analytics_synced_at', { withTimezone: true }),
@@ -153,6 +152,7 @@ export const contentItems = pgTable('content_items', {
   slot: integer('slot'), // GBP post #1-4
   keyword: text('keyword'),
   title: text('title'),
+  h1: text('h1'), // the page's H1 headline, kept apart from the article (the Docs import and the connector take it off the top)
   category: text('category'),
   body: text('body'), // GBP post copy, or the brief for the writer
   cta: text('cta'),
@@ -406,15 +406,22 @@ export const strategyRounds = pgTable('strategy_rounds', {
 }, (t) => [uniqueIndex('strategy_rounds_client').on(t.clientId, t.round)])
 
 // the monthly SEO report: that month's numbers (saved when the report is started or refreshed, so QA checks exactly what
-// the client will see) and the team's commentary, through its workflow (writer → QA1 → QA2 → Final QA → the portal).
+// the client will see) and the team's writing, through its workflow (writer → QA1 → QA2 → Final QA → the portal).
+// The numbers come from seo_monthly and gbp_daily (src/lib/reportData.ts); each month has the one before to compare.
+export type GbpTotals = { views: number; calls: number; directions: number; websiteClicks: number; bookings: number; searchMobile: number; searchDesktop: number; mapsMobile: number; mapsDesktop: number; days: number }
 export type ReportFigures = {
   month?: string; madeAt?: string
-  search?: { clicks: number; impressions: number; position: number | null; sessions: number | null; keyEvents: number | null; aiVisibility: number | null; days: number; sessionDays: number }
-  searchPrev?: { clicks: number; impressions: number; position: number | null; sessions: number | null; keyEvents: number | null; aiVisibility: number | null; days: number; sessionDays: number }
-  gbp?: { views: number; calls: number; directions: number; websiteClicks: number; days: number }
-  gbpPrev?: { views: number; calls: number; directions: number; websiteClicks: number; days: number }
+  ga4?: Ga4Month; ga4Prev?: Ga4Month
+  gsc?: GscMonth; gscPrev?: GscMonth
+  gscHistory?: { month: string; queries: number; bands: GscBands }[] // up to 12 months, oldest first, ending with this one
+  gbp?: GbpTotals; gbpPrev?: GbpTotals
+  gbpKeywords?: GbpKeyword[]
   live?: { kind: string; name: string; url: string | null }[]
 }
+// what the team writes on a report besides the overview (seo_reports.commentary): a note under each section and the next
+// steps, all Markdown
+export const REPORT_NOTES = ['gsc', 'ga4', 'gbp', 'next'] as const
+export type ReportNotes = Partial<Record<(typeof REPORT_NOTES)[number], string>>
 export const seoReports = pgTable('seo_reports', {
   id: uuid('id').primaryKey().defaultRandom(),
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
@@ -422,7 +429,8 @@ export const seoReports = pgTable('seo_reports', {
   status: text('status').notNull().default('drafting'), // drafting, qa_failed, peer_qa, internal_qa, final_qa, published
   workflowId: uuid('workflow_id').references(() => workflows.id, { onDelete: 'set null' }),
   workflowVersion: integer('workflow_version'),
-  commentary: text('commentary').notNull().default(''), // Markdown
+  commentary: text('commentary').notNull().default(''), // Markdown: the overview at the top
+  notes: jsonb('notes').$type<ReportNotes>().notNull().default(sql`'{}'::jsonb`), // Markdown: under each section, and the next steps
   figures: jsonb('figures').$type<ReportFigures>().notNull().default(sql`'{}'::jsonb`),
   figuresAt: timestamp('figures_at', { withTimezone: true }),
   submittedBy: text('submitted_by').references(() => users.id, { onDelete: 'set null' }),
@@ -463,8 +471,39 @@ export const analyticsDaily = pgTable('analytics_daily', {
   position: numeric('position', { mode: 'number' }),
   organicSessions: integer('organic_sessions'), // GA4
   organicKeyEvents: numeric('organic_key_events', { mode: 'number' }),
-  aiVisibility: numeric('ai_visibility', { mode: 'number' }), // AIclicks, percent
 }, (t) => [primaryKey({ columns: [t.clientId, t.day] })])
+
+// the monthly SEO report's numbers, pulled each night for this month and last month (src/jobs/seoMonth.ts): one row per
+// client, month and source. 'ga4' = Ga4Month, 'gsc' = GscMonth, 'gbp' = { keywords: GbpKeyword[] }
+export type Ga4Channel = { name: string; sessions: number; users: number; newUsers: number; engaged: number; engagementSec: number; views: number; keyEvents: number }
+export type Ga4Month = {
+  days: number // days of the month the numbers cover (the month so far, while it's running)
+  totals: { sessions: number; users: number; newUsers: number; views: number; engaged: number; engagementSec: number; events: number; keyEvents: number }
+  channels: Ga4Channel[] // by session, largest first
+  devices: { name: string; sessions: number; users: number }[]
+  pages: { page: string; sessions: number; views: number; engaged: number; engagementSec: number; keyEvents: number }[] // top landing pages
+  events: { name: string; count: number; users: number }[] // key events (the ones marked as key events in GA4)
+  ai: { source: string; sessions: number; engaged: number; engagementSec: number; keyEvents: number }[] // visits from AI assistants
+}
+export const GSC_BANDS = ['1-3', '4-10', '11-20', '21-50', '51-100'] as const
+export type GscBands = Record<(typeof GSC_BANDS)[number], number>
+export type GscNumbers = { clicks: number; impressions: number; position: number | null }
+export type GscMonth = {
+  days: number
+  totals: GscNumbers
+  queries: number // search terms Google showed the site for (it leaves out rare ones)
+  bands: GscBands // those search terms by their average position
+  topQueries: (GscNumbers & { query: string })[]
+  topPages: (GscNumbers & { page: string; topQuery: string | null })[]
+}
+export type GbpKeyword = { keyword: string; impressions: number; under?: number } // under: Google only says "fewer than this"
+export const seoMonthly = pgTable('seo_monthly', {
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  month: date('month').notNull(),
+  source: text('source').notNull(), // 'ga4' | 'gsc' | 'gbp'
+  data: jsonb('data').$type<Ga4Month | GscMonth | { keywords: GbpKeyword[] }>().notNull(),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.clientId, t.month, t.source] })])
 
 // Search Console numbers per page (latest pull), matched to deliverables by their live URL
 export const pageMetrics = pgTable('page_metrics', {
@@ -485,6 +524,8 @@ export const gbpDaily = pgTable('gbp_daily', {
   day: date('day').notNull(),
   searchViews: integer('search_views').notNull().default(0), // profile shown in Google Search (desktop + mobile)
   mapsViews: integer('maps_views').notNull().default(0), // profile shown in Google Maps
+  searchMobile: integer('search_mobile').notNull().default(0), // the phone part of each (the rest is computers)
+  mapsMobile: integer('maps_mobile').notNull().default(0),
   calls: integer('calls').notNull().default(0),
   directions: integer('directions').notNull().default(0),
   websiteClicks: integer('website_clicks').notNull().default(0),

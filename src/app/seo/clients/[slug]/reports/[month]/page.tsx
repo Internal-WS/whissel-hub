@@ -14,7 +14,8 @@ import { ReportView } from '@/components/ReportView'
 import { Submit } from '@/components/Buttons'
 import { markReportSentAction, refreshReportAction, reviewReportAction, saveReportAction, startReportAction } from '@/actions/docs'
 
-// one month's SEO report for a client. Monthly reports: View reads it; Edit writes the commentary and sends it to QA.
+// one month's SEO report for a client. Monthly reports: View reads it; Edit writes the overview and the notes under each
+// section (in the report itself, while it's with the writer) and sends it to QA.
 // QA1 → QA2 → Final QA check it (src/lib/docflow.ts), then it's in the client's portal and someone emails them the link.
 export default async function Report({ params }: { params: Promise<{ slug: string; month: string }> }) {
   const me = await requirePage('reports'), w = can(me, 'reports', 'edit')
@@ -47,7 +48,7 @@ export default async function Report({ params }: { params: Promise<{ slug: strin
       {flow ? (
         <DocStatus me={me} flow={flow} status={r.status} writer={r.submittedBy} who={who} clientName={client.name} noun="report"
           checklist={list[0]?.items ?? []} sentBack={lastSentBack(log)} canWork={w}
-          workNote={we ? `Write the commentary below, then press ${sendLabel}. The numbers stay as they are while it’s in QA.` : undefined}
+          workNote={we ? `Write the overview and the notes in the report below, then press ${sendLabel}. The numbers stay as they are while it’s in QA.` : undefined}
           review={step ? reviewReportAction.bind(null, r.id, step.key) : undefined}
           done={(
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -59,23 +60,21 @@ export default async function Report({ params }: { params: Promise<{ slug: strin
             </div>
           )} />
       ) : <p className="panel mb-6 sm">The report workflow is missing. Run the database update (pnpm db:migrate).</p>}
-      {we && (
-        <section className="panel mb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="m-0">Commentary</h2>
-            <form action={refreshReportAction.bind(null, r.id)} className="flex items-center gap-2">
-              <span className="sm">Numbers saved {when(r.figuresAt)}</span>
-              <Submit className="btn btn-sm" confirm="Update the numbers from the latest nightly data? Check the commentary still matches them.">Update the numbers</Submit>
-            </form>
-          </div>
-          <form action={saveReportAction.bind(null, r.id)} className="mt-3 grid gap-3">
-            <label>What happened this month and what it means <span className="sm font-normal">Markdown: ## for headings, - for lists, **bold**. {client.name} reads this under the numbers.</span>
-              <textarea name="commentary" rows={14} defaultValue={r.commentary} maxLength={100000} className="font-mono text-[14px]" /></label>
-            <div className="flex flex-wrap gap-2"><Submit name="then" value="save" className="btn">Save</Submit><Submit name="then" value="submit">{sendLabel}</Submit></div>
+      {we ? (
+        <>
+          <form action={refreshReportAction.bind(null, r.id)} className="panel mb-4 flex flex-wrap items-center justify-between gap-3 py-3">
+            <span className="sm">Numbers saved {when(r.figuresAt)} from the nightly pull. Save your writing first: updating reloads the page.</span>
+            <Submit className="btn btn-sm" confirm="Update the numbers from the latest nightly data? Check that what you wrote still matches them.">Update the numbers</Submit>
           </form>
-        </section>
-      )}
-      <ReportView figures={r.figures} commentary={r.commentary} month={month} client={client.name} />
+          <form action={saveReportAction.bind(null, r.id)} className="grid gap-4">
+            <ReportView figures={r.figures} commentary={r.commentary} notes={r.notes} month={month} client={client.name} edit />
+            <section className="panel sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
+              <span className="sm">Markdown in every box: ## for headings, - for lists, **bold**. {client.name} reads it with the numbers.</span>
+              <div className="flex flex-wrap gap-2"><Submit name="then" value="save" className="btn">Save</Submit><Submit name="then" value="submit">{sendLabel}</Submit></div>
+            </section>
+          </form>
+        </>
+      ) : <ReportView figures={r.figures} commentary={r.commentary} notes={r.notes} month={month} client={client.name} />}
       <History entries={docEntries(log, flow, client.name)} />
     </>
   )

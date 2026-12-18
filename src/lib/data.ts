@@ -28,7 +28,7 @@ export async function clientOverview({ includeOnboarding = false } = {}) {
       const seo = c.contentTypes.filter((t) => !isMkt(t.kind)), mkt = c.contentTypes.filter((t) => isMkt(t.kind))
       const plats = [c.googleAdsCustomer && 'google', c.metaAdAccount && 'meta', c.tiktokAdvertiserId && 'tiktok'].filter(Boolean) as string[]
       const gaps = [
-        ...(seo.length ? [!c.gscSite && 'Search Console', !c.ga4Property && 'GA4', !c.aiclicksDomain && 'AIclicks'] : []),
+        ...(seo.length ? [!c.gscSite && 'Search Console', !c.ga4Property && 'GA4'] : []),
         ...(mkt.length ? [!plats.length && 'an ad account'] : []),
       ].filter(Boolean) as string[]
       const running = plats.map((p) => ({ platform: p, n: Number(ads.find((a) => a.client_id === c.id && a.platform === p)?.active_ads ?? 0) }))
@@ -51,7 +51,6 @@ export async function performance(days = 28) {
     clicks: sql<number>`sum(clicks) filter (where ${cur})::float`, clicksPrev: sql<number>`sum(clicks) filter (where ${prev})::float`,
     sessions: sql<number>`sum(organic_sessions) filter (where ${cur})::float`, sessionsPrev: sql<number>`sum(organic_sessions) filter (where ${prev})::float`,
     leads: sql<number>`sum(organic_key_events) filter (where ${cur})::float`, leadsPrev: sql<number>`sum(organic_key_events) filter (where ${prev})::float`,
-    ai: sql<number>`avg(ai_visibility) filter (where ${cur})::float`, aiPrev: sql<number>`avg(ai_visibility) filter (where ${prev})::float`,
   }).from(analyticsDaily).where(gte(analyticsDaily.day, iso(prevStart))).groupBy(analyticsDaily.clientId)
   const ads = await db.select({
     clientId: adMetricsDaily.clientId,

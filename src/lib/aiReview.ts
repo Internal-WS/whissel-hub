@@ -85,7 +85,7 @@ Flag only real problems, such as:
 - it targets a different keyword, service, product or location than the brief or its own target search says
 - it names services, products, locations, prices or facts the brief contradicts, or gets the business name wrong
 - it misses the audience, tone or calls to action the brief asks for
-- the target search is missing from the title, meta title or first paragraph, or the meta title / description is badly off length (about 60 / 155 characters)
+- the target search is missing from the title, the H1 (when there is one), the meta title or the first paragraph, or the meta title / description is badly off length (about 60 / 155 characters)
 - it targets a keyword the brief gives to a different page
 Don't comment on style, grammar or small wording choices unless they break the brief. Don't invent rules the brief doesn't have.
 Level "fix" = it must change before it goes out. Level "check" = a person should look at it.
@@ -97,13 +97,15 @@ export const itemText = (i: Item) => (i.kind === 'gbp' ? i.body : i.content)?.tr
 // changes whenever anything the AI looks at changes, so the same work isn't checked twice
 // (images don't count: the check reads text, so adding or swapping an image doesn't make a check out of date)
 const noImages = (t: string | null) => t?.replace(/!\[[^\]]*\]\([^)\s]*\)\n*/g, '').trim() ?? null
-export const reviewHash = (i: Item) => sha([i.kind, i.keyword, i.title, i.metaTitle, i.metaDescription, i.urlSlug, i.body, noImages(i.content), i.cta, i.linkedUrl])
+// (the H1 only counts when there is one, so checks made before it existed stay up to date)
+export const reviewHash = (i: Item) => sha([i.kind, i.keyword, i.title, i.metaTitle, i.metaDescription, i.urlSlug, i.body, noImages(i.content), i.cta, i.linkedUrl, ...(i.h1 ? [i.h1] : [])])
 
 function describe(i: Item) {
   const lines = [
     `Type: ${KIND_LABEL[i.kind] ?? i.kind}`,
     i.keyword && `Target search: ${i.keyword}`,
     i.title && `Title: ${i.title}`,
+    i.h1 && `H1 (the headline at the top of the page): ${i.h1}`,
     i.category && `Category: ${i.category}`,
     i.metaTitle && `Meta title (${i.metaTitle.length} characters): ${i.metaTitle}`,
     i.metaDescription && `Meta description (${i.metaDescription.length} characters): ${i.metaDescription}`,

@@ -47,11 +47,19 @@ Status changes made by the sync are logged in `status_log` with `via = 'sheets'`
 
 ### Google Docs → article text
 
-Code: `src/jobs/docs.ts`. For each deliverable with a `doc_url`, from the month in `DOCS_FROM` on: the doc's text becomes
-`content` (Markdown, with the doc's Heading 1 as the article's top heading), plus `meta_title`, `meta_description` and
+Code: `src/jobs/docs.ts`. For each deliverable with a `doc_url`, from the month in `DOCS_FROM` on: the doc's title
+(its first Heading 1) becomes `h1`, the page's headline, and the rest of the doc becomes `content` (Markdown in the hub's
+headings: the doc's Heading 2 is stored as `#`, which the hub shows as an H2), plus `meta_title`, `meta_description` and
 `url_slug`. A tab named like "Refreshed" is used instead of the first tab. Images are saved once under
 `UPLOADS_DIR/images/<deliverable>/`, each with a row in `files` (purpose `doc_image`). When someone saves an article in
 the hub's editor, its editor copy goes in `content_json` and the Markdown in `content` is kept in step.
+
+Older months: `pnpm docs:import --from=2025-02 --to=2026-10 --undated` (`--undated` adds deliverables with no month),
+previewed first, then again with `--write`. Articles imported before the H1 field (migration 0018) kept the doc's title
+at the top of the article and every heading a level too small: `pnpm docs:fix-headings` moves the title into `h1` and the
+headings up a level (preview first, `--write` to save). It skips articles saved in the hub's editor and lists them to fix
+by hand. Both are one-offs, not run yet (CLAUDE.md, Still to do); nothing needs running again after the data moves,
+because `h1` moves with the rest.
 
 ### Lead tracker → `leads`
 
@@ -78,8 +86,8 @@ Every table and its links, as `pnpm data:export` writes them, parents first. "�
 - `audit_log` → users: who created, changed, locked or removed whom, and password resets.
 
 **Clients**
-- `clients`: one per client, with portal and approval settings, data source IDs (Search Console, GA4, Google Ads,
-  Meta, TikTok, AIclicks) and `lead_key`, the secret in the website form's lead address.
+- `clients`: one per client, with portal and approval settings, data source IDs (Search Console, GA4, Business
+  Profile, Google Ads, Meta, TikTok) and `lead_key`, the secret in the website form's lead address.
 - `onboarding_steps` → clients, users · `pipeline_deals` → clients, users
 
 **Deliverables**
@@ -107,7 +115,8 @@ with fixed ids)
 
 **Monthly reports**
 - `seo_reports` → clients, workflows, users: one per client and month, with the numbers saved when it was started
-  (`figures`), the commentary, and when it went into the portal and was sent.
+  (`figures`), the overview (`commentary`), the notes under each section and the next steps (`notes`), and when it went
+  into the portal and was sent.
 - `workflow_log` → clients, users: the History of strategies and monthly reports (sent on, passed, sent back, the
   client's answer). Team only.
 
@@ -129,7 +138,8 @@ hub keeps the same `AUTH_URL`; to make everyone connect again instead, leave the
 `pnpm data:export --skip=oauth_codes,app_connections,oauth_clients`.
 
 **Numbers from the nightly pull** (they can also be pulled again from the APIs)
-- `analytics_daily`, `page_metrics`, `ad_metrics_daily`, `ads_current`, `report_monthly` → clients
+- `analytics_daily`, `page_metrics`, `seo_monthly` (the monthly SEO report's numbers), `gbp_daily`, `gbp_locations_current`,
+  `ad_metrics_daily`, `ads_current`, `report_monthly` → clients
 
 Ids are kept as they are, so every link still holds after a move: `content_items.client_id` still points at the same
 client, and an image's address in an article still finds its file.

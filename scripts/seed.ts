@@ -16,7 +16,7 @@ import { addMonths, thisMonth } from '../src/lib/seo'
 
 type SeedClient = {
   slug: string; name: string; website: string | null; logo: string | null; types: { kind: string; target?: number | null }[]
-  gsc: string | null; ga4: string | null; ai: string | null; gads: string | null; meta: string | null; tt: string | null; drive: string | null
+  gsc: string | null; ga4: string | null; gads: string | null; meta: string | null; tt: string | null; drive: string | null
   seoAppr: boolean | null; mktAppr: boolean | null; report: boolean | null; tier: 'low' | 'mid' | 'high' | null; stage: string | null
 }
 type SeedDeal = { name: string; website: string | null; contact_name: string | null; contact_email: string | null; services: string[]; tier: 'low' | 'mid' | 'high' | null
@@ -59,7 +59,7 @@ async function main() {
     const [row] = await db.insert(s.clients).values({
       slug: c.slug, name: c.name, website: c.website, logoUrl: c.logo, contentTypes: c.types.map((t) => ({ kind: t.kind, ...(t.target ? { target: t.target } : {}) })),
       seoClientApproval: c.seoAppr !== false, marketingClientApproval: c.mktAppr !== false, reportInPortal: !!c.report,
-      gscSite: c.gsc, ga4Property: c.ga4, aiclicksDomain: c.ai, googleAdsCustomer: c.gads, metaAdAccount: c.meta, tiktokAdvertiserId: c.tt, driveFolderId: c.drive,
+      gscSite: c.gsc, ga4Property: c.ga4, googleAdsCustomer: c.gads, metaAdAccount: c.meta, tiktokAdvertiserId: c.tt, driveFolderId: c.drive,
       analyticsSyncedAt: c.gsc ? today : null, adsSyncedAt: c.gads || c.meta ? today : null,
     }).returning()
 
@@ -82,8 +82,9 @@ async function main() {
     if (c.gsc) {
       const base = 10 + rnd() * 60
       await db.insert(s.analyticsDaily).values(days.map((day, i) => ({ clientId: row.id, day, clicks: Math.round(base * (0.8 + rnd() * 0.4) * (i < 28 ? 1.08 : 1)), impressions: Math.round(base * 30 * (0.8 + rnd() * 0.4)),
-        position: Number((12 + rnd() * 10).toFixed(1)), organicSessions: c.ga4 ? Math.round(base * 1.4 * (0.8 + rnd() * 0.4)) : null, organicKeyEvents: c.ga4 ? Math.round(rnd() * 4) : null, aiVisibility: c.ai ? Number((15 + rnd() * 20).toFixed(1)) : null })))
+        position: Number((12 + rnd() * 10).toFixed(1)), organicSessions: c.ga4 ? Math.round(base * 1.4 * (0.8 + rnd() * 0.4)) : null, organicKeyEvents: c.ga4 ? Math.round(rnd() * 4) : null })))
     }
+    await seedSeoMonths(row.id, c)
     for (const [platform, linked] of [['google', c.gads], ['meta', c.meta]] as const) {
       if (!linked) continue
       const spend = 20 + rnd() * 60, ads = 2 + Math.floor(rnd() * 8)
@@ -353,6 +354,40 @@ async function seedStrategy(team: User[]) {
   }
 }
 
+// 13 months of made-up numbers for the monthly SEO report (seo_monthly; the real ones come from src/jobs/seoMonth.ts),
+// growing a little each month; this month's are partial
+async function seedSeoMonths(clientId: string, c: SeedClient) {
+  const site = (c.website ?? `https://${c.slug}.example`).replace(/\/$/, ''), name = c.name.toLowerCase()
+  const terms = ['', 'near me', 'services', 'cost', 'reviews', 'hours', 'contact', 'prices', 'open now', 'location']
+  for (let k = 12; k >= 0; k--) {
+    const month = addMonths(thisMonth(), -k), grow = 1 + (12 - k) * 0.04
+    const days = k ? new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate() : Math.max(1, new Date().getDate() - 1)
+    const r = (base: number) => Math.round(base * grow * (0.85 + rnd() * 0.3) * (days / 30))
+    if (c.gsc) {
+      const clicks = r(900), impressions = r(30000), bands = { '1-3': r(40), '4-10': r(90), '11-20': r(120), '21-50': r(200), '51-100': r(160) }
+      const data: s.GscMonth = {
+        days, totals: { clicks, impressions, position: Number((14 - (12 - k) * 0.3 + rnd()).toFixed(1)) }, queries: Object.values(bands).reduce((a, b) => a + b, 0) + r(30), bands,
+        topQueries: terms.map((t, i) => ({ query: `${name} ${t}`.trim(), clicks: Math.round((clicks * 0.3) / (i + 1)), impressions: Math.round((impressions * 0.05) / (i + 1)), position: Number((1 + i * 1.4 + rnd()).toFixed(1)) })),
+        topPages: ['/', '/services', '/about', '/contact', '/blog'].map((path, i) => ({ page: `${site}${path}`, clicks: Math.round((clicks * 0.4) / (i + 1)), impressions: Math.round((impressions * 0.3) / (i + 1)), position: Number((3 + i * 2 + rnd()).toFixed(1)), topQuery: `${name} ${terms[i]}`.trim() })),
+      }
+      await db.insert(s.seoMonthly).values({ clientId, month, source: 'gsc', data })
+    }
+    if (c.ga4) {
+      const sessions = r(2400), users = Math.round(sessions * 0.8)
+      const split = [['Organic Search', 0.46], ['Direct', 0.24], ['Referral', 0.1], ['Organic Social', 0.09], ['Paid Search', 0.07], ['Email', 0.04]] as const
+      const data: s.Ga4Month = {
+        days, totals: { sessions, users, newUsers: Math.round(users * 0.75), views: Math.round(sessions * 2.1), engaged: Math.round(sessions * 0.62), engagementSec: sessions * 70, events: sessions * 9, keyEvents: Math.round(sessions * 0.03) },
+        channels: split.map(([ch, f]) => { const n = Math.round(sessions * f); return { name: ch, sessions: n, users: Math.round(n * 0.8), newUsers: Math.round(n * 0.6), engaged: Math.round(n * 0.62), engagementSec: n * 70, views: Math.round(n * 2.1), keyEvents: Math.round(n * 0.03) } }),
+        devices: [['Mobile', 0.64], ['Desktop', 0.33], ['Tablet', 0.03]].map(([d, f]) => ({ name: d as string, sessions: Math.round(sessions * (f as number)), users: Math.round(users * (f as number)) })),
+        pages: ['/', '/services', '/contact', '/about', '/blog'].map((page, i) => ({ page, sessions: Math.round((sessions * 0.35) / (i + 1)), views: Math.round((sessions * 0.6) / (i + 1)), engaged: Math.round((sessions * 0.2) / (i + 1)), engagementSec: Math.round((sessions * 20) / (i + 1)), keyEvents: Math.round((sessions * 0.01) / (i + 1)) })),
+        events: [{ name: 'form_submit', count: r(40), users: r(35) }, { name: 'phone_click', count: r(30), users: r(26) }],
+        ai: [{ source: 'ChatGPT', sessions: r(20), engaged: r(14), engagementSec: r(1500), keyEvents: r(2) }, { source: 'Perplexity', sessions: r(4), engaged: r(3), engagementSec: r(300), keyEvents: 0 }],
+      }
+      await db.insert(s.seoMonthly).values({ clientId, month, source: 'ga4', data })
+    }
+  }
+}
+
 // monthly SEO reports (stage 3), last month's: K1 Speed's is in their portal and sent; Galaxy Plumbing's is with QA1
 const STRATEGY_FLOW = '00000000-0000-4000-a000-000000000004', REPORT_FLOW = '00000000-0000-4000-a000-000000000005'
 async function seedReports(team: User[]) {
@@ -364,6 +399,7 @@ async function seedReports(team: User[]) {
     const [r] = await db.insert(s.seoReports).values({
       clientId: c.id, month, status: done ? 'published' : 'peer_qa', workflowId: REPORT_FLOW, workflowVersion: 1, figures: await reportFigures(db, c.id, month), figuresAt: ago(5),
       commentary: '## The short version\n\nClicks from Google grew again, mostly from the new location pages. Calls from the Business Profile held steady.\n\n## What we did\n\n- Published the new blogs and location pages listed above\n- Fixed the page titles Google was cutting short\n\n## Next month\n\n- Two more location pages\n- Ask happy customers for reviews after each visit',
+      notes: { gsc: 'More search terms reached the first page this month, mostly from the new location pages.', next: '- Two more location pages\n- Refresh the three oldest blogs' },
       submittedBy: mark.id, submittedAt: ago(4), publishedAt: done ? ago(2) : null, sentAt: done ? ago(1) : null, sentBy: done ? alex.id : null, createdBy: mark.id, updatedBy: mark.id,
     }).returning()
     await db.insert(s.workflowLog).values([

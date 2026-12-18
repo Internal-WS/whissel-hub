@@ -54,8 +54,8 @@ export const periodQuery = (per: Period, extra: Record<string, string> = {}, fal
   return q.size ? `?${q}` : ''
 }
 
-// totals for a range of analytics_daily rows: sums for counts, averages for position and AI visibility (null = no numbers)
-type Day = { day: string; clicks: number | null; impressions: number | null; position: number | null; organicSessions: number | null; organicKeyEvents: number | null; aiVisibility: number | null }
+// totals for a range of analytics_daily rows: sums for counts, the average for position (null = no numbers)
+type Day = { day: string; clicks: number | null; impressions: number | null; position: number | null; organicSessions: number | null; organicKeyEvents: number | null }
 export function totals(rows: Day[], r: Range) {
   const inR = rows.filter((x) => x.day >= r.start && x.day <= r.end)
   const vals = (f: (x: Day) => number | null) => inR.map(f).filter((v): v is number => v != null)
@@ -63,7 +63,7 @@ export function totals(rows: Day[], r: Range) {
   const avg = (f: (x: Day) => number | null) => { const v = vals(f); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
   return {
     clicks: sum((x) => x.clicks), impressions: sum((x) => x.impressions), position: avg((x) => x.position),
-    sessions: sum((x) => x.organicSessions), leads: sum((x) => x.organicKeyEvents), ai: avg((x) => x.aiVisibility),
+    sessions: sum((x) => x.organicSessions), leads: sum((x) => x.organicKeyEvents),
     daily: inR.filter((x) => x.clicks != null).map((x): [string, number] => [x.day, x.clicks!]),
   }
 }

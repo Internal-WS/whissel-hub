@@ -1,5 +1,7 @@
 // The nightly pull: Search Console, GA4, Google Business Profile, Google Ads and Meta for every active client with that account linked.
-// Run: pnpm jobs:nightly [--only=gsc,ga4,gbp,google,meta,sheets,docs] [--client=<slug>] [--days=35]
+// Run: pnpm jobs:nightly [--only=gsc,ga4,gbp,google,meta,sheets,docs] [--client=<slug>] [--days=35] [--months=13]
+// The SEO sources also save each month's numbers for the monthly SEO report (seoMonth.ts): this month and last month each
+// night, 13 months on a client's first pull, or --months=N (e.g. to fill in past months for a client already set up).
 // While SHEETS_SYNC=on is in .env it also brings the SEO deliverables in from the Google Sheets (sheetsSync.ts),
 // and, when DOCS_FROM=YYYY-MM is set too, the article text from each deliverable's Google Doc (docs.ts).
 // A client's first pull goes back further (16 months of search numbers, 13 months of ads) so the charts start full.
@@ -11,6 +13,7 @@ import { googleReady, hasOAuth } from './google'
 import { syncGsc } from './gsc'
 import { syncGa4 } from './ga4'
 import { syncGbp } from './gbp'
+import { syncSeoMonths } from './seoMonth'
 import { googleAdsReady, syncGoogleAds } from './googleAds'
 import { metaReady, syncMeta } from './meta'
 import { syncSheets } from './sheetsSync'
@@ -21,15 +24,17 @@ const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`
 const only = arg('only')?.split(',')
 const want = (k: string) => !only || only.includes(k)
 const daysArg = Number(arg('days')) || null
+const monthsArg = Math.min(Number(arg('months')) || 0, 16) || null // Search Console keeps 16 months
+const seoMonths = (first: boolean) => recentMonths(monthsArg ?? (first ? 13 : 2))
 
 type Job = { key: string; label: string; linked: (c: Client) => unknown; ready: () => boolean; setup: string; run: (c: Client, first: boolean) => Promise<string> }
 const SEO: Job[] = [
   { key: 'gsc', label: 'Search Console', linked: (c) => c.gscSite, ready: googleReady, setup: 'the Google sign-in',
-    run: (c, first) => syncGsc(c, daysArg ?? (first ? 480 : 35)) },
+    run: async (c, first) => `${await syncGsc(c, daysArg ?? (first ? 480 : 35))}, ${await syncSeoMonths(c, 'gsc', seoMonths(first))}` },
   { key: 'ga4', label: 'GA4', linked: (c) => c.ga4Property, ready: googleReady, setup: 'the Google sign-in',
-    run: (c, first) => syncGa4(c, daysArg ?? (first ? 480 : 35), recentMonths(first ? 13 : 2)) },
+    run: async (c, first) => `${await syncGa4(c, daysArg ?? (first ? 480 : 35), recentMonths(first ? 13 : 2))}, ${await syncSeoMonths(c, 'ga4', seoMonths(first))}` },
   { key: 'gbp', label: 'Business Profile', linked: (c) => c.gbpLocations.length, ready: hasOAuth, setup: 'the Google sign-in',
-    run: (c) => syncGbp(c, daysArg) },
+    run: async (c, first) => `${await syncGbp(c, daysArg)}, ${await syncSeoMonths(c, 'gbp', seoMonths(first))}` },
 ]
 const ADS: Job[] = [
   { key: 'google', label: 'Google Ads', linked: (c) => c.googleAdsCustomer, ready: googleAdsReady, setup: 'the Google sign-in',

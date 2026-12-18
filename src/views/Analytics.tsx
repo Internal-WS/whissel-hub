@@ -13,7 +13,7 @@ import { requirePage, can } from '@/lib/perm'
 
 const OPTIONS = [['28', 'Last 28 days'], ...PERIODS] as const
 
-// a client's search numbers: Search Console, GA4 and AIclicks (team and portal; the portal page checks the client's access)
+// a client's search numbers: Search Console and GA4 (team and portal; the portal page checks the client's access)
 export async function AnalyticsView({ slug, sp, portal }: { slug: string; sp: { p?: string; m?: string }; portal?: boolean }) {
   const me = portal ? null : await requirePage('analytics')
   const client = await seoClient(slug), per = resolvePeriod(sp.p, sp.m, '28')
@@ -43,10 +43,9 @@ export async function AnalyticsView({ slug, sp, portal }: { slug: string; sp: { 
     { l: 'Avg position', v: cur.position, p: prev.position, f: (x: number) => x.toFixed(1), lower: true },
     { l: 'Visits from search', v: cur.sessions, p: prev.sessions, f: compact },
     { l: 'Leads from search', v: cur.leads, p: prev.leads, f: compact },
-    { l: 'AI visibility', v: cur.ai, p: prev.ai, f: (x: number) => `${x.toFixed(1)}%`, pts: true },
   ]
   const byKey = new Map(items.filter((i) => i.liveUrl).map((i) => [pageKeyOf(i.liveUrl), i]))
-  const connected = client.gscSite || client.ga4Property || client.aiclicksDomain || client.gbpLocations.length
+  const connected = client.gscSite || client.ga4Property || client.gbpLocations.length
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -59,8 +58,8 @@ export async function AnalyticsView({ slug, sp, portal }: { slug: string; sp: { 
           </div>
         </div>
       </div>
-      <div className="stats grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-        {tiles.map((t) => <div key={t.l} className="stat"><span>{t.l}</span><b>{t.v == null ? '—' : t.f(t.v)}</b><small>{t.v != null && t.p != null ? <>vs before <Change value={t.pts ? t.v - t.p : t.lower ? t.v - t.p : pct(t.v, t.p)} unit={t.pts ? ' pts' : t.lower ? '' : '%'} digits={t.pts || t.lower ? 1 : 0} invert={t.lower} /></> : 'No earlier numbers'}</small></div>)}
+      <div className="stats grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+        {tiles.map((t) => <div key={t.l} className="stat"><span>{t.l}</span><b>{t.v == null ? '—' : t.f(t.v)}</b><small>{t.v != null && t.p != null ? <>vs before <Change value={t.lower ? t.v - t.p : pct(t.v, t.p)} unit={t.lower ? '' : '%'} digits={t.lower ? 1 : 0} invert={t.lower} /></> : 'No earlier numbers'}</small></div>)}
       </div>
       {client.gbpLocations.length > 0 && <section className="panel mb-4">
         <h2>Google Business Profile</h2>

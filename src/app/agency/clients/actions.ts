@@ -71,7 +71,7 @@ export async function saveSources(id: string, fd: FormData) {
   // Business Profile: one location per line, as `pnpm gbp:locations` prints them (accounts/…/locations/…)
   const gbp = [...new Set(String(fd.get('gbp') || '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))]
   if (gbp.some((l) => !/^accounts\/\d+\/locations\/\d+$/.test(l)) || gbp.length > 50) fail(`${base(slug)}/connections`, 'Business Profile locations look like accounts/123/locations/456, one per line.')
-  await db.update(clients).set({ gscSite: get('gsc'), ga4Property: ga4, aiclicksDomain: get('aiclicks'), gbpLocations: gbp, analyticsError: null }).where(eq(clients.id, id))
+  await db.update(clients).set({ gscSite: get('gsc'), ga4Property: ga4, gbpLocations: gbp, analyticsError: null }).where(eq(clients.id, id))
   done(`${base(slug)}/connections`, 'Saved. Numbers arrive with the next nightly pull.')
 }
 

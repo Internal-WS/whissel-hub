@@ -141,8 +141,9 @@ source maps are then uploaded during `pnpm build`.
 | Command | What it does |
 |---|---|
 | `pnpm users list` · `create` · `password` · `unlock` · `role` | Logins from the server's command line (the first super admin, or when nobody can sign in) |
-| `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]` | The nightly data pull, run by hand |
+| `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs] [--months=13]` | The nightly data pull, run by hand (`--months` fills in past months of the SEO report's numbers) |
 | `pnpm sheets:import` · `pnpm docs:import` · `pnpm strategy:import` | Bring deliverables, article text and strategies in from Google Sheets and Docs (preview first, `--write` to save) |
+| `pnpm docs:fix-headings` | One-off: moves the title of articles imported before the H1 field into the H1, and their headings up a level (preview first, `--write` to save) |
 | `pnpm storage:to-s3 [--write]` | Copy the saved files from disk to the S3 bucket |
 | `pnpm data:export` · `pnpm data:import --from=<folder> [--write]` | Move all the data to another database, keeping every link (`docs/data-migration.md`) |
 | `pnpm db:generate` · `pnpm db:migrate` | Database changes: edit `src/db/schema.ts`, generate a migration in `drizzle/`, apply it. Commit the migration files |
@@ -150,6 +151,6 @@ source maps are then uploaded during `pnpm build`.
 ## Still to come
 
 - Import screens for clients and the marketing content plans (from the Google Sheets)
-- Nightly jobs: AIclicks, TikTok, and DataForSEO as the fallback (the names of their settings are already in `.env.example`)
+- Nightly jobs: TikTok, and DataForSEO as the fallback, plus rankings and backlinks for the monthly SEO report (the names of their settings are already in `.env.example`)
 - Meta and Google lead-form webhooks (website forms already work)
 - Publishing to WordPress for the writer and Grok

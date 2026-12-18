@@ -1,36 +1,42 @@
 // Brings the article text in from each deliverable's Google Doc (the doc link the sheets import stored).
 // Used by `pnpm docs:import` and, while SHEETS_SYNC=on and DOCS_FROM is set, by the nightly run.
-// - Only deliverables whose month is DOCS_FROM (YYYY-MM) or later are read.
+// - Only deliverables whose month is DOCS_FROM (YYYY-MM) or later are read (--undated adds those with no month).
 // - A doc with a tab named like "Refreshed" uses that tab (the current version); otherwise the first tab.
-// - Fills the article (Markdown), meta title, meta description and slug. Deliverables edited in the hub
-//   (updated_at after imported_at) only get their empty fields filled, the same rule as the sheets sync.
+// - Fills the article (Markdown), the H1, meta title, meta description and slug. The doc's title heading comes off the
+//   top of the article into the H1, and the other headings move up a level to the hub's (src/lib/article.ts). Deliverables
+//   edited in the hub (updated_at after imported_at) only get their empty fields filled, the same rule as the sheets sync.
 // - What it changes is written to the deliverable's History (item_events) as by "Google Docs".
 // - Images in the doc are downloaded once into UPLOADS_DIR (src/lib/media.ts) and shown in the article as ![alt](/media/<item>/<file>).
 // Needs the Google sign-in to include Google Docs (re-run `pnpm google:token --save` if it says access is missing).
 /* eslint-disable @typescript-eslint/no-explicit-any -- Docs API JSON is loosely typed */
-import { and, eq, gte, like, lte } from 'drizzle-orm'
+import { and, eq, gte, isNull, like, lte, or } from 'drizzle-orm'
 import { clients, contentItems } from '../db/schema'
 import { db, getJson } from './common'
 import { googleToken } from './google'
 import { saveDocImage } from '../lib/media'
 import { changedFields, logEvent } from '../lib/events'
+import { headingsIn, takeTitle } from '../lib/article'
 
 const SCOPE = 'https://www.googleapis.com/auth/documents.readonly'
-const FIELDS = ['content', 'metaTitle', 'metaDescription', 'urlSlug'] as const
+const FIELDS = ['content', 'h1', 'metaTitle', 'metaDescription', 'urlSlug'] as const
 type Parsed = Record<(typeof FIELDS)[number], string | null>
 
 export type DocsResult = { read: number; updated: number; keptHubEdits: number; failed: { title: string; why: string }[] }
 
 export const docId = (url: string | null) => /docs\.google\.com\/document\/d\/([\w-]{20,})/.exec(url ?? '')?.[1] ?? null
 
-export async function syncDocs(opts: { write: boolean; from: string; to?: string; only?: string; log?: (line: string) => void }): Promise<DocsResult> {
+export async function syncDocs(opts: { write: boolean; from: string; to?: string; undated?: boolean; only?: string; log?: (line: string) => void }): Promise<DocsResult> {
   const log = opts.log ?? (() => {})
   if (!/^\d{4}-\d{2}$/.test(opts.from)) throw new Error('DOCS_FROM must look like 2026-11')
   if (opts.to && !/^\d{4}-\d{2}$/.test(opts.to)) throw new Error('--to must look like 2026-12')
   const rows = await db.select({ item: contentItems, slug: clients.slug }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(like(contentItems.docUrl, '%docs.google.com/document/%'), gte(contentItems.period, `${opts.from}-01`), opts.to ? lte(contentItems.period, `${opts.to}-01`) : undefined, opts.only ? eq(clients.slug, opts.only) : undefined))
+    .where(and(
+      like(contentItems.docUrl, '%docs.google.com/document/%'),
+      or(and(gte(contentItems.period, `${opts.from}-01`), opts.to ? lte(contentItems.period, `${opts.to}-01`) : undefined), opts.undated ? isNull(contentItems.period) : undefined),
+      opts.only ? eq(clients.slug, opts.only) : undefined,
+    ))
   const res: DocsResult = { read: 0, updated: 0, keptHubEdits: 0, failed: [] }
-  log(`Reading ${rows.length} Google Docs (deliverables from ${opts.from} on)…`)
+  log(`Reading ${rows.length} Google Docs (deliverables from ${opts.from}${opts.to ? ` to ${opts.to}` : ' on'}${opts.undated ? ', and those with no month' : ''})…`)
 
   let next = 0
   const worker = async () => {
@@ -51,6 +57,8 @@ export async function syncDocs(opts: { write: boolean; from: string; to?: string
       const edited = !it.importedAt || it.updatedAt > it.importedAt
       const set: Partial<Parsed> = {}
       for (const f of FIELDS) if (want[f] && want[f] !== it[f] && (!edited || !it[f])) set[f] = want[f]
+      // an article edited in the hub that still opens with its title heading keeps it there, rather than showing it twice
+      if (edited && set.h1 && /^#\s/.test((it.content ?? '').trimStart())) delete set.h1
       // an edited article still gets the doc's images when its text is the same apart from them
       if (edited && want.content && it.content && want.content !== it.content && withoutImages(want.content) === withoutImages(it.content)) set.content = want.content
       if (!Object.keys(set).length) continue
@@ -103,7 +111,7 @@ export function parseDoc(doc: any): Parsed {
   const tabs = flatTabs(doc.tabs).map((t) => ({ title: String(t.tabProperties?.title ?? ''), md: toMarkdown(t.documentTab) }))
     .filter((t) => t.md.replace(/\s/g, '').length > 200)
   const tab = tabs.filter((t) => /refresh/i.test(t.title)).at(-1) ?? tabs[0]
-  return tab ? split(tab.md) : { content: null, metaTitle: null, metaDescription: null, urlSlug: null }
+  return tab ? split(tab.md) : { content: null, h1: null, metaTitle: null, metaDescription: null, urlSlug: null }
 }
 
 export function toMarkdown(tab: any): string {
@@ -182,10 +190,13 @@ function split(md: string): Parsed {
   if (start < 0) start = lines.findIndex((l) => /^#{1,6} /.test(l) && !isMeta(l))
   let body = start >= 0 ? lines.slice(start) : lines.filter((l) => !isMeta(l))
   body = body.filter((l, n, a) => !(n > 0 && !l.trim() && !a[n - 1].trim()))
-  const content = body.join('\n').trim()
+  // the title heading becomes the H1; the article keeps the rest, with the hub's heading levels
+  const { title, rest } = takeTitle(body.join('\n'))
+  const content = headingsIn(rest).trim()
   const slug = (meta['url slug'] ?? meta.slug ?? '').replace(/^https?:\/\/[^/]+/, '').replace(/^\/+|\/+$/g, '')
   return {
     content: content.length > 200 ? content : null,
+    h1: title,
     metaTitle: meta['meta title']?.slice(0, 200) || null,
     metaDescription: meta['meta description']?.slice(0, 400) || null,
     urlSlug: slug && /^[\w\-/]+$/.test(slug) ? slug : null,

@@ -65,7 +65,7 @@ export default async function PortalItem({ params, searchParams }: { params: Pro
               <>
                 <div className="font-sans text-[28px] leading-tight font-bold">{i.title || i.keyword}</div>
                 <p className="sm mt-2 mb-6">{[i.content && `${words(i.content).toLocaleString()} words`, i.publishDate && `Goes live ${shortDay(i.publishDate)}`].filter(Boolean).join(' · ')}</p>
-                {i.content ? <Article doc={articleFor(i)} /> : <p className="text-muted">No text yet.</p>}
+                {i.content ? <Article doc={articleFor(i)} h1={i.h1} /> : <p className="text-muted">No text yet.</p>}
               </>
             )}
           </article>

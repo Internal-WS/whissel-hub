@@ -7,8 +7,9 @@ import { IMAGE_ALIGNS, IMAGE_WIDTHS, imageOk, safeHref } from '@/lib/article'
 // ones the hub saved, whatever is stored.
 const TEXT_ALIGN: Record<string, string> = { center: 'text-center', right: 'text-right', justify: 'text-justify' }
 
-export function Article({ doc, className = 'article' }: { doc: ArticleDoc | null; className?: string }) {
-  return <div className={className}>{blocks(doc?.content, 'a')}</div>
+// h1: the page's headline (the deliverable's H1 field), drawn above the article as it will be on the page
+export function Article({ doc, h1, className = 'article' }: { doc: ArticleDoc | null; h1?: string | null; className?: string }) {
+  return <div className={className}>{h1 && <h1>{h1}</h1>}{blocks(doc?.content, 'a')}</div>
 }
 
 // cell: inside a table cell, where an empty paragraph stays empty (elsewhere it is a blank line, as in the editor)

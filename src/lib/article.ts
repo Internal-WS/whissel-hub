@@ -59,6 +59,25 @@ export function storedArticle(doc: ArticleDoc | null): Stored {
   return { content, contentJson: { type: 'doc', content: doc.content, md: mdHash(content ?? '') } }
 }
 
+// ── Markdown written outside the hub (the Google Docs import, the Claude and Grok connector)
+// Ordinary Markdown has the page's title as a # heading at the top and its sections as ##. The hub keeps the title
+// apart, as the deliverable's H1 (content_items.h1), and stores the editor's headings one # shorter (# = H2, ## = H3,
+// as markdownToDoc reads them).
+const MD_HEADING = /^(#{1,6})(\s+.*)$/
+// a # heading at the very top is the page's H1: it comes back as plain text, and the rest without it
+export function takeTitle(md: string): { title: string | null; rest: string } {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n'), first = lines.findIndex((l) => l.trim())
+  const m = first >= 0 ? /^#\s+(.*\S)\s*$/.exec(lines[first]) : null
+  if (!m) return { title: null, rest: lines.join('\n') }
+  lines.splice(first, 1)
+  const title = m[1].replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/\*\*|__/g, '').replace(/\s+#+$/, '').replace(/\s+/g, ' ').trim()
+  return { title: title.slice(0, 300) || null, rest: lines.join('\n') }
+}
+// ordinary Markdown headings → the hub's: ## → #, ### → ##… (another # heading further down stays an H2)
+export const headingsIn = (md: string) => md.split('\n').map((l) => { const h = MD_HEADING.exec(l); return h ? '#'.repeat(Math.max(1, h[1].length - 1)) + h[2] : l }).join('\n')
+// the hub's headings → ordinary Markdown, to hand an article to someone outside the hub
+export const headingsOut = (md: string) => md.split('\n').map((l) => { const h = MD_HEADING.exec(l); return h ? '#'.repeat(Math.min(6, h[1].length + 1)) + h[2] : l }).join('\n')
+
 // ── cleaning what the browser sent
 type Ctx = { scope?: ImageScope; nodes: number; chars: number }
 const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [])

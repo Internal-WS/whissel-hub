@@ -1,19 +1,22 @@
 // Search Console → analytics_daily (clicks, impressions, position per day) and page_metrics (per page, last 28 days).
+// The monthly SEO report's numbers come from seoMonth.ts, through gscQuery.
 import { eq, sql } from 'drizzle-orm'
 import { analyticsDaily, pageMetrics } from '../db/schema'
 import { pageKeyOf } from '../lib/seo'
 import { db, getJson, dayIn, shift, round, chunks, type Client } from './common'
 import { googleToken } from './google'
 
-type Row = { keys: string[]; clicks: number; impressions: number; position: number }
+export type GscRow = { keys?: string[]; clicks: number; impressions: number; position: number }
+type Row = GscRow & { keys: string[] }
 
-async function query(site: string, body: object) {
+export async function gscQuery(site: string, body: object): Promise<GscRow[]> {
   const token = await googleToken('https://www.googleapis.com/auth/webmasters.readonly')
-  const r = await getJson<{ rows?: Row[] }>(`https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(site)}/searchAnalytics/query`, {
+  const r = await getJson<{ rows?: GscRow[] }>(`https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(site)}/searchAnalytics/query`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
   return r.rows ?? []
 }
+const query = (site: string, body: object) => gscQuery(site, body) as Promise<Row[]>
 
 export async function syncGsc(c: Client, days: number) {
   const site = c.gscSite!

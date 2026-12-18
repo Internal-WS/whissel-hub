@@ -99,10 +99,14 @@ On the server, after editing `.env`:
 pnpm jobs:nightly --client=<slug>     # one client first, to check
 pnpm jobs:nightly                     # everyone
 pnpm jobs:nightly --only=gsc,ga4      # only some sources (gsc, ga4, gbp, google, meta)
+pnpm jobs:nightly --only=gsc,ga4 --months=13   # fill in 13 months of the SEO report's numbers
 ```
 
 A client's first pull goes back 16 months for search numbers and 13 months for ads; after that it pulls the last 35 days
-each night (recent days keep changing for a while). If something fails, the error shows on the client's **Connections** page
+each night (recent days keep changing for a while). Search Console, GA4 and Business Profile also save each month's
+numbers for the monthly SEO report (`seo_monthly`, `src/jobs/seoMonth.ts`): this month and last month each night, and
+13 months on a client's first pull. For a client that was set up before, run it once with `--months=13` so the report's
+history chart is full (Search Console keeps 16 months). Business Profile search terms come in once a month is over. If something fails, the error shows on the client's **Connections** page
 and the other clients still run.
 
 **Every night:** copy `deploy/whissel-jobs.service` and `deploy/whissel-jobs.timer` to `/etc/systemd/system/`,

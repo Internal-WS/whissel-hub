@@ -2,14 +2,14 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { contentItems, clients, comments, qaReviews, approvals, statusLog, qaChecklists, tasks, pageMetrics, users, itemEvents } from '@/db/schema'
-import { requireAgency, isSuperAdmin, can, homeFor, itemRights, canMove, hubPage, itemPage } from '@/lib/perm'
+import { contentItems, clients, comments, qaReviews, approvals, statusLog, qaChecklists, pageMetrics, users, itemEvents } from '@/db/schema'
+import { requireAgency, can, homeFor, itemRights, canMove, hubPage, itemPage } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { queue } from '@/lib/seoData'
 import { canUndo, flows, writersOf } from '@/lib/workflow'
 import { flowOf, flowChoices, stepOf, follow, submitTo, ownsStep, ownerText, writerOf, workStatuses } from '@/lib/flow'
 import { shortDay, longDay, shortUrl } from '@/lib/format'
-import { HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, INDEX_LABEL, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
+import { HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, INDEX_LABEL, LIVE, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
 import { StatusPill, IndexPill, Stepper, Serp, Ext } from '@/components/seo'
 import { History, type HistoryEntry } from '@/components/History'
 import { MarketingView } from '@/components/MarketingView'
@@ -31,7 +31,7 @@ export type ItemSP = { tab?: string; run?: string; c?: string; m?: string }
 // QA sessions (?run=): the step key and the status that waits there
 const RUNS: Record<string, Record<string, string>> = { seo: { qa1: 'peer_qa', qa2: 'internal_qa', final_qa: 'final_qa' }, marketing: { qa: 'internal_qa' } }
 
-// one deliverable, SEO or marketing: the work itself, its QA step, comments, tasks and History
+// one deliverable, SEO or marketing: the work itself, its QA step, comments and History
 export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   const me = await requireAgency()
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
@@ -45,14 +45,15 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   // its workflow (SEO) and the step it's at: who acts there, and where a pass or a send-back takes it
   const all = await flows(), flow = mk ? null : flowOf(all, i), step = flow ? stepOf(flow, i.status) : null
   const stage = mk ? (i.status === 'internal_qa' ? 'marketing' : null) : step?.stepType === 'review' && step.checklist ? step.key : null
-  const [notes, log, qas, apps, list, itemTasks, metrics, people, undo, ai, imgs, atts, events] = await Promise.all([
+  // its Search Console numbers once it's live (published or optimized)
+  const onGoogle = !!i.liveUrl && i.kind !== 'gbp' && !mk && LIVE.includes(i.status)
+  const [notes, log, qas, apps, list, metrics, people, undo, ai, imgs, atts, events] = await Promise.all([
     db.select().from(comments).where(eq(comments.itemId, id)).orderBy(asc(comments.createdAt)),
     db.select().from(statusLog).where(eq(statusLog.itemId, id)).orderBy(asc(statusLog.id)),
     db.select().from(qaReviews).where(eq(qaReviews.itemId, id)).orderBy(asc(qaReviews.createdAt)),
     db.select().from(approvals).where(eq(approvals.itemId, id)).orderBy(asc(approvals.createdAt)),
     stage ? db.select().from(qaChecklists).where(and(eq(qaChecklists.kind, i.kind), eq(qaChecklists.stage, stage))) : Promise.resolve([]),
-    isSuperAdmin(me) ? db.select().from(tasks).where(eq(tasks.itemId, id)).orderBy(asc(tasks.createdAt)) : Promise.resolve([]),
-    i.liveUrl ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, c.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
+    onGoogle ? db.select().from(pageMetrics).where(and(eq(pageMetrics.clientId, c.id), eq(pageMetrics.pageKey, pageKeyOf(i.liveUrl)))) : Promise.resolve([]),
     db.select({ id: users.id, name: users.name, email: users.email, agencyRole: users.agencyRole }).from(users),
     canUndo(me, i),
     mk ? Promise.resolve(null) : lastAiReview(db, id),
@@ -203,7 +204,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
                   <p className="sm mt-2 mb-6">{[i.keyword && (i.kind === 'landing' ? `Campaign: ${i.keyword}` : `Target search: “${i.keyword}”`), i.content && `${words(i.content).toLocaleString()} words`, i.publishDate && `Goes live ${shortDay(i.publishDate)}`].filter(Boolean).join(' · ')}</p>
                   {i.kind === 'landing' && i.docUrl && <p className="mb-4"><Ext url={i.docUrl} text="Open the design or copy doc ↗" /></p>}
                   {i.body && <div className="mb-6 rounded-lg bg-[#1b1b1b] px-4 py-3 text-sm"><div className="boxh mb-1">Brief</div><p className="whitespace-pre-line">{i.body}</p></div>}
-                  {article ? <Article doc={article} /> : <p className="text-muted">No article text yet.</p>}
+                  {article ? <Article doc={article} h1={i.h1} /> : <p className="text-muted">No article text yet.</p>}
                 </>
               )}
             </article>
@@ -216,13 +217,13 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
               <form action={deleteItem.bind(null, id)} className="mt-2"><Submit className="btn btn-sm btn-danger" confirm="Delete it? This can’t be undone.">Delete</Submit></form></details>
           )}
         </div>
-        <aside className="grid gap-4">
+        <aside className="item-side">
           {action}
-          {i.liveUrl && i.kind !== 'gbp' && !mk && (
+          {onGoogle && (
             <section className="sidebox"><h2>On Google{P?.periodStart && <span className="ml-1 normal-case tracking-normal"> · {shortDay(P.periodStart)} to {shortDay(P.periodEnd)}</span>}</h2>
               {P ? <div className="grid grid-cols-3 gap-2 text-center">{[['Clicks', P.clicks.toLocaleString('en-CA')], ['Times shown', P.impressions.toLocaleString('en-CA')], ['Avg position', P.position == null ? '—' : P.position.toFixed(1)]].map(([l, v]) => <div key={l} className="rounded-lg bg-[#1b1b1b] py-2"><b className="font-display text-2xl font-normal">{v}</b><div className="text-[11px] text-muted">{l}</div></div>)}</div>
                 : <p className="sm">No Search Console numbers for this page yet.</p>}
-              <p className="mt-2 text-xs"><Ext url={i.liveUrl} text="Open the live page ↗" /></p>
+              <p className="mt-2 text-xs"><Ext url={i.liveUrl!} text="Open the live page ↗" /></p>
             </section>
           )}
           {!mk && (
@@ -252,12 +253,6 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
               <div className="flex items-center justify-between gap-2"><label className="chk"><input type="checkbox" name="internal" defaultChecked />Team only</label><Submit className="btn btn-sm">Comment</Submit></div>
             </form>}
           </section>
-          {isSuperAdmin(me) && <section className="sidebox">
-            <h2>Tasks{itemTasks.length ? ` (${itemTasks.length})` : ''}</h2>
-            {itemTasks.map((t) => <Link key={t.id} href={`${base}/tasks/${t.id}`} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline hover:bg-panel-2"><span className={`dot ${t.status === 'done' ? 'bg-green' : t.status === 'doing' ? 'bg-orange' : 'bg-muted'}`} /><span className={t.status === 'done' ? 'text-muted line-through' : ''}>{t.title}</span></Link>)}
-            {!itemTasks.length && <p className="sm">No tasks for this one.</p>}
-            <Link href={`${base}/tasks?new=1&item=${id}`} className="btn btn-sm mt-2">+ Add a task</Link>
-          </section>}
         </aside>
       </div>
       <History entries={history} note={rights.comment ? addNote.bind(null, id) : undefined} />
