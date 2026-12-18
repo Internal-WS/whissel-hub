@@ -99,6 +99,11 @@ deliverable on one. Deliverables in QA keep their place: Mark's queue becomes QA
 people ticked as first and final reviewer become the people for QA2 and Final QA. QA1 starts as anyone with QA: Sign off
 except the writer. Check them in **Agency Hub → Workflows**.
 
+**Strategy and monthly report QA (migration 0016):** adds the Strategy and Monthly report workflows (QA1 is Mercy for
+strategies and Darcy for reports, if those logins exist; QA2 and Final QA copy the content workflow's people) with their
+checklists. Every strategy with text becomes version 1, approved, so client portals keep showing it. Team members with
+Strategy: Edit get Monthly reports: Edit; those with Client approvals: Edit get View.
+
 **Coming from an older version** (email sign-in links): `pnpm db:migrate` makes every admin a super admin and drops the
 email sign-in tables. Nobody has a password yet: set yours with `pnpm users password <username>`, then reset the others'
 in **Agency Hub → Users**. Resend and its settings are no longer used.

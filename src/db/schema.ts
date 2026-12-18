@@ -383,6 +383,76 @@ export const strategyComments = pgTable('strategy_comments', {
   resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
 }, (t) => [index('strategy_comments_section').on(t.sectionId)])
 
+// a client's strategy going through its workflow (writer → QA1 → QA2 → Final QA → client → locked). One row per version
+// ("round"). Sending it on saves the sections as they were in `sections`: QA and the client read that copy, and the
+// sections can only be changed while the round is with the writer. The portal shows the round waiting for the client, or
+// else the last locked one. src/lib/docflow.ts moves it; workflow_log records every move.
+export type StrategySnapshot = { id: string; title: string; body: string; clientVisible: boolean }[]
+export const strategyRounds = pgTable('strategy_rounds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  round: integer('round').notNull(),
+  status: text('status').notNull().default('drafting'), // the same status names as deliverables: drafting, peer_qa, … approved
+  workflowId: uuid('workflow_id').references(() => workflows.id, { onDelete: 'set null' }),
+  workflowVersion: integer('workflow_version'),
+  sections: jsonb('sections').$type<StrategySnapshot>().notNull().default(sql`'[]'::jsonb`),
+  submittedBy: text('submitted_by').references(() => users.id, { onDelete: 'set null' }), // the writer, for "anyone except the writer"
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  lockedAt: timestamp('locked_at', { withTimezone: true }), // the client approved it
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('strategy_rounds_client').on(t.clientId, t.round)])
+
+// the monthly SEO report: that month's numbers (saved when the report is started or refreshed, so QA checks exactly what
+// the client will see) and the team's commentary, through its workflow (writer → QA1 → QA2 → Final QA → the portal).
+export type ReportFigures = {
+  month?: string; madeAt?: string
+  search?: { clicks: number; impressions: number; position: number | null; sessions: number | null; keyEvents: number | null; aiVisibility: number | null; days: number; sessionDays: number }
+  searchPrev?: { clicks: number; impressions: number; position: number | null; sessions: number | null; keyEvents: number | null; aiVisibility: number | null; days: number; sessionDays: number }
+  gbp?: { views: number; calls: number; directions: number; websiteClicks: number; days: number }
+  gbpPrev?: { views: number; calls: number; directions: number; websiteClicks: number; days: number }
+  live?: { kind: string; name: string; url: string | null }[]
+}
+export const seoReports = pgTable('seo_reports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  month: date('month').notNull(), // the first of the month it reports on
+  status: text('status').notNull().default('drafting'), // drafting, qa_failed, peer_qa, internal_qa, final_qa, published
+  workflowId: uuid('workflow_id').references(() => workflows.id, { onDelete: 'set null' }),
+  workflowVersion: integer('workflow_version'),
+  commentary: text('commentary').notNull().default(''), // Markdown
+  figures: jsonb('figures').$type<ReportFigures>().notNull().default(sql`'{}'::jsonb`),
+  figuresAt: timestamp('figures_at', { withTimezone: true }),
+  submittedBy: text('submitted_by').references(() => users.id, { onDelete: 'set null' }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  publishedAt: timestamp('published_at', { withTimezone: true }), // in the portal
+  sentAt: timestamp('sent_at', { withTimezone: true }), // the team emailed the client the link
+  sentBy: text('sent_by').references(() => users.id, { onDelete: 'set null' }),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+}, (t) => [uniqueIndex('seo_reports_client_month').on(t.clientId, t.month)])
+
+// every move of a strategy round or monthly report (status changes and QA decisions with their notes): their History.
+// Team only.
+export const workflowLog = pgTable('workflow_log', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  subject: text('subject').notNull(), // 'strategy' (a strategy_rounds row) | 'report' (a seo_reports row)
+  subjectId: uuid('subject_id').notNull(),
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  step: text('step'), // a QA decision: the review step's key (qa1, qa2, final_qa); 'client' for the client's answer
+  passed: boolean('passed'),
+  checklist: jsonb('checklist').$type<Record<string, boolean>>(),
+  note: text('note'),
+  byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
+  byName: text('by_name'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('workflow_log_subject').on(t.subject, t.subjectId, t.createdAt)])
+
 // ───────────────────────────────────────────── numbers pulled by the nightly syncs
 export const analyticsDaily = pgTable('analytics_daily', {
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),

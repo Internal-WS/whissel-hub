@@ -1,11 +1,11 @@
 import Link from 'next/link'
-import { eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { contentItems } from '@/db/schema'
+import { contentItems, seoReports, strategyRounds } from '@/db/schema'
 import { portalPage, VISIBLE } from '@/lib/portal'
 import { performance } from '@/lib/data'
 import { compact, pct } from '@/lib/format'
-import { LIVE, addMonths, thisMonth, toPeriod, monthLabel, itemName, typesFor, typeOne, cap } from '@/lib/seo'
+import { LIVE, addMonths, thisMonth, toPeriod, monthLabel, mParam, itemName, typesFor, typeOne, cap } from '@/lib/seo'
 import { Change } from '@/components/Stat'
 import { DeliveryBar, MonthStep, monthQuery } from '@/components/seo'
 import { StatusTag } from './StatusTag'
@@ -19,21 +19,34 @@ export default async function PortalHome({ params, searchParams }: { params: Pro
   if (ctx.locked) return null
   const { client, me } = ctx, base = `/portal/${slug}`, m = toPeriod((await searchParams).m) ?? thisMonth()
   // every item counts toward the stages; only passed-QA items are shown by name
-  const [all, perf] = await Promise.all([
+  const [all, perf, [strategy], [report]] = await Promise.all([
     db.select({ id: contentItems.id, kind: contentItems.kind, status: contentItems.status, period: contentItems.period, slot: contentItems.slot, keyword: contentItems.keyword, title: contentItems.title, publishedAt: contentItems.publishedAt })
       .from(contentItems).where(eq(contentItems.clientId, client.id)),
     performance(28),
+    // the strategy waiting for their approval, and the latest monthly report (src/lib/docflow.ts)
+    ctx.seo ? db.select({ id: strategyRounds.id }).from(strategyRounds).where(and(eq(strategyRounds.clientId, client.id), eq(strategyRounds.status, 'client_review'))).limit(1) : [],
+    ctx.seo ? db.select({ month: seoReports.month }).from(seoReports).where(and(eq(seoReports.clientId, client.id), eq(seoReports.status, 'published'))).orderBy(desc(seoReports.month)).limit(1) : [],
   ])
   const shown = all.filter((i) => VISIBLE.includes(i.status)), n = (l: string[]) => all.filter((i) => l.includes(i.status)).length
   const waiting = shown.filter((i) => i.status === 'client_review').sort((a, b) => String(a.period).localeCompare(String(b.period)))
   const revising = shown.filter((i) => i.status === 'changes_requested')
   const live = shown.filter((i) => LIVE.includes(i.status)).sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
   const name = (i: (typeof all)[number]) => (i.kind === 'gbp' ? itemName(i) : i.title || i.keyword || 'Untitled')
-  const first = (me.name || '').split(/\s/)[0], P = perf.seo.get(client.id)
+  const first = (me.name || '').split(/\s/)[0], P = perf.seo.get(client.id), total = waiting.length + (strategy ? 1 : 0)
   const types = [...typesFor(client, 'seo'), ...typesFor(client, 'marketing')], inMonth = all.filter((i) => i.period === m)
   return (
     <>
-      <h1 className="mb-5">{waiting.length ? `${first ? `Hi ${first}, ` : ''}${waiting.length} item${waiting.length === 1 ? ' is' : 's are'} waiting for you` : `${first ? `Hi ${first}. ` : ''}You’re all caught up`}</h1>
+      <h1 className="mb-5">{total ? `${first ? `Hi ${first}, ` : ''}${total} item${total === 1 ? ' is' : 's are'} waiting for you` : `${first ? `Hi ${first}. ` : ''}You’re all caught up`}</h1>
+      {strategy && (
+        <Link href={`${base}/strategy`} className="panel mb-5 flex flex-wrap items-center justify-between gap-3 border-orange no-underline hover:ring-1 hover:ring-orange">
+          <span><b className="text-orange-soft">Your SEO strategy is ready for your review</b><span className="sm block">Read it and ask about anything, then approve it or ask for changes.</span></span><span className="btn btn-sm">Open the strategy →</span>
+        </Link>
+      )}
+      {report && report.month >= addMonths(thisMonth(), -2) && (
+        <Link href={`${base}/reports/${mParam(report.month)}`} className="panel mb-5 flex flex-wrap items-center justify-between gap-3 no-underline hover:ring-1 hover:ring-orange">
+          <span><b>Your {monthLabel(report.month)} SEO report is ready</b><span className="sm block">The month’s numbers and what they mean for you.</span></span><span className="btn btn-sm">Read the report →</span>
+        </Link>
+      )}
       {waiting.length > 0 && (
         <section className="panel mb-4 border-orange">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h2 className="m-0">Ready for your review</h2><div className="flex gap-2"><Link href={`${base}/review`} className="btn btn-sm">See all →</Link><Link href={`${base}/items/${waiting[0].id}?run=1`} className="btn btn-sm btn-primary">▶ Start review ({waiting.length})</Link></div></div>

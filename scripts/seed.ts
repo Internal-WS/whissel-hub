@@ -11,6 +11,8 @@ import * as s from '../src/db/schema'
 import { hashPassword } from '../src/lib/password'
 import { makePassword } from '../src/lib/loginRules'
 import { presetAccess, type PageAccess } from '../src/lib/access'
+import { reportFigures } from '../src/lib/reportData'
+import { addMonths, thisMonth } from '../src/lib/seo'
 
 type SeedClient = {
   slug: string; name: string; website: string | null; logo: string | null; types: { kind: string; target?: number | null }[]
@@ -113,6 +115,7 @@ async function main() {
   await seedTasks(team)
   await seedStrategy(team)
   await seedImages(team, client.id)
+  await seedReports(team)
   console.log(`Seeded ${data.clients.length} clients, ${data.deals.length} other pipeline deals and ${team.length + 3} logins.`)
   console.log(`Sign in as jaden (super admin), mark or alex (management access), diego, sam or chris (client logins); pat must choose a new password.`)
   if (!process.env.SEED_PASSWORD) console.log(`Their password: ${password}`)
@@ -331,6 +334,48 @@ async function seedStrategy(team: User[]) {
       { sectionId: secs[1].id, clientId: c.id, authorName: 'Sam Lee', fromTeam: false, body: 'Can we add seniors’ groups as an audience? They book weekday mornings.' },
       { sectionId: secs[0].id, clientId: c.id, authorId: jaden.id, authorName: 'Jaden', fromTeam: true, body: 'Updated the goals after our call on the 3rd.', resolvedAt: new Date(), resolvedBy: jaden.id },
     ])
+    // the strategy's workflow (stage 3): K1 Speed's version 1 is approved and locked; Galaxy Plumbing's is waiting for QA2
+    const locked = slug === 'k1speed', [, , diego, alex] = team, ago = (days: number) => new Date(Date.now() - days * 864e5)
+    const [round] = await db.insert(s.strategyRounds).values({
+      clientId: c.id, round: 1, status: locked ? 'approved' : 'internal_qa', workflowId: STRATEGY_FLOW, workflowVersion: 1,
+      sections: secs.map((x) => ({ id: x.id, title: x.title, body: x.body, clientVisible: x.clientVisible })),
+      submittedBy: alex.id, submittedAt: ago(20), lockedAt: locked ? ago(6) : null, createdBy: alex.id,
+    }).returning()
+    await db.insert(s.workflowLog).values([
+      { fromStatus: 'drafting', toStatus: 'peer_qa', byUser: alex.id, byName: 'Alex', createdAt: ago(20) },
+      { fromStatus: 'peer_qa', toStatus: 'internal_qa', step: 'qa1', passed: true, byUser: diego.id, byName: 'Diego', createdAt: ago(18) },
+      ...(locked ? [
+        { fromStatus: 'internal_qa', toStatus: 'final_qa', step: 'qa2', passed: true, byUser: mark.id, byName: 'Mark', createdAt: ago(15) },
+        { fromStatus: 'final_qa', toStatus: 'client_review', step: 'final_qa', passed: true, byUser: jaden.id, byName: 'Jaden', createdAt: ago(12) },
+        { fromStatus: 'client_review', toStatus: 'approved', step: 'client', passed: true, byName: 'Sam Lee', note: 'Looks good. Thanks for adding the seniors’ groups.', createdAt: ago(6) },
+      ] : []),
+    ].map((l) => ({ subject: 'strategy', subjectId: round.id, clientId: c.id, ...l })))
+  }
+}
+
+// monthly SEO reports (stage 3), last month's: K1 Speed's is in their portal and sent; Galaxy Plumbing's is with QA1
+const STRATEGY_FLOW = '00000000-0000-4000-a000-000000000004', REPORT_FLOW = '00000000-0000-4000-a000-000000000005'
+async function seedReports(team: User[]) {
+  const [jaden, mark, diego, alex] = team, month = addMonths(thisMonth(), -1), ago = (days: number) => new Date(Date.now() - days * 864e5)
+  for (const slug of ['k1speed', 'galaxy-plumbing']) {
+    const c = await db.query.clients.findFirst({ where: (t, { eq }) => eq(t.slug, slug) })
+    if (!c) continue
+    const done = slug === 'k1speed'
+    const [r] = await db.insert(s.seoReports).values({
+      clientId: c.id, month, status: done ? 'published' : 'peer_qa', workflowId: REPORT_FLOW, workflowVersion: 1, figures: await reportFigures(db, c.id, month), figuresAt: ago(5),
+      commentary: '## The short version\n\nClicks from Google grew again, mostly from the new location pages. Calls from the Business Profile held steady.\n\n## What we did\n\n- Published the new blogs and location pages listed above\n- Fixed the page titles Google was cutting short\n\n## Next month\n\n- Two more location pages\n- Ask happy customers for reviews after each visit',
+      submittedBy: mark.id, submittedAt: ago(4), publishedAt: done ? ago(2) : null, sentAt: done ? ago(1) : null, sentBy: done ? alex.id : null, createdBy: mark.id, updatedBy: mark.id,
+    }).returning()
+    await db.insert(s.workflowLog).values([
+      { fromStatus: null, toStatus: 'drafting', note: 'Started', byUser: mark.id, byName: 'Mark', createdAt: ago(5) },
+      { fromStatus: 'drafting', toStatus: 'peer_qa', byUser: mark.id, byName: 'Mark', createdAt: ago(4) },
+      ...(done ? [
+        { fromStatus: 'peer_qa', toStatus: 'internal_qa', step: 'qa1', passed: true, byUser: diego.id, byName: 'Diego', createdAt: ago(3.5) },
+        { fromStatus: 'internal_qa', toStatus: 'final_qa', step: 'qa2', passed: true, byUser: mark.id, byName: 'Mark', createdAt: ago(3) },
+        { fromStatus: 'final_qa', toStatus: 'published', step: 'final_qa', passed: true, byUser: jaden.id, byName: 'Jaden', createdAt: ago(2) },
+        { fromStatus: 'published', toStatus: 'published', note: 'Marked as sent to the client', byUser: alex.id, byName: 'Alex', createdAt: ago(1) },
+      ] : []),
+    ].map((l) => ({ subject: 'report', subjectId: r.id, clientId: c.id, ...l })))
   }
 }
 

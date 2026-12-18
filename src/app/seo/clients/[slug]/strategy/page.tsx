@@ -1,7 +1,7 @@
 import Link from 'next/link'
-import { asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
-import { strategySections, strategyComments, strategyRevisions, strategyBriefs, users } from '@/db/schema'
+import { strategySections, strategyComments, strategyRevisions, strategyBriefs, strategyRounds, users, qaChecklists, workflowLog } from '@/db/schema'
 import { seoClient } from '@/lib/seoData'
 import { personName, when } from '@/lib/seo'
 import { Markdown } from '@/components/Markdown'
@@ -9,15 +9,31 @@ import { ScrollSpy } from '@/components/ScrollSpy'
 import { Submit } from '@/components/Buttons'
 import { aiReady, strategyHash } from '@/lib/aiReview'
 import { addSection, saveSection, aiBriefAction, saveAiBrief, moveSection, deleteSection, addStrategyComment, resolveStrategyComment } from '@/actions/work'
+import { submitStrategyAction, newStrategyRoundAction, reviewStrategyAction, recordStrategyDecision } from '@/actions/docs'
 import { requirePage, can } from '@/lib/perm'
+import { strategyState } from '@/lib/docflow'
+import { DocStatus, docEntries, lastSentBack } from '@/components/DocFlow'
+import { History } from '@/components/History'
 
 export default async function Strategy({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ edit?: string }> }) {
-  // Strategy: View reads it; Edit writes sections, comments and the AI brief
+  // Strategy: View reads it; Edit writes sections, comments and the AI brief. The strategy goes through its workflow
+  // (src/lib/docflow.ts): writer → QA1 → QA2 → Final QA → client → locked; sections change only while it's with the writer
   const me = await requirePage('strategy'), w = can(me, 'strategy', 'edit')
-  const { slug } = await params, edit = w ? (await searchParams).edit : undefined
+  const { slug } = await params
   const client = await seoClient(slug)
-  const sections = await db.select().from(strategySections).where(eq(strategySections.clientId, client.id)).orderBy(asc(strategySections.position))
+  const [live, state, rounds] = await Promise.all([
+    db.select().from(strategySections).where(eq(strategySections.clientId, client.id)).orderBy(asc(strategySections.position)),
+    strategyState(client.id),
+    db.select({ id: strategyRounds.id }).from(strategyRounds).where(eq(strategyRounds.clientId, client.id)),
+  ])
+  const { round, flow, step, editable } = state, we = w && editable, edit = we ? (await searchParams).edit : undefined
+  // with QA, the client, or locked: everyone reads the copy that was sent
+  const sections = editable || !round ? live : round.sections.map((s) => ({ ...s, updatedAt: null, updatedBy: null }))
   const ids = sections.map((s) => s.id)
+  const [log, list] = await Promise.all([
+    rounds.length ? db.select().from(workflowLog).where(and(eq(workflowLog.subject, 'strategy'), inArray(workflowLog.subjectId, rounds.map((r) => r.id)))).orderBy(asc(workflowLog.id)) : [],
+    step?.stepType === 'review' ? db.select().from(qaChecklists).where(and(eq(qaChecklists.kind, 'strategy'), eq(qaChecklists.stage, step.key))) : [],
+  ])
   const [notes, revs, people, briefRows, hash] = await Promise.all([
     ids.length ? db.select().from(strategyComments).where(inArray(strategyComments.sectionId, ids)).orderBy(asc(strategyComments.createdAt)) : [],
     ids.length ? db.select({ id: strategyRevisions.id, sectionId: strategyRevisions.sectionId, title: strategyRevisions.title, body: strategyRevisions.body, savedAt: strategyRevisions.savedAt, savedBy: strategyRevisions.savedBy }).from(strategyRevisions).where(inArray(strategyRevisions.sectionId, ids)).orderBy(desc(strategyRevisions.id)) : [],
@@ -29,10 +45,25 @@ export default async function Strategy({ params, searchParams }: { params: Promi
   const who = (id: string | null) => personName(people.find((p) => p.id === id)) || 'Someone'
   const base = `/seo/clients/${slug}/strategy`
   if (!sections.length) return (
-    <div className="panel py-12 text-center"><p className="mb-4 text-muted">No strategy for {client.name} yet.</p>{w && <form action={addSection.bind(null, client.id)}><Submit>Add the first section</Submit></form>}</div>
+    <div className="panel py-12 text-center"><p className="mb-4 text-muted">No strategy for {client.name} yet.</p>{we && <form action={addSection.bind(null, client.id)}><Submit>Add the first section</Submit></form>}</div>
   )
+  const status = round?.status ?? 'drafting', older = round && round.round > 1
+  const workNote = older ? `Version ${round.round}. ${client.name} sees the approved version until this one is approved.` : 'QA reads a copy of the sections. They can’t be changed until it comes back.'
   return (
     <>
+    {flow ? (
+      <DocStatus me={me} flow={flow} status={status} writer={round?.submittedBy ?? null} who={who} clientName={client.name} noun="strategy"
+        checklist={list[0]?.items ?? []} sentBack={lastSentBack(log.filter((r) => r.subjectId === round?.id))} canWork={w}
+        submit={submitStrategyAction.bind(null, client.id)} workNote={workNote}
+        review={round && step ? reviewStrategyAction.bind(null, round.id, step.key) : undefined}
+        decide={round ? recordStrategyDecision.bind(null, round.id) : undefined}
+        done={round && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="sm m-0"><b className="text-ink">Version {round.round} is locked</b>{round.lockedAt ? ` since ${when(round.lockedAt)}` : ''}. It’s the version in {client.name}’s portal.</p>
+            {w && <form action={newStrategyRoundAction.bind(null, client.id)}><Submit className="btn" confirm={`Start version ${round.round + 1}? The sections open for changes, then go through QA and to ${client.name} again. They keep seeing version ${round.round} until then.`}>Start a new version</Submit></form>}
+          </div>
+        )} />
+    ) : <p className="panel mb-6 sm">The strategy workflow is missing. Run the database update (pnpm db:migrate).</p>}
     <details id="ai-brief" className="panel mb-6 scroll-mt-4" open={edit === 'brief'}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3">
         <h2 className="m-0 text-orange">AI checker <span className="text-muted">▾</span></h2>
@@ -64,7 +95,7 @@ export default async function Strategy({ params, searchParams }: { params: Promi
       <ScrollSpy /><nav className="panel strat-nav" aria-label="Sections">
         {sections.map((s) => { const open = notes.filter((n) => n.sectionId === s.id && !n.resolvedAt).length
           return <a key={s.id} href={`#s-${s.id}`} className="flex items-start justify-between gap-2"><span className={`min-w-0 ${s.clientVisible ? '' : 'text-muted'}`}>{s.title}</span>{open > 0 && <span className="pill pill-orange flex-none px-1.5 py-0">{open}</span>}</a> })}
-        {w && <form action={addSection.bind(null, client.id)} className="mt-2 border-t border-line pt-2"><Submit className="btn btn-sm btn-ghost w-full">+ Add section</Submit></form>}
+        {we && <form action={addSection.bind(null, client.id)} className="mt-2 border-t border-line pt-2"><Submit className="btn btn-sm btn-ghost w-full">+ Add section</Submit></form>}
       </nav>
       <div className="grid min-w-0 gap-5">
         {sections.map((s, n) => {
@@ -82,13 +113,13 @@ export default async function Strategy({ params, searchParams }: { params: Promi
                 <>
                   <div className="phase-bar">
                     <h2>{s.title}</h2>
-                    {w && <div className="flex flex-none gap-1">
+                    {we && <div className="flex flex-none gap-1">
                       {n > 0 && <form action={moveSection.bind(null, s.id, -1)}><Submit className="btn btn-sm btn-ghost">↑<span className="sr-only">Move up</span></Submit></form>}
                       {n < sections.length - 1 && <form action={moveSection.bind(null, s.id, 1)}><Submit className="btn btn-sm btn-ghost">↓<span className="sr-only">Move down</span></Submit></form>}
                       <Link href={`${base}?edit=${s.id}#s-${s.id}`} className="btn btn-sm">Edit</Link>
                     </div>}
                   </div>
-                  <p className="sm mb-3">{s.clientVisible ? 'Client can see' : 'Team only'} · Updated {when(s.updatedAt)}{s.updatedBy ? ` by ${who(s.updatedBy)}` : ''}</p>
+                  <p className="sm mb-3">{s.clientVisible ? 'Client can see' : 'Team only'}{s.updatedAt && <> · Updated {when(s.updatedAt)}{s.updatedBy ? ` by ${who(s.updatedBy)}` : ''}</>}</p>
                   {s.body.trim() ? <Markdown text={s.body} className="article article-strategy" /> : <p className="text-muted">Nothing written yet.</p>}
                 </>
               )}
@@ -103,12 +134,13 @@ export default async function Strategy({ params, searchParams }: { params: Promi
                   <ul className="mt-2 grid gap-2">{old.slice(0, 10).map((r) => <li key={r.id}><details className="rounded-lg bg-[#1b1b1b] px-3 py-2"><summary className="cursor-pointer text-sm">{when(r.savedAt)}{r.savedBy ? ` · ${who(r.savedBy)}` : ''} · {r.title}</summary><Markdown text={r.body} className="article article-strategy mt-2 text-sm" /></details></li>)}</ul>
                 </details>
               )}
-              {w && edit !== s.id && <details className="mt-3"><summary className="sm cursor-pointer">Delete this section</summary><form action={deleteSection.bind(null, s.id)} className="mt-2"><Submit className="btn btn-sm btn-danger" confirm="Delete this section and its comments?">Delete section</Submit></form></details>}
+              {we && edit !== s.id && <details className="mt-3"><summary className="sm cursor-pointer">Delete this section</summary><form action={deleteSection.bind(null, s.id)} className="mt-2"><Submit className="btn btn-sm btn-danger" confirm="Delete this section and its comments?">Delete section</Submit></form></details>}
             </section>
           )
         })}
       </div>
     </div>
+    <History entries={docEntries(log, flow, client.name)} />
     </>
   )
 }

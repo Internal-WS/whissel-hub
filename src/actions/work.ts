@@ -18,6 +18,7 @@ import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
 import { WorkflowError, flows, moveItem, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
 import { flowChoices, flowOf, ownsStep, stepOf } from '@/lib/flow'
 import { changedFields, logEvent, logEvents } from '@/lib/events'
+import { strategyLocked } from '@/lib/docflow'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const done = (path: string, msg: string) => go(path, 'ok', msg)
@@ -340,9 +341,13 @@ export async function deleteTask(id: string, base: string) {
 
 // ───────────────────────────── strategy
 const stratPath = async (clientId: string) => `/seo/clients/${(await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { slug: true } }))?.slug}/strategy`
+// sections change only while the strategy is with the writer (src/lib/docflow.ts); QA and the client read the copy sent
+const unlocked = async (clientId: string) => { const why = await strategyLocked(clientId); if (why) fail(await stratPath(clientId), why) }
 
 export async function addSection(clientId: string) {
   const me = await requireAccess('strategy')
+  if (!isId(clientId)) return fail('/seo', 'That client no longer exists.')
+  await unlocked(clientId)
   const [{ p }] = await db.select({ p: max(strategySections.position) }).from(strategySections).where(eq(strategySections.clientId, clientId))
   const [s] = await db.insert(strategySections).values({ clientId, position: (p ?? -1) + 1, title: 'New section', updatedBy: me.id }).returning({ id: strategySections.id })
   return done(`${await stratPath(clientId)}?edit=${s.id}#s-${s.id}`, 'Section added')
@@ -371,6 +376,7 @@ export async function saveSection(id: string, fd: FormData) {
   const me = await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, id) })
   if (!s) return fail('/seo', 'That section no longer exists.')
+  await unlocked(s.clientId)
   const back = await stratPath(s.clientId), title = str(fd, 'title').slice(0, 200), body = String(fd.get('body') ?? '').slice(0, 200000)
   if (!title) return fail(`${back}?edit=${id}`, 'Give the section a title.')
   await db.transaction(async (tx) => {
@@ -383,6 +389,7 @@ export async function moveSection(id: string, dir: -1 | 1) {
   await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, id) })
   if (!s) return fail('/seo', 'That section no longer exists.')
+  await unlocked(s.clientId)
   const all = await db.select({ id: strategySections.id }).from(strategySections).where(eq(strategySections.clientId, s.clientId)).orderBy(asc(strategySections.position))
   const at = all.findIndex((x) => x.id === id), to = at + dir
   if (to >= 0 && to < all.length) { [all[at], all[to]] = [all[to], all[at]]; for (const [n, x] of all.entries()) await db.update(strategySections).set({ position: n }).where(eq(strategySections.id, x.id)) }
@@ -392,6 +399,7 @@ export async function deleteSection(id: string) {
   await requireAccess('strategy')
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, id) })
   if (!s) return fail('/seo', 'That section no longer exists.')
+  await unlocked(s.clientId)
   await db.delete(strategySections).where(eq(strategySections.id, id))
   return done(await stratPath(s.clientId), 'Section deleted')
 }

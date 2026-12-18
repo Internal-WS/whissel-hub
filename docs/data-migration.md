@@ -89,18 +89,27 @@ Every table and its links, as `pnpm data:export` writes them, parents first. "�
 - `item_events` → content_items, users: the rest of each deliverable's History (added, edited fields, team notes, images,
   files, live URL). Team only.
 - `qa_reviews`, `approvals`, `comments`, `ai_reviews` → content_items, clients, users
-- `qa_checklists`: the checklist for each deliverable type and QA step (`qa1`, `qa2`, `marketing`). Standalone;
-  migrations 0001 and 0015 add the defaults.
+- `qa_checklists`: the checklist for each deliverable type and QA step (`qa1`, `qa2`, `marketing`), and for strategies
+  and monthly reports (kinds `strategy` and `report`). Standalone; migrations 0001, 0015 and 0016 add the defaults.
 - `content_images` → content_items, library_images: library photos chosen for a deliverable.
 - `content_attachments` → content_items, files, users: files attached to a deliverable, and whether the client sees them.
 
-**Workflows** (migration 0015 adds Content creation, Content refresh and GBP posts, with fixed ids)
+**Workflows** (migration 0015 adds Content creation, Content refresh and GBP posts, 0016 Strategy and Monthly report,
+with fixed ids)
 - `workflows` · `workflow_versions` → workflows, users · `workflow_steps` → workflow_versions (each step's people are in
   `owner`) · `workflow_transitions` → workflow_versions, workflow_steps
 
 **Strategy**
 - `strategy_sections` → clients, users · `strategy_revisions` → strategy_sections, users
 - `strategy_comments` → strategy_sections, clients, users · `strategy_briefs` → clients, users (the AI checker's brief)
+- `strategy_rounds` → clients, workflows, users: each version of a strategy sent through its workflow, with the copy of
+  its sections (`sections`) that QA and the client read.
+
+**Monthly reports**
+- `seo_reports` → clients, workflows, users: one per client and month, with the numbers saved when it was started
+  (`figures`), the commentary, and when it went into the portal and was sent.
+- `workflow_log` → clients, users: the History of strategies and monthly reports (sent on, passed, sent back, the
+  client's answer). Team only.
 
 **Images and files**
 - `files` → clients, users: one row per stored file. `storage_key` is its place in `UPLOADS_DIR` or the bucket

@@ -13,7 +13,7 @@ export default async function PortalLayout({ children, params }: { children: Rea
   const nav = locked ? [{ href: base, label: 'Onboarding' }] : [
     { href: base, label: 'Dashboard', exact: true },
     { href: `${base}/review`, label: 'Review', match: [`${base}/review`, `${base}/items`] },
-    ...(ctx.seo ? [{ href: `${base}/analytics`, label: 'Analytics' }, { href: `${base}/strategy`, label: 'Strategy' }] : []),
+    ...(ctx.seo ? [{ href: `${base}/analytics`, label: 'Analytics' }, { href: `${base}/strategy`, label: 'Strategy' }, { href: `${base}/reports`, label: 'Reports' }] : []),
     { href: `${base}/images`, label: 'Images' },
     ...(ctx.marketing ? [{ href: `${base}/marketing`, label: 'Marketing', match: [`${base}/marketing`] }] : []),
     ...(ctx.onboarding.length ? [{ href: `${base}/onboarding`, label: 'Onboarding' }] : []),

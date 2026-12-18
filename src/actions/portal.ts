@@ -6,11 +6,12 @@ import { withFlash } from '@/lib/flash'
 import { revalidatePath } from 'next/cache'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { clients, comments, contentItems, onboardingSteps, strategyComments, strategySections } from '@/db/schema'
+import { clients, comments, contentItems, onboardingSteps, strategyComments, strategyRounds, strategySections } from '@/db/schema'
 import { requireUser, can, itemRights, type Me } from '@/lib/perm'
 import { personName } from '@/lib/seo'
 import { WorkflowError, clientDecision } from '@/lib/workflow'
 import { VISIBLE } from '@/lib/portal'
+import { clientStrategy, strategyDecision } from '@/lib/docflow'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const str = (fd: FormData, k: string, max = 5000) => String(fd.get(k) ?? '').trim().slice(0, max)
@@ -62,9 +63,21 @@ export async function answerStep(stepId: string, fd: FormData) {
 export async function portalStrategyComment(sectionId: string, fd: FormData) {
   const me = await requireUser()
   const s = await db.query.strategySections.findFirst({ where: eq(strategySections.id, sectionId) })
-  if (!s || !s.clientVisible || !member(me, s.clientId) || (me.agencyRole && !can(me, 'strategy', 'edit'))) return go('/portal', 'err', 'That section isn’t available.')
+  // the client comments on the version they're shown (the one waiting for them, or the approved one)
+  const shown = s && (await clientStrategy(s.clientId)).shown
+  if (!s || !shown?.sections.some((x) => x.id === sectionId && x.clientVisible) || !member(me, s.clientId) || (me.agencyRole && !can(me, 'strategy', 'edit'))) return go('/portal', 'err', 'That section isn’t available.')
   const back = `/portal/${await slugOf(s.clientId)}/strategy`, body = str(fd, 'body')
   if (!body) return go(back, 'err', 'Write a comment first.')
   await db.insert(strategyComments).values({ sectionId, clientId: s.clientId, authorId: me.id, authorName: personName(me), fromTeam: !!me.agencyRole, body })
   return go(`${back}#s-${sectionId}`, 'ok', 'Comment sent. We’ll get back to you.')
+}
+
+// the client approving their strategy, or asking for changes (approvers only; the team previewing needs Client approvals: Edit)
+export async function portalStrategyDecision(roundId: string, fd: FormData) {
+  const me = await requireUser()
+  const r = /^[0-9a-f-]{36}$/i.test(roundId) ? await db.query.strategyRounds.findFirst({ where: eq(strategyRounds.id, roundId), columns: { clientId: true } }) : undefined
+  if (!r || !member(me, r.clientId)) return go('/portal', 'err', 'That strategy isn’t available.')
+  const back = `/portal/${await slugOf(r.clientId)}/strategy`, approve = fd.get('decision') === 'approved'
+  try { await strategyDecision(me, roundId, approve, str(fd, 'comment')) } catch (e) { if (e instanceof WorkflowError) return go(back, 'err', e.message); throw e }
+  return go(back, 'ok', approve ? 'Approved. Thank you!' : 'Thanks, we’ll make those changes and send it back to you.')
 }

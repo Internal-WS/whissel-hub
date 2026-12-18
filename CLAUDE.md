@@ -36,6 +36,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `src/lib/events.ts`: a deliverable's History events (`item_events`: added, edited fields, notes, images, files, live URL;
   plain module, the imports use it too). `src/components/History.tsx` shows them with status moves, QA reviews and client
   decisions at the bottom of each deliverable.
+- `src/lib/docflow.ts`: strategies and monthly SEO reports going through their workflows (stage 3, migration 0016):
+  `strategy_rounds` (each version of a strategy sent on, with the copy of its sections that QA and the client read),
+  `seo_reports` (one per client and month: the numbers saved from `src/lib/reportData.ts`, plus the commentary) and
+  `workflow_log` (their History). Actions in `src/actions/docs.ts`, the status panel and History entries in
+  `src/components/DocFlow.tsx`, the report itself in `src/components/ReportView.tsx` (team and portal).
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - `src/lib/access.ts`: page access. The pages, levels (none, view, edit, sign off, edit + sign off), presets, and
   `itemRights` (what someone may do to one deliverable). Plain module (no server-only), also used by scripts and the seed.
@@ -54,9 +59,13 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   Who does each check is the step's setting (now: QA1 anyone with QA sign-off except the writer, QA2 Mark, Final QA Jaden).
   Marketing = writer → Diego (marketing reviewer, checklist) → client, no workflow yet. Clients with approval turned off skip
   the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes).
-- **The History is team only:** `item_events`, `status_log`, `qa_reviews` and internal notes are never shown in the portal.
+  Strategy = writer → QA1 (Mercy) → QA2 (Mark) → Final QA (Jaden) → client → locked; its sections change only while it's
+  with the writer, and "Start a new version" reopens a locked one (the client sees the approved version until then).
+  Monthly report = writer → QA1 (Darcy) → QA2 (Mark) → Final QA (Jaden) → in the portal; someone emails the client the link
+  and marks it sent. Both move only through `src/lib/docflow.ts` and are logged in `workflow_log` (no undo).
+- **The History is team only:** `item_events`, `status_log`, `qa_reviews`, `workflow_log` and internal notes are never shown in the portal.
 - **Only super admins change workflows** (who does each QA step, the checklists): `requireSuperAdmin`, logged in `audit_log`.
-- **Clients only see work past internal QA** (`VISIBLE` in `src/lib/portal.ts`), never `internal` comments, team-only strategy sections, spam leads, lead notes or AI notes (`ai_reviews`). Viewers can't approve; approvers can.
+- **Clients only see work past internal QA** (`VISIBLE` in `src/lib/portal.ts`; for strategies the version waiting for their approval or the last approved one, `clientStrategy`; monthly reports once through Final QA), never `internal` comments, team-only strategy sections, spam leads, lead notes or AI notes (`ai_reviews`). Viewers can't approve; approvers can.
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
 - Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
   (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
@@ -92,6 +101,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - **Workflows (stage 2):** stored as data and seeded with Content creation, Content refresh and GBP posts. A step's people
   and checklists are settings changed in place; changing the steps themselves will make a new version (the builder,
   stage 5), and deliverables stay on the version they started on. Marketing stays as it was for now.
+- **Strategy and monthly report QA (stage 3):** workflows 4 (Strategy) and 5 (Monthly report) with their own checklists
+  (kinds `strategy` and `report` in `qa_checklists`). Strategies that existed before count as approved (version 1), so
+  portals kept showing them. Onboarding itself has no QA: the strategy written from it does. New page: Monthly reports.
 - **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
 - **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
   (`content`), so the imports and the AI check keep working; one renderer everywhere.
@@ -106,5 +118,5 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 4. The connection for Grok and the writer to publish to WordPress.
 5. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
    `pnpm storage:to-s3`), and the Sentry DSN. Until files move to S3, back up `UPLOADS_DIR` with the database.
-6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): onboarding/strategy and monthly report QA (stage 3),
-   integrations (stage 4), the workflow builder (stage 5). Still to decide: who does QA1 by default.
+6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): integrations (stage 4), the workflow builder (stage 5).
+   Still to decide: who does QA1 on deliverables by default.

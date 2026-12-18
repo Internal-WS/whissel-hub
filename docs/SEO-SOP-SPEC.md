@@ -303,7 +303,7 @@ Answers to the open questions and the plan review, and what is built so far. Whe
 
 ### Still to decide
 
-- Who does QA1 by default. It's a step setting now (Agency Hub → Workflows) and starts as anyone with QA: Sign off except the writer.
+- Who does QA1 on deliverables by default. It's a step setting now (Agency Hub → Workflows) and starts as anyone with QA: Sign off except the writer. (Strategies and monthly reports have named QA1 people: Mercy and Darcy.)
 
 ### Built: page access (stage 1)
 
@@ -311,7 +311,7 @@ Answers to the open questions and the plan review, and what is built so far. Whe
 - Pages someone can't open are hidden from their menus, and every page and server action checks the level (`src/lib/access.ts`; `requirePage` and `requireAccess` in `src/lib/perm.ts`).
 - Signing off at a QA step needs both QA: Sign off and being one of that step's people. (Stage 1 used ticks on each person's page; stage 2 moved the SEO steps' people to Workflows. Marketing QA is still ticked on the person's page.)
 - The "Approve" level in section 4 stays with the client's portal logins (approver or viewer). The team records a client's answer given by email or phone with Client approvals: Edit.
-- Pages not built yet (live checks, technical audit, GBP audit, backlinks, monthly reports) get their access rows when they are built. Sales pipeline and Marketing Hub rows were added; they are not in the SOP.
+- Pages not built yet (live checks, technical audit, GBP audit, backlinks) get their access rows when they are built; Monthly reports got its row in stage 3. Sales pipeline and Marketing Hub rows were added; they are not in the SOP.
 - The old admin role is gone: admins became team members with All clients: Edit.
 - Starting points (presets) on the new-person form and the access grid, taken from the section 4 table:
 
@@ -334,8 +334,15 @@ Answers to the open questions and the plan review, and what is built so far. Whe
 - The History at the bottom of each deliverable: added or imported, edits with the fields changed (the Sheets and Docs imports too), team notes, status moves, QA passes and send-backs with their notes, client decisions, images, files and the live URL. Team only: clients never see it.
 - Changing a workflow's steps (adding, removing, reordering) will make a new version in the workflow builder (stage 5); deliverables stay on the version they started on.
 
+### Built: strategy and monthly report QA (stage 3)
+
+- Two more workflows (migration 0016): **Strategy** (Writing → QA1 → QA2 → Final QA → Client → Locked) and **Monthly report** (Writing → QA1 → QA2 → Final QA → In the portal). QA1 is Mercy for strategies and Darcy for reports; QA2 is Mark and Final QA Jaden, as for deliverables. Each has its own QA1 and QA2 checklists; every box must be ticked to pass, and sending back needs a note.
+- **Strategy:** sending it to QA1 saves a copy of the sections (`strategy_rounds`); QA and the client read that copy, and the sections can be changed only while the strategy is with the writer. The client approves it in their portal or asks for changes (a note is required); the team can record an answer given by email or phone (Client approvals: Edit). After changes, the revision goes straight back to the client. Once approved it's locked; "Start a new version" reopens it as version 2, 3… and the client keeps seeing the approved version until the new one is approved. Strategies that existed before stage 3 count as approved version 1, so portals kept showing them.
+- Onboarding itself has no QA step: the strategy written from it is what goes through QA.
+- **Monthly report:** one per client and month (SEO Hub → Reports, and a Reports tab on each client). Starting it saves that month's numbers against the month before: Search Console clicks, impressions and position, GA4 organic visits and key events, AIclicks visibility when there is any, Business Profile views, calls, directions and website clicks, and the SEO work that went live that month. The numbers can be updated until it goes to QA, then stay as they are. Mark writes the commentary; after Final QA it's in the client's portal (Reports), and whoever emails the client the link marks it as sent.
+- Both have a team-only History (`workflow_log`) and show in the QA queue next to deliverables. New page access row: Monthly reports (View / Edit).
+
 ### Next stages (not built yet)
 
-3. Onboarding and strategy (QA1 Mercy → QA2 Mark → Final QA Jaden → client approval → strategy locked) and the monthly SEO report (Mark's commentary → QA1 Darcy → QA2 Mark → Final QA Jaden → portal).
 4. Integrations: a bot API with one token per bot, live checks (QA3; a failure goes back to publishing), a DataForSEO backlinks page (paid links signed off by Jaden and Mark), the Business Profile audit and post scheduling once Google approves API access, a technical audit page with no QA.
 5. The workflow builder in section 6.

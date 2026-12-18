@@ -18,10 +18,11 @@ export const PAGES = [
   { key: 'images', label: 'Image library', levels: SIMPLE, hint: 'Each client’s photos. Edit: upload, tag and delete them.' },
   {
     key: 'qa', label: 'QA', levels: ['none', 'view', 'edit', 'signoff', 'edit_signoff'],
-    hint: 'The QA queue. Sign off: pass or send back, at the QA steps ticked on the person’s page. Edit: fix a deliverable while it’s in QA.',
+    hint: 'The QA queue. Sign off: pass or send back at the QA steps the person does (set on Workflows), for deliverables, strategies and monthly reports. Edit: fix a deliverable while it’s in QA.',
   },
   { key: 'approvals', label: 'Client approvals', levels: SIMPLE, hint: 'What’s waiting on the client. Edit: record the client’s answer when they reply by email or phone.' },
   { key: 'publishing', label: 'Publishing', levels: SIMPLE, hint: 'Approved work ready to go live. Edit: publish dates, live links, marking it scheduled and published.' },
+  { key: 'reports', label: 'Monthly reports', levels: SIMPLE, hint: 'The monthly SEO reports. Edit: start a month’s report, write the commentary, refresh its numbers and send it to QA.' },
   { key: 'analytics', label: 'Analytics', levels: SIMPLE, hint: 'Search Console, GA4 and Business Profile numbers. Edit: link a client’s accounts and pull now.' },
   { key: 'pipeline', label: 'Sales pipeline', levels: SIMPLE, hint: 'Deals and their contacts. Not in the SOP.' },
   { key: 'marketing', label: 'Marketing Hub', levels: ['none', 'edit'], hint: 'The whole Marketing Hub (deliverables, QA, leads, ads, reports), as it works today. Not split by page yet.' },
@@ -66,11 +67,11 @@ export function accessChanges(before: PageAccess | null | undefined, after: Page
 export const PRESETS: { key: string; label: string; who: string; access: PageAccess }[] = [
   {
     key: 'management', label: 'Management', who: 'Jaden, Mark, Bailey',
-    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', pipeline: 'edit', marketing: 'edit' },
+    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', pipeline: 'edit', marketing: 'edit' },
   },
   {
     key: 'client_comms', label: 'Client communication', who: 'Darcy',
-    access: { clients: 'view', onboarding: 'view', strategy: 'view', calendar: 'view', qa: 'signoff', approvals: 'edit', analytics: 'view' },
+    access: { clients: 'view', onboarding: 'view', strategy: 'view', calendar: 'view', qa: 'signoff', approvals: 'edit', analytics: 'view', reports: 'view' },
   },
   {
     key: 'content', label: 'Content and keywords', who: 'Mercy',
@@ -86,7 +87,7 @@ export const PRESETS: { key: string; label: string; who: string; access: PageAcc
   },
   {
     key: 'view', label: 'View only', who: 'Someone new',
-    access: { clients: 'view', onboarding: 'view', strategy: 'view', calendar: 'view', content: 'view', gbp: 'view', images: 'view', qa: 'view', approvals: 'view', publishing: 'view', analytics: 'view' },
+    access: { clients: 'view', onboarding: 'view', strategy: 'view', calendar: 'view', content: 'view', gbp: 'view', images: 'view', qa: 'view', approvals: 'view', publishing: 'view', analytics: 'view', reports: 'view' },
   },
 ]
 export const presetAccess = (key: unknown): PageAccess => ({ ...(PRESETS.find((p) => p.key === key) ?? PRESETS.find((p) => p.key === 'view')!).access })

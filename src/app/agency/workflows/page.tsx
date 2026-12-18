@@ -15,6 +15,9 @@ const TYPE: Record<string, string> = { work: 'Work', review: 'QA check', client:
 
 // the SEO workflows: their steps, who does each QA check, where a pass or a send-back goes, and the checklists.
 // Super admins only. Marketing deliverables aren't on a workflow yet (writer → Diego → client).
+// strategies and monthly reports have workflows too (stage 3), though they aren't deliverable types
+const kindLabel = (k: string) => ({ strategy: 'Strategies', report: 'Monthly reports' } as Record<string, string>)[k] ?? KIND_LABEL[k] ?? k
+
 export default async function Workflows() {
   await requireSuperAdminPage()
   const [all, team, lists] = await Promise.all([
@@ -34,10 +37,10 @@ export default async function Workflows() {
     <>
       <PageHead title="Workflows" />
       <div className="mb-5 grid max-w-[90ch] gap-1.5 text-sm text-muted">
-        <p className="m-0">The steps an SEO deliverable goes through. A QA check passes it to the next step or sends it back to the writer with a note. Passing or sending back takes <b className="text-ink">QA: Sign off</b> on Page access as well as being one of the step’s people.</p>
+        <p className="m-0">The steps SEO deliverables, strategies and monthly reports go through. A QA check passes it to the next step or sends it back to the writer with a note. Passing or sending back takes <b className="text-ink">QA: Sign off</b> on Page access as well as being one of the step’s people.</p>
         <p className="m-0">Clients who don’t approve SEO work skip the client step. Marketing deliverables keep their own order for now: writer → Diego → client.</p>
       </div>
-      {live.map((f) => <FlowPanel key={f.id} f={f} who={who} team={team.map((p) => ({ id: p.id, name: personName(p), signs: signs(p) }))} />)}
+      {live.map((f) => <FlowPanel key={f.id} f={f} who={who} same={(s) => live.every((g) => g.steps.every((x) => x.key !== s.key || x.stepType !== 'review' || JSON.stringify(x.owner) === JSON.stringify(s.owner)))} team={team.map((p) => ({ id: p.id, name: personName(p), signs: signs(p) }))} />)}
       {kinds.length > 0 && stages.length > 0 && (
         <section className="panel" id="checklists">
           <h2>Checklists</h2>
@@ -45,7 +48,7 @@ export default async function Workflows() {
           <div className="grid">
             {kinds.map((k) => (
               <details key={k} className="border-t border-line py-2.5">
-                <summary className="cursor-pointer"><b>{KIND_LABEL[k] ?? k}</b><span className="sm"> · {stages.map(([key, label]) => `${label}: ${items(k, key).length}`).join(' · ')}</span></summary>
+                <summary className="cursor-pointer"><b>{kindLabel(k)}</b><span className="sm"> · {stages.map(([key, label]) => `${label}: ${items(k, key).length}`).join(' · ')}</span></summary>
                 <div className="mt-3 grid gap-4 md:grid-cols-2">
                   {stages.map(([key, label]) => (
                     <form key={key} action={saveChecklist.bind(null, k, key)} className="grid content-start gap-2">
@@ -63,13 +66,13 @@ export default async function Workflows() {
   )
 }
 
-function FlowPanel({ f, who, team }: { f: Flow; who: (id: string) => string; team: { id: string; name: string; signs: boolean }[] }) {
+function FlowPanel({ f, who, same, team }: { f: Flow; who: (id: string) => string; same: (s: Flow['steps'][number]) => boolean; team: { id: string; name: string; signs: boolean }[] }) {
   const label = (id: string) => f.steps.find((s) => s.id === id)?.label ?? '?'
   return (
     <section className="panel mb-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="m-0">{f.name}</h2>
-        <span className="sm">{f.kinds.length ? f.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ') : 'Chosen when adding or editing a page, for one that’s already live'}{f.version > 1 ? ` · version ${f.version}` : ''}</span>
+        <span className="sm">{f.kinds.length ? f.kinds.map(kindLabel).join(', ') : 'Chosen when adding or editing a page, for one that’s already live'}{f.version > 1 ? ` · version ${f.version}` : ''}</span>
       </div>
       {f.description && <p className="sm mb-0">{f.description}</p>}
       <ol className="m-0 mt-3 grid list-none p-0">
@@ -91,7 +94,7 @@ function FlowPanel({ f, who, team }: { f: Flow; who: (id: string) => string; tea
                       <div className="grid gap-1.5 pl-6 sm:grid-cols-2">
                         {team.map((p) => <label key={p.id} className="chk"><input type="checkbox" name="user" value={p.id} defaultChecked={s.owner.users?.includes(p.id)} />{p.name}{!p.signs && <span className="font-normal text-muted"> (no QA sign-off yet)</span>}</label>)}
                       </div>
-                      <label className="chk"><input type="checkbox" name="everywhere" defaultChecked />The same for {s.label} on every workflow</label>
+                      <label className="chk"><input type="checkbox" name="everywhere" defaultChecked={same(s)} />The same for {s.label} on every workflow{!same(s) && <span className="font-normal text-muted"> (other workflows have other people for {s.label} now)</span>}</label>
                       <div><Submit className="btn btn-sm">Save</Submit></div>
                     </form>
                   </details>

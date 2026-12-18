@@ -8,6 +8,7 @@ export default async function SeoLayout({ children }: { children: React.ReactNod
     can(me, 'clients') && { href: '/seo', label: 'Clients', match: ['/seo', '/seo/clients', '/seo/items'] },
     can(me, 'qa') && { href: '/seo/qa', label: 'Quality Assurance' },
     can(me, 'publishing') && { href: '/seo/publishing', label: 'Publishing' },
+    can(me, 'reports') && { href: '/seo/reports', label: 'Reports' },
     isSuperAdmin(me) && { href: '/seo/tasks', label: 'Tasks' },
   ]
   return (

@@ -3,7 +3,8 @@ import { requirePage, can } from '@/lib/perm'
 import { queue, team } from '@/lib/seoData'
 import { flows, writersOf } from '@/lib/workflow'
 import { flowOf, stepOf, ownsStep, ownerText } from '@/lib/flow'
-import { QA_STAGES, addMonths, thisMonth, monthLabel, mParam, personName } from '@/lib/seo'
+import { QA_STAGES, addMonths, thisMonth, monthLabel, mParam, personName, when } from '@/lib/seo'
+import { docsAt } from '@/lib/docflow'
 import { PageHead } from '@/components/PageHead'
 import { AutoSubmit } from '@/components/Buttons'
 import { ByMonth } from '@/components/QueueTable'
@@ -16,7 +17,7 @@ export default async function QA({ searchParams }: { searchParams: Promise<SP> }
   const me = await requirePage('qa'), sp = await searchParams
   // checking takes QA: Sign off (and the QA step ticked on the person's page) and being one of the step's owners
   const signs = can(me, 'qa', 'signoff')
-  const [all, fl, people] = await Promise.all([queue(['peer_qa', 'internal_qa', 'final_qa', 'qa_failed']), flows(), team()])
+  const [all, fl, people, allDocs] = await Promise.all([queue(['peer_qa', 'internal_qa', 'final_qa', 'qa_failed']), flows(), team(), docsAt(['peer_qa', 'internal_qa', 'final_qa'])])
   const waiting = all.filter((r) => r.status !== 'qa_failed'), writers = await writersOf(waiting.map((r) => r.id), fl)
   const who = (id: string) => personName(people.find((p) => p.id === id)) || 'Someone'
   // null = this person can check it; otherwise who can
@@ -27,7 +28,14 @@ export default async function QA({ searchParams }: { searchParams: Promise<SP> }
     return [r.id, me.id === w && st.owner.rule === 'signoff_not_author' ? 'You sent it, so someone else checks it' : `For ${ownerText(st, who, w)}`]
   }))
   const inClient = (r: { clientSlug: string }) => !sp.c || r.clientSlug === sp.c
-  const mineAt = (status: string) => waiting.filter((r) => r.status === status && note.get(r.id) === null && inClient(r))
+  // strategies and monthly reports in QA (src/lib/docflow.ts), for people who can open them
+  const docs = allDocs.filter((d) => can(me, d.subject === 'strategy' ? 'strategy' : 'reports')).map((d) => {
+    const f = flowOf(fl, d), st = f && stepOf(f, d.status)
+    const note = !st ? 'Not on a workflow step' : signs && ownsStep(me, st, d.submittedBy) ? null
+      : me.id === d.submittedBy && st.owner.rule === 'signoff_not_author' ? 'You sent it, so someone else checks it' : `For ${ownerText(st, who, d.submittedBy)}`
+    return { ...d, note, step: st?.label ?? d.status }
+  })
+  const mineAt = (status: string) => [...waiting.filter((r) => r.status === status && note.get(r.id) === null && inClient(r)), ...docs.filter((d) => d.status === status && d.note === null && inClient(d))]
   const asked = OLD[sp.stage ?? ''] ?? sp.stage
   const stageOf = QA_STAGES.find(([k]) => k === asked)
   // with no stage picked: the first one with something this person can check
@@ -45,7 +53,8 @@ export default async function QA({ searchParams }: { searchParams: Promise<SP> }
   const months = [...new Set([...byClient.map((r) => r.period?.slice(0, 7) ?? ''), next])].filter(Boolean).sort()
   const clients = [...new Map(shown.map((r) => [r.clientSlug, r.clientName])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
   const link = (s: string) => { const p = new URLSearchParams({ stage: s }); if (sp.c) p.set('c', sp.c); if (sp.m) p.set('m', sp.m); return `/seo/qa?${p}` }
-  const count = (s: string) => waiting.filter((r) => r.status === s && inClient(r)).length
+  const count = (s: string) => waiting.filter((r) => r.status === s && inClient(r)).length + docs.filter((d) => d.status === s && inClient(d)).length
+  const docRows = docs.filter((d) => (!status || d.status === status) && inClient(d))
   const runQuery = status ? `run=${stage}&c=${encodeURIComponent(sp.c ?? '')}&m=${m}` : ''
   const label = QA_STAGES.find(([k]) => k === stage)?.[1]
   return (
@@ -67,9 +76,26 @@ export default async function QA({ searchParams }: { searchParams: Promise<SP> }
         </form>
         {runQuery && mine.length > 0 && <Link href={`/seo/items/${mine[0].id}?${runQuery}`} className="btn btn-primary">▶ Start ({mine.length})</Link>}
       </PageHead>
+      {docRows.length > 0 && (
+        <section className="mb-6">
+          <h2 className="mb-3">Strategies and monthly reports ({docRows.length})</h2>
+          <div className="panel overflow-x-auto p-0"><table className="table">
+            <thead><tr><th>Client</th><th>What</th>{!status && <th>Step</th>}<th>Sent to QA</th><th /></tr></thead>
+            <tbody>{docRows.map((d) => (
+              <tr key={d.id}>
+                <td>{d.clientName}</td>
+                <td><Link href={d.href} className="font-semibold text-orange-soft">{d.name}</Link>{d.note && <div className="sm">{d.note}</div>}</td>
+                {!status && <td><span className="pill pill-orange">{d.step}</span></td>}
+                <td className="sm">{d.submittedAt ? when(d.submittedAt) : '—'}</td>
+                <td className="text-right"><Link href={d.href} className={`btn btn-sm ${d.note ? '' : 'btn-primary'}`}>{d.note ? 'Open' : 'Check it'}</Link></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      )}
       {status && rows.length > 0 && mine.length < rows.length && <p className="sm -mt-2 mb-4">{mine.length ? `${rows.length - mine.length} of these are for someone else.` : 'These are for someone else to check.'} You can open them to read.</p>}
-      {rows.length ? <ByMonth rows={rows} showStage={!status || rows.some((r) => r.note)} run={runQuery} />
-        : <p className="panel text-center text-muted">Nothing waiting for {label ?? 'QA'}{m ? ` in ${monthLabel(`${m}-01`)}` : ''}.</p>}
+      {rows.length ? <>{docRows.length > 0 && <h2 className="mb-3">Deliverables</h2>}<ByMonth rows={rows} showStage={!status || rows.some((r) => r.note)} run={runQuery} /></>
+        : <p className="panel text-center text-muted">No deliverables waiting for {label ?? 'QA'}{m ? ` in ${monthLabel(`${m}-01`)}` : ''}.</p>}
       {(stage === 'qa1' || stage === 'all') && failed.length > 0 && <section className="mt-8"><h2 className="mb-3">Sent back to writers ({failed.length})</h2><ByMonth rows={failed} showStage={false} run="" /></section>}
     </>
   )
