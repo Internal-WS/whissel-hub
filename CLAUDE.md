@@ -4,7 +4,8 @@ The agency's internal hub plus a client portal. Read `README.md` first for the l
 
 ## Stack
 Next.js 15 (App Router, TypeScript, server actions), PostgreSQL with Drizzle, NextAuth 5 (username and password, JWT
-sessions), Tiptap 3 (article editor), files on disk or in S3, Sentry (optional), Tailwind 4, pnpm. No Supabase.
+sessions), Tiptap 3 (article editor), files on disk or in S3, Sentry (optional), Tailwind 4, pnpm, the MCP SDK (the
+Claude and Grok connector). No Supabase.
 Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the server.
 
 ## Commands
@@ -42,6 +43,12 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   `workflow_log` (their History). Actions in `src/actions/docs.ts`, the status panel and History entries in
   `src/components/DocFlow.tsx`, the report itself in `src/components/ReportView.tsx` (team and portal).
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
+- The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
+  sign-in. `src/lib/oauth.ts`: app registration, the Allow page's checks (`src/app/oauth/authorize`), codes and tokens
+  (tables `oauth_clients`, `oauth_codes`, `app_connections`, migration 0017; only sha256 hashes stored) and `callerOf`,
+  which turns a token into the person (`meById` in `perm.ts`). `src/lib/connector.ts`: the tools. What a bot saves is
+  logged with `item_events.via` = the app and `status_log.via` = `app:Claude`, shown as "Name, using Claude". People
+  disconnect on Your account; super admins on the person's Users page.
 - `src/lib/access.ts`: page access. The pages, levels (none, view, edit, sign off, edit + sign off), presets, and
   `itemRights` (what someone may do to one deliverable). Plain module (no server-only), also used by scripts and the seed.
   Super admins set it in **Agency Hub → Users → Page access** (`users.page_access`).
@@ -84,6 +91,12 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   `maxRequestBodySize: 'none'`).
 - Lead intake (`/api/leads?c=<slug>&k=<key>`) checks the client's secret key with a constant-time compare and flags spam rather than dropping it.
 - CSV downloads guard against spreadsheet formulas (cells starting with `= + - @`).
+- **The connector never does more than the person could in the hub.** Every `/mcp` request goes through `callerOf`
+  (token valid, login active, same `session_version`, Claude and Grok connector access), and every tool checks page
+  access and `itemRights` like the hub's own actions. Bots can't send work to QA, pass QA, approve, publish to websites
+  or add images; drafts change only while the deliverable is with the writer (`SUBMIT_FROM`); status moves still go
+  through `moveItem`. Articles from bots go through `sanitizeDoc` + `storedArticle`. Codes, tokens and app secrets are
+  stored only as hashes and never logged.
 
 ## Style
 - Plain, short UI text in Canadian English. Times in America/Toronto.
@@ -104,6 +117,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - **Strategy and monthly report QA (stage 3):** workflows 4 (Strategy) and 5 (Monthly report) with their own checklists
   (kinds `strategy` and `report` in `qa_checklists`). Strategies that existed before count as approved (version 1), so
   portals kept showing them. Onboarding itself has no QA: the strategy written from it does. New page: Monthly reports.
+- **Claude and Grok connector:** the team's bots stay in Claude's and Grok's own apps (no AI API, nothing for the hub to
+  pay) and save into the hub through a connector instead of the Google Sheet. Each person connects their own app and
+  signs in on the hub's page; the bot works as them. Access is a page-access row, off except for super admins (View: read,
+  Edit: save, within their other page access). SEO deliverables only. Bots write ordinary Markdown (`##` sections); the
+  connector shifts headings to the hub's (`#` = H2) and leaves out a top `#` title and outside images.
 - **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
 - **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
   (`content`), so the imports and the AI check keep working; one renderer everywhere.
@@ -116,6 +134,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
    on Google approving API access). Still to add: AIclicks, TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages and Analytics, search volume on the Plan page).
 3. Meta and Google lead-form webhooks (website forms already work).
 4. The connection for Grok and the writer to publish to WordPress.
+   The Claude and Grok connector is built (`docs/connector.md`): turn it on per person in Page access, check Grok's
+   sign-in on the public address (its return address isn't documented: `CONNECTOR_REDIRECT_HOSTS`), then turn the Sheets
+   import off (`SHEETS_SYNC`) once every bot saves through it.
 5. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
    `pnpm storage:to-s3`), and the Sentry DSN. Until files move to S3, back up `UPLOADS_DIR` with the database.
 6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): integrations (stage 4), the workflow builder (stage 5).

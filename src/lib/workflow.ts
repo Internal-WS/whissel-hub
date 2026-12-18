@@ -63,8 +63,9 @@ export async function writersOf(itemIds: string[], all: Flow[]) {
   return out
 }
 
-// a team member moving an item by hand (start drafting, needs an image, pull back, mark published…)
-export async function moveItem(me: Me, id: string, to: string) {
+// a team member moving an item by hand (start drafting, needs an image, pull back, mark published…).
+// `via` is 'app:Claude' (or another app) when it comes through the connector, so the History says so.
+export async function moveItem(me: Me, id: string, to: string, via = 'team') {
   if (!me.agencyRole) no('Only the team can do that.')
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
@@ -72,7 +73,7 @@ export async function moveItem(me: Me, id: string, to: string) {
     // page access: publishing moves need Publishing: Edit, every other move Edit on the deliverable's page
     if (!canMove(itemRights(me, it.kind, it.status), to)) no(PUBLISH_MOVES.includes(to) ? 'That step needs Publishing: Edit. A super admin can change your access.' : 'Moving it needs Edit on this kind of deliverable. A super admin can change your access.')
     if (to === 'published' && it.kind !== 'gbp' && !it.liveUrl) no('Add the live URL before marking it published.')
-    await setStatus(tx, it, to, me, 'team')
+    await setStatus(tx, it, to, me, via)
     return it
   })
 }

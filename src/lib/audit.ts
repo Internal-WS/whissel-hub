@@ -1,5 +1,5 @@
-// The account audit log: who made, changed, locked or removed whose login, and who changed a workflow's QA people or
-// checklists. Shown to super admins on each person's page (workflow changes on the page of the person who made them).
+// The account audit log: who made, changed, locked or removed whose login, who connected or disconnected Claude or Grok,
+// and who changed a workflow's QA people or checklists. Shown to super admins on each person's page (workflow changes on the page of the person who made them).
 // Never put a password (or anything like one) in `details`.
 import 'server-only'
 import { db } from '@/db'
@@ -20,4 +20,5 @@ export const AUDIT_LABEL: Record<string, string> = {
   'user.unlock': 'Unlocked', 'user.signout_all': 'Signed out everywhere', 'user.deactivate': 'Deactivated', 'user.reactivate': 'Reactivated',
   'user.delete': 'Deleted', 'user.access_add': 'Given portal access', 'user.access_role': 'Portal access changed', 'user.access_remove': 'Portal access removed', 'user.page_access': 'Page access changed',
   'workflow.owner': 'Changed who does a QA check', 'workflow.checklist': 'Changed a QA checklist',
+  'app.connect': 'Connected an app', 'app.disconnect': 'Disconnected an app',
 }

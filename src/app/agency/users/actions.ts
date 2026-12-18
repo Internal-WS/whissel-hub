@@ -11,6 +11,7 @@ import { requireSuperAdmin, userColumns, type User } from '@/lib/perm'
 import { PRESETS, PAGES, presetAccess, cleanAccess, accessChanges } from '@/lib/access'
 import { withFlash } from '@/lib/flash'
 import { audit } from '@/lib/audit'
+import { endConnection, liveConnections } from '@/lib/oauth'
 import { hashPassword } from '@/lib/password'
 import { passwordProblem } from '@/lib/loginRules'
 import {
@@ -128,6 +129,17 @@ export async function signOutEverywhere(id: string) {
   await db.update(users).set({ sessionVersion: sql`${users.sessionVersion} + 1` }).where(eq(users.id, id))
   await audit(me, 'user.signout_all', u)
   done(page(id), 'Signed out on every device')
+}
+
+// ending someone's connection from Claude or Grok (src/lib/oauth.ts)
+export async function disconnectUserApp(id: string, connectionId: string) {
+  const me = await requireSuperAdmin()
+  const u = await target(id)
+  const c = (await liveConnections(u)).find((x) => x.id === connectionId)
+  if (!c) fail(page(id), 'That connection has already ended.')
+  await endConnection(c!.id, me.id, 'Disconnected by a super admin')
+  await audit(me, 'app.disconnect', u, { app: c!.app })
+  done(page(id), `${c!.app} disconnected`)
 }
 
 export async function setActive(id: string, active: boolean) {

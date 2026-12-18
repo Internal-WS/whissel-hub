@@ -9,7 +9,7 @@ import { queue } from '@/lib/seoData'
 import { canUndo, flows, writersOf } from '@/lib/workflow'
 import { flowOf, flowChoices, stepOf, follow, submitTo, ownsStep, ownerText, writerOf, workStatuses } from '@/lib/flow'
 import { shortDay, longDay, shortUrl } from '@/lib/format'
-import { HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
+import { HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, INDEX_LABEL, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
 import { StatusPill, IndexPill, Stepper, Serp, Ext } from '@/components/seo'
 import { History, type HistoryEntry } from '@/components/History'
 import { MarketingView } from '@/components/MarketingView'
@@ -280,11 +280,14 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
 }): HistoryEntry[] {
   const label = (s: string) => statusLabel(s, i.kind)
   const by = (e: { byUser: string | null; byName?: string | null }) => (e.byUser ? who(e.byUser) : e.byName ?? null)
+  // done through the connector (src/lib/connector.ts): "Alex, using Claude"
+  const using = (name: string | null, app: string | null | undefined) => (app ? `${name ?? 'Someone'}, using ${app}` : name)
   const out: HistoryEntry[] = events.map((e) => {
     const f = e.fields ?? []
     const text = e.type === 'created' ? (e.byName ? `Imported from ${e.byName}` : e.note === 'Monthly plan' ? 'Added in the monthly plan' : e.note ? `Added, on ${e.note}` : 'Added')
       : e.type === 'edited' && f.length === 1 && f[0] === 'Publish date' && e.note ? (e.note === 'removed' ? 'Removed the publish date' : `Set the publish date to ${longDay(e.note)}`)
       : e.type === 'edited' && f.length === 1 && f[0] === 'Month' && e.note?.startsWith('Moved to ') ? `Moved to ${monthLabel(`${e.note.slice(9)}-01`)}`
+      : e.type === 'edited' && f.length === 1 && f[0] === 'Indexing' && e.note ? `Indexing set to ${(INDEX_LABEL[e.note] ?? e.note).toLowerCase()}`
       : e.type === 'edited' ? `Changed ${listOf(f.map(lower))}`
       : e.type === 'note' ? 'Note'
       : e.type === 'image_added' ? `Added an image${e.note ? `: ${e.note}` : ''}`
@@ -293,7 +296,7 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
       : e.type === 'file_removed' ? `Removed the attachment ${e.note ?? ''}`.trim()
       : e.type === 'live_url' ? `Live URL set to ${shortUrl(e.note)}`
       : e.type === 'workflow' ? `Moved to the ${e.note} workflow` : e.type
-    return { at: e.createdAt, text, who: by(e), detail: e.type === 'note' ? e.note : null, tone: e.type === 'note' ? 'note' : null }
+    return { at: e.createdAt, text, who: using(by(e), e.via), detail: e.type === 'note' ? e.note : null, tone: e.type === 'note' ? 'note' : null }
   })
   for (const e of log) {
     // a QA or client decision shows as its review below; one that was taken back shows here, struck out
@@ -304,7 +307,7 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
       : from && ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested'].includes(from) && ['peer_qa', 'internal_qa', 'final_qa'].includes(to) ? `Sent to ${label(to)}`
       : from === 'changes_requested' && to === 'client_review' ? 'Sent the revision to the client'
       : `Moved from ${from ? label(from) : 'nothing'} to ${label(to)}`
-    out.push({ at: e.createdAt, text, who: e.via === 'sheets' ? 'Google Sheets' : e.byUser ? who(e.byUser) : null, undone: e.undone })
+    out.push({ at: e.createdAt, text, who: e.via === 'sheets' ? 'Google Sheets' : e.byUser ? using(who(e.byUser), e.via?.startsWith('app:') ? e.via.slice(4) : null) : null, undone: e.undone })
   }
   for (const q of qas) {
     const ticks = Object.keys(q.checklist ?? {}).length

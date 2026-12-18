@@ -1,0 +1,385 @@
+// The tools Claude and Grok get through the hub's connector (/mcp, docs/connector.md). Each request comes from one person
+// (src/lib/oauth.ts), and every tool checks their page access the way the hub's own pages and actions do:
+// - the connector itself (Claude and Grok connector): View to read, Edit to save anything
+// - then the page the work belongs to: itemRights for deliverables, Content calendar to plan, Publishing for live links
+// Bots can't pass QA, approve, send work on to QA or publish to websites. What they save shows in the History as
+// "Name, using Claude". SEO deliverables only: the Marketing Hub stays out for now.
+import 'server-only'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import * as Sentry from '@sentry/nextjs'
+import { z } from 'zod'
+import { and, asc, desc, eq, ilike, inArray, max, or, sql, type SQL } from 'drizzle-orm'
+import { db } from '@/db'
+import { approvals, clients, contentImages, contentItems, qaReviews, type ContentType } from '@/db/schema'
+import { can, itemPage, itemRights, type Me } from './perm'
+import { PAGES } from './access'
+import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
+import { INDEX_LABEL, KIND_PATH, SUBMIT_FROM, itemHref, normKw, personName, qaStage, statusLabel, typesFor, words } from './seo'
+import { imageOk, markdownToDoc, sanitizeDoc, storedArticle, type ImageScope } from './article'
+import { WorkflowError, moveItem } from './workflow'
+import { changedFields, fieldLabel, logEvent, logEvents } from './events'
+import { hubBase } from './oauth'
+
+class Refused extends Error {}
+function no(msg: string): never { throw new Refused(msg) }
+
+type Out = { content: { type: 'text'; text: string }[]; isError?: boolean }
+// a tool's answer as JSON text; a rule it breaks comes back as a plain message, anything else as a general one
+async function run(fn: () => Promise<unknown>): Promise<Out> {
+  try {
+    return { content: [{ type: 'text', text: JSON.stringify(await fn(), null, 1) }] }
+  } catch (e) {
+    if (e instanceof Refused || e instanceof WorkflowError) return { content: [{ type: 'text', text: e.message }], isError: true }
+    console.error('[connector] a tool failed', e)
+    Sentry.captureException(e)
+    return { content: [{ type: 'text', text: 'Something went wrong in the hub. Try again in a minute; if it keeps happening, tell a Whissel super admin.' }], isError: true }
+  }
+}
+
+const STAGES: Record<string, string[]> = {
+  to_write: SUBMIT_FROM, in_qa: ['peer_qa', 'internal_qa', 'final_qa'], with_client: ['client_review'], approved: ['approved', 'scheduled'], live: ['published', 'optimized'],
+}
+const READY = ['approved', 'scheduled', 'published', 'optimized']
+const SEES_WORK = ['clients', 'calendar', 'content', 'gbp', 'qa', 'approvals', 'publishing'] as const
+const pageLabel = (key: string) => PAGES.find((p) => p.key === key)?.label ?? key
+const link = (it: { id: string; kind: string }) => `${hubBase()}${itemHref(it)}`
+const month = (period: string | null) => period?.slice(0, 7) ?? null
+const isoDay = (d: Date) => d.toISOString().slice(0, 10)
+const id = z.string().max(64).describe('The deliverable’s id, from list_deliverables')
+
+type ClientRow = { id: string; slug: string; name: string; website: string | null; contentTypes: ContentType[] }
+
+// Markdown at the connector's edge. Bots write ordinary Markdown (## sections, ### sub-sections, the title as the page's H1
+// and so not in the article); the hub stores the editor's headings one # shorter (# = H2, src/lib/article.ts).
+const HEADING = /^(#{1,6})(\s+.*)$/
+const fromHub = (md: string | null) => md && md.split('\n').map((l) => { const h = HEADING.exec(l); return h ? '#'.repeat(Math.min(6, h[1].length + 1)) + h[2] : l }).join('\n')
+// …and back: a # heading at the very top is the title, so it's left out; images that aren't already the hub's are left out
+// too (they're added in the hub, from the client's photo library)
+function toHub(md: string, scope: ImageScope) {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n'), first = lines.findIndex((l) => l.trim())
+  const titleDropped = first >= 0 && /^#\s+\S/.test(lines[first])
+  if (titleDropped) lines.splice(first, 1)
+  let images = 0
+  const out = lines.map((l) => { const h = HEADING.exec(l); return h ? '#'.repeat(Math.max(1, h[1].length - 1)) + h[2] : l }).join('\n')
+    .replace(/!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (all, _alt, src) => (imageOk(src, scope) ? all : (images++, '')))
+  return { md: out, images, titleDropped }
+}
+
+const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' SEO deliverables (blogs, service, location and other pages, GBP posts). You're working as the person who connected you, with their access.
+- Finding work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, brief, QA or client feedback and the current article.
+- Saving work: save_draft puts the article (ordinary Markdown: ## for sections, ### for sub-sections, no title heading), meta title, meta description and URL slug on a deliverable while it's with the writer. Saving doesn't send it to QA: the person checks it in the hub, adds images and sends it on.
+- After it's live: save_live_url, and record_indexing once you've checked Google.
+- add_note leaves a team-only note in the deliverable's History; add_deliverables adds planned work to a month.
+- You can't pass QA, approve, publish to websites or add images. Everything you save is marked as done through you in the History. Clients never see the History or notes.`
+
+// the hub's tools for one person, as one MCP server. `app` is "Claude", "Grok" or the app's host.
+export function hubServer(me: Me, app: string) {
+  const server = new McpServer({ name: 'whissel-hub', title: 'Whissel Hub', version: '1.0.0' }, { instructions: INSTRUCTIONS })
+  const via = `app:${app}`
+
+  function needs(level: 'view' | 'edit') {
+    if (can(me, 'connector', level)) return
+    no(level === 'edit' ? 'Your connector access is View, so I can read the hub but not change anything. A super admin can change it in Page access.' : 'Your login can’t use the connector. A super admin can turn it on in Page access.')
+  }
+
+  async function clientBy(ref: string): Promise<ClientRow> {
+    const r = ref.trim().toLowerCase()
+    if (!r) no('Say which client (its slug or name).')
+    const all = await db.select({ id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes }).from(clients).where(eq(clients.active, true))
+    const exact = all.find((c) => c.slug.toLowerCase() === r || c.name.toLowerCase() === r)
+    if (exact) return exact
+    const some = all.filter((c) => c.name.toLowerCase().includes(r) || c.slug.toLowerCase().includes(r))
+    if (some.length === 1) return some[0]
+    no(some.length ? `More than one client matches “${ref}”: ${some.map((c) => `${c.name} (${c.slug})`).join(', ')}. Use the slug.` : `No active client matches “${ref}”. list_clients shows them all.`)
+  }
+
+  // a type by its key ("blog"), its address ("blogs") or its name ("Blogs", or the client's own name for it)
+  function kindBy(type: string, c: ClientRow, own: boolean): string {
+    const s = type.trim().toLowerCase(), mine = typesFor(c, 'seo')
+    const pool = own ? mine.map((t) => t.kind) : SEO_KINDS
+    const hit = pool.find((k) => {
+      const t = mine.find((x) => x.kind === k)
+      return [k, KIND_PATH[k], KIND_LABEL[k], t?.label, t?.one, t?.short].some((n) => n && n.toLowerCase() === s)
+    })
+    if (hit) return hit
+    no(`${c.name} has no type called “${type}”. Its types: ${mine.map((t) => `${t.kind} (${t.label})`).join(', ') || 'none set up yet'}.`)
+  }
+  const typeName = (c: ClientRow, kind: string) => typesFor(c, 'seo').find((t) => t.kind === kind)?.label ?? KIND_LABEL[kind] ?? kind
+
+  // a deliverable this person can open (one they can't is "not found", as in the hub)
+  async function item(itemId: string) {
+    if (!z.uuid().safeParse(itemId).success) no('That isn’t a deliverable id. list_deliverables gives each one’s id.')
+    const [row] = await db.select({ it: contentItems, client: { id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes } })
+      .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId)).where(eq(contentItems.id, itemId)).limit(1)
+    if (!row || !SEO_KINDS.includes(row.it.kind) || !itemRights(me, row.it.kind, row.it.status).open) no('No deliverable has that id.')
+    return { ...row, rights: itemRights(me, row.it.kind, row.it.status) }
+  }
+  const editNeed = (kind: string) => `${pageLabel(itemPage(kind))}: Edit`
+
+  // ───────────────────────────── reading
+  server.registerTool('list_clients', {
+    title: 'List clients',
+    description: 'The agency’s active clients: slug (use it in the other tools), name, website, and the SEO deliverable types each one gets every month. Also says who you’re signed in as and whether the connector can save or only read.',
+    inputSchema: { search: z.string().max(100).optional().describe('Part of a client’s name, to narrow the list') },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, ({ search }) => run(async () => {
+    needs('view')
+    if (!SEES_WORK.some((p) => can(me, p))) no('Your page access doesn’t include any client work yet. A super admin can change it.')
+    const s = search?.trim().toLowerCase()
+    const rows = await db.select({ id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes }).from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name))
+    return {
+      signed_in_as: personName(me), connector: can(me, 'connector', 'edit') ? 'read and save' : 'read only',
+      clients: rows.filter((c) => !s || c.name.toLowerCase().includes(s) || c.slug.includes(s)).map((c) => ({
+        slug: c.slug, name: c.name, website: c.website, types: typesFor(c, 'seo').map((t) => ({ type: t.kind, name: t.label, per_month: t.target || null })),
+      })),
+    }
+  }))
+
+  server.registerTool('list_deliverables', {
+    title: 'List a client’s deliverables',
+    description: 'A client’s SEO deliverables, newest month first: id, type, month, keyword, title, status, whether it has an article yet, live URL and a link to it in the hub. Filter by month, type, stage or a word in the keyword or title.',
+    inputSchema: {
+      client: z.string().min(1).max(100).describe('The client’s slug or name'),
+      month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('YYYY-MM. Leave it out for every month'),
+      type: z.string().max(60).optional().describe('A type such as blog, service, location or gbp (list_clients shows each client’s types)'),
+      stage: z.enum(['to_write', 'in_qa', 'with_client', 'approved', 'live', 'all']).optional()
+        .describe('to_write: with the writer (planned, drafting or sent back); in_qa; with_client; approved: ready to publish; live: published. Default all'),
+      search: z.string().max(100).optional().describe('Part of the keyword or title'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('view')
+    const c = await clientBy(a.client)
+    const where: SQL[] = [eq(contentItems.clientId, c.id), inArray(contentItems.kind, a.type ? [kindBy(a.type, c, false)] : SEO_KINDS)]
+    if (a.month) where.push(eq(contentItems.period, `${a.month}-01`))
+    if (a.stage && a.stage !== 'all') where.push(inArray(contentItems.status, STAGES[a.stage]))
+    const q = a.search?.trim().replace(/[%_\\]/g, '')
+    if (q) where.push(or(ilike(contentItems.keyword, `%${q}%`), ilike(contentItems.title, `%${q}%`), ilike(contentItems.body, `%${q}%`))!)
+    const rows = (await db.select({
+      id: contentItems.id, kind: contentItems.kind, status: contentItems.status, period: contentItems.period, slot: contentItems.slot, keyword: contentItems.keyword,
+      title: contentItems.title, body: contentItems.body, publishDate: contentItems.publishDate, liveUrl: contentItems.liveUrl, indexStatus: contentItems.indexStatus,
+      article: sql<boolean>`coalesce(length(${contentItems.content}), 0) > 0`,
+    }).from(contentItems).where(and(...where)).orderBy(desc(contentItems.period), asc(contentItems.kind), asc(contentItems.slot), asc(contentItems.keyword)).limit(301))
+      .filter((r) => itemRights(me, r.kind, r.status).open)
+    return {
+      client: c.name, count: Math.min(rows.length, 300), ...(rows.length > 300 ? { more: 'Only the first 300 are listed: narrow it by month, type or stage.' } : {}),
+      deliverables: rows.slice(0, 300).map((r) => ({
+        id: r.id, type: typeName(c, r.kind), month: month(r.period),
+        ...(r.kind === 'gbp' ? { post: `#${r.slot ?? '?'}${r.body ? `: ${r.body.slice(0, 80)}` : ''}` } : { keyword: r.keyword, title: r.title, has_article: r.article }),
+        status: statusLabel(r.status, r.kind), publish_date: r.publishDate, live_url: r.liveUrl, ...(r.liveUrl ? { indexing: INDEX_LABEL[r.indexStatus] ?? r.indexStatus } : {}), link: link(r),
+      })),
+    }
+  }))
+
+  server.registerTool('get_deliverable', {
+    title: 'Get a deliverable',
+    description: 'One deliverable in full: client, type, keyword, title, brief, the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
+    inputSchema: { id },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('view')
+    const { it, client, rights } = await item(a.id)
+    const [qa, asks, [images]] = await Promise.all([
+      db.select({ stage: qaReviews.stage, passed: qaReviews.passed, comment: qaReviews.comment, at: qaReviews.createdAt }).from(qaReviews).where(eq(qaReviews.itemId, it.id)).orderBy(desc(qaReviews.createdAt)).limit(5),
+      db.select({ decision: approvals.decision, comment: approvals.comment, at: approvals.createdAt }).from(approvals).where(eq(approvals.itemId, it.id)).orderBy(desc(approvals.createdAt)).limit(5),
+      db.select({ n: sql<number>`count(*)::int` }).from(contentImages).where(eq(contentImages.itemId, it.id)),
+    ])
+    const gbp = it.kind === 'gbp', saves = can(me, 'connector', 'edit'), writing = SUBMIT_FROM.includes(it.status)
+    return {
+      id: it.id, client: { name: client.name, slug: client.slug, website: client.website }, type: typeName(client, it.kind), month: month(it.period),
+      status: statusLabel(it.status, it.kind), with_the_writer: writing,
+      ...(gbp ? { post_copy: it.body, button: it.cta, post_type: it.category } : {
+        keyword: it.keyword, title: it.title, category: it.category, brief: it.body,
+        article_markdown: fromHub(it.content), article_words: words(it.content), meta_title: it.metaTitle, meta_description: it.metaDescription, url_slug: it.urlSlug,
+      }),
+      linked_page: it.linkedUrl, doc_link: it.docUrl, images_in_hub: images?.n ?? 0, publish_date: it.publishDate,
+      live_url: it.liveUrl, ...(it.liveUrl ? { indexing: INDEX_LABEL[it.indexStatus] ?? it.indexStatus } : {}),
+      qa_feedback: qa.filter((q) => !q.passed && q.comment).map((q) => ({ step: qaStage(q.stage)?.[1] ?? q.stage, note: q.comment, on: isoDay(q.at) })),
+      client_feedback: asks.filter((x) => x.decision !== 'approved' && x.comment).map((x) => ({ note: x.comment, on: isoDay(x.at) })),
+      you_can: {
+        save_draft: saves && rights.edit && writing,
+        save_live_url: saves && !gbp && (rights.publish || rights.edit) && READY.includes(it.status),
+        mark_published: saves && !gbp && rights.publish && ['approved', 'scheduled'].includes(it.status),
+        record_indexing: saves && (rights.publish || rights.edit) && !!it.liveUrl,
+        add_note: saves && rights.comment,
+      },
+      link: link(it),
+    }
+  }))
+
+  // ───────────────────────────── saving
+  server.registerTool('add_deliverables', {
+    title: 'Add deliverables to a month',
+    description: 'Adds planned deliverables of one type to a client’s month, one per keyword (GBP posts: one per post idea). For SEO pages, keywords this client already has are skipped. Needs Content calendar: Edit, or Edit on that kind of deliverable.',
+    inputSchema: {
+      client: z.string().min(1).max(100).describe('The client’s slug or name'),
+      month: z.string().regex(/^\d{4}-\d{2}$/).describe('YYYY-MM'),
+      type: z.string().min(1).max(60).describe('One of the client’s types (list_clients), such as blog or service'),
+      items: z.array(z.object({
+        keyword: z.string().min(1).max(200).describe('The target keyword (GBP posts: the post idea)'),
+        title: z.string().max(300).optional().describe('A working title'),
+      })).min(1).max(50),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('edit')
+    const c = await clientBy(a.client), kind = kindBy(a.type, c, true)
+    if (!can(me, 'calendar', 'edit') && !can(me, itemPage(kind), 'edit')) no(`Adding deliverables needs Content calendar: Edit or ${editNeed(kind)}. A super admin can change your Page access.`)
+    const period = `${a.month}-01`, gbp = kind === 'gbp'
+    const used = new Set(gbp ? [] : (await db.select({ k: contentItems.keyword }).from(contentItems).where(eq(contentItems.clientId, c.id))).map((r) => normKw(r.k)).filter(Boolean))
+    let slot = gbp ? ((await db.select({ s: max(contentItems.slot) }).from(contentItems).where(and(eq(contentItems.clientId, c.id), eq(contentItems.kind, 'gbp'), eq(contentItems.period, period))))[0]?.s ?? 0) : 0
+    const rows: (typeof contentItems.$inferInsert)[] = [], skipped: string[] = []
+    for (const x of a.items) {
+      const keyword = x.keyword.trim(), title = x.title?.trim() || null
+      if (!keyword) continue
+      if (!gbp && used.has(normKw(keyword))) { skipped.push(keyword); continue }
+      used.add(normKw(keyword))
+      rows.push(gbp ? { clientId: c.id, kind, period, slot: ++slot, body: title ? `${keyword}\n\n${title}` : keyword, createdBy: me.id }
+        : { clientId: c.id, kind, period, keyword, title, createdBy: me.id })
+    }
+    if (!rows.length) no(skipped.length ? `${c.name} already has every one of those keywords.` : 'Nothing to add.')
+    const added = await db.transaction(async (tx) => {
+      const made = await tx.insert(contentItems).values(rows).returning({ id: contentItems.id, kind: contentItems.kind, keyword: contentItems.keyword, title: contentItems.title, slot: contentItems.slot })
+      await logEvents(tx, made.map((r) => ({ itemId: r.id, type: 'created', byUser: me.id, via: app })))
+      return made
+    })
+    return {
+      added: added.map((r) => ({ id: r.id, ...(gbp ? { post: `#${r.slot}` } : { keyword: r.keyword, title: r.title }), link: link(r) })),
+      ...(skipped.length ? { skipped_already_used: skipped } : {}),
+    }
+  }))
+
+  server.registerTool('save_draft', {
+    title: 'Save a draft',
+    description: 'Saves writing on a deliverable while it’s with the writer (planned, drafting, or sent back by QA or the client): the article as Markdown, meta title, meta description, URL slug, title, keyword, category; for GBP posts the post copy and button. Fields left out stay as they are. Images in the Markdown are left out (add them in the hub). Replacing an article that’s already there needs replace_article. It doesn’t send the work to QA: the person checks it in the hub and sends it on.',
+    inputSchema: {
+      id,
+      article_markdown: z.string().max(400_000).optional().describe('The whole article in ordinary Markdown: ## for sections (H2), ### for sub-sections, paragraphs, lists, links, bold, tables. Leave the title out: it’s the page’s H1'),
+      replace_article: z.boolean().optional().describe('true to replace an article it already has (check with the person first)'),
+      meta_title: z.string().max(300).optional(),
+      meta_description: z.string().max(1000).optional(),
+      url_slug: z.string().max(200).optional().describe('Lowercase words joined by hyphens'),
+      title: z.string().max(300).optional(),
+      keyword: z.string().max(200).optional(),
+      category: z.string().max(120).optional(),
+      post_copy: z.string().max(5000).optional().describe('GBP posts only: the post text'),
+      button: z.string().max(120).optional().describe('GBP posts only: the button'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('edit')
+    const { it, client, rights } = await item(a.id)
+    if (!rights.edit) no(`Changing a ${typeName(client, it.kind).toLowerCase()} deliverable needs ${editNeed(it.kind)}. A super admin can change your Page access.`)
+    if (!SUBMIT_FROM.includes(it.status)) no(`It’s at ${statusLabel(it.status, it.kind)} now, so it can only be changed in the hub (QA can send it back to the writer).`)
+    const gbp = it.kind === 'gbp'
+    if (gbp && [a.article_markdown, a.meta_title, a.meta_description, a.url_slug, a.title, a.keyword].some((v) => v !== undefined)) no('GBP posts have post_copy, button and category, not an article.')
+    if (!gbp && (a.post_copy !== undefined || a.button !== undefined)) no('post_copy and button are only for GBP posts.')
+    const f: Partial<typeof contentItems.$inferInsert> = {}
+    const text = (v: string | undefined) => (v === undefined ? undefined : v.trim() || null)
+    let left = { images: 0, titleDropped: false }
+    if (a.article_markdown !== undefined) {
+      const scope = { clientId: it.clientId, itemId: it.id }, hub = toHub(a.article_markdown, scope)
+      const next = hub.md.trim() ? storedArticle(sanitizeDoc(markdownToDoc(hub.md), scope)) : { content: null, contentJson: null }
+      if ((it.content ?? '').trim() && (next.content ?? '') !== it.content && !a.replace_article) no(`It already has an article (${words(it.content)} words). Check with the person, then send replace_article: true to replace it.`)
+      Object.assign(f, next)
+      left = hub
+    }
+    if (a.meta_title !== undefined) f.metaTitle = text(a.meta_title)
+    if (a.meta_description !== undefined) f.metaDescription = text(a.meta_description)
+    if (a.url_slug !== undefined) f.urlSlug = a.url_slug.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || null
+    if (a.title !== undefined) f.title = text(a.title)
+    if (a.keyword !== undefined) f.keyword = text(a.keyword)
+    if (a.category !== undefined) f.category = text(a.category)
+    if (a.post_copy !== undefined) f.body = text(a.post_copy)
+    if (a.button !== undefined) f.cta = text(a.button)
+    if (!gbp && !(f.keyword !== undefined ? f.keyword : it.keyword) && !(f.title !== undefined ? f.title : it.title)) no('It needs a keyword or a title.')
+    const fields = changedFields(it.kind, it, f)
+    if (!fields.length) return { saved: [], note: 'Nothing changed.', link: link(it) }
+    const [ok] = await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(and(eq(contentItems.id, it.id), inArray(contentItems.status, SUBMIT_FROM))).returning({ id: contentItems.id })
+    if (!ok) no('It just moved on from the writer, so nothing was saved. Check it in the hub.')
+    await logEvent(db, { itemId: it.id, type: 'edited', byUser: me.id, via: app, fields })
+    let status = it.status
+    if (status === 'planned') { await moveItem(me, it.id, 'drafting', via); status = 'drafting' }
+    return {
+      saved: fields, status: statusLabel(status, it.kind),
+      ...(left.images ? { images_left_out: left.images, about_images: 'Images can’t come in through the connector: they’re added in the hub, from the client’s photo library.' } : {}),
+      ...(left.titleDropped ? { title_heading_left_out: 'The # heading at the top was left out: the title is the page’s H1.' } : {}),
+      next: 'The person checks it in the hub, adds images and sends it to QA.', link: link(it),
+    }
+  }))
+
+  server.registerTool('save_live_url', {
+    title: 'Save the live URL',
+    description: 'Saves the address a deliverable went live at, once it’s approved, and can mark it published (that needs Publishing: Edit). Not for GBP posts.',
+    inputSchema: {
+      id,
+      live_url: z.string().min(4).max(2000).describe('The full address, starting with https://'),
+      mark_published: z.boolean().optional().describe('Also mark it published'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('edit')
+    const { it, client, rights } = await item(a.id)
+    if (it.kind === 'gbp') no('GBP posts get their link in the hub.')
+    if (!rights.publish && !rights.edit) no(`Saving the live URL needs Publishing: Edit or ${editNeed(it.kind)}.`)
+    if (!READY.includes(it.status)) no(`The live URL goes on once it’s approved. It’s at ${statusLabel(it.status, it.kind)} now.`)
+    const publish = !!a.mark_published && ['approved', 'scheduled'].includes(it.status)
+    if (publish && !rights.publish) no('Marking it published needs Publishing: Edit. Nothing was saved.')
+    const url = cleanUrl(a.live_url)
+    if (!url || /\s/.test(url) || !URL.canParse(url)) no('Give the page’s full web address, starting with https://.')
+    let warning: string | undefined
+    const site = client.website ? cleanUrl(client.website) : null
+    if (site && URL.canParse(site)) {
+      const bare = (u: string) => new URL(u).hostname.replace(/^www\./, '')
+      const h = bare(url), s = bare(site)
+      if (h !== s && !h.endsWith(`.${s}`)) warning = `This address isn’t on ${s}. Check it’s the right page.`
+    }
+    if (url !== it.liveUrl) {
+      await db.update(contentItems).set({ liveUrl: url, updatedAt: new Date() }).where(eq(contentItems.id, it.id))
+      await logEvent(db, { itemId: it.id, type: 'live_url', byUser: me.id, via: app, note: url })
+    }
+    let status = it.status
+    if (publish) { await moveItem(me, it.id, 'published', via); status = 'published' }
+    return { live_url: url, changed: url !== it.liveUrl, status: statusLabel(status, it.kind), ...(warning ? { warning } : {}), link: link(it) }
+  }))
+
+  server.registerTool('record_indexing', {
+    title: 'Record indexing',
+    description: 'Records whether Google has indexed a live deliverable’s page, after you’ve checked (for example with a site: search or Search Console), with an optional note on what you found.',
+    inputSchema: {
+      id,
+      status: z.enum(['indexed', 'not_indexed', 'pending', 'quota_exceeded', 'unknown']),
+      note: z.string().max(500).optional().describe('What you checked and found'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('edit')
+    const { it, rights } = await item(a.id)
+    if (!rights.publish && !rights.edit) no(`Recording indexing needs Publishing: Edit or ${editNeed(it.kind)}.`)
+    if (!it.liveUrl) no('It has no live URL yet, so there’s nothing to check.')
+    const changed = a.status !== it.indexStatus, note = a.note?.trim()
+    if (changed) await db.update(contentItems).set({ indexStatus: a.status, updatedAt: new Date() }).where(eq(contentItems.id, it.id))
+    await logEvents(db, [
+      ...(changed ? [{ itemId: it.id, type: 'edited', byUser: me.id, via: app, fields: [fieldLabel(it.kind, 'indexStatus')], note: a.status }] : []),
+      ...(note ? [{ itemId: it.id, type: 'note', byUser: me.id, via: app, note }] : []),
+    ])
+    return { indexing: INDEX_LABEL[a.status], changed, link: link(it) }
+  }))
+
+  server.registerTool('add_note', {
+    title: 'Add a note',
+    description: 'Adds a note to a deliverable’s History, for the team only (the client never sees it): what you did, what’s left, anything QA should know.',
+    inputSchema: { id, note: z.string().min(1).max(2000) },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('edit')
+    const { it, rights } = await item(a.id)
+    if (!rights.comment) no('Adding notes needs Edit on this kind of deliverable, or QA, Client approvals or Publishing access.')
+    const note = a.note.trim()
+    if (!note) no('Write the note first.')
+    await logEvent(db, { itemId: it.id, type: 'note', byUser: me.id, via: app, note })
+    return { added: true, link: link(it) }
+  }))
+
+  return server
+}

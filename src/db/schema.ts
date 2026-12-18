@@ -253,6 +253,7 @@ export const itemEvents = pgTable('item_events', {
   type: text('type').notNull(), // created | edited | note | image_added | image_removed | file_added | file_removed | live_url | workflow
   byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
   byName: text('by_name'), // when no person did it: 'Google Sheets import', 'Google Docs import'
+  via: text('via'), // the app someone used, through the hub's connector ('Claude', 'Grok'); null = in the hub itself
   fields: text('fields').array(), // edited: the fields that changed, by their labels
   note: text('note'), // a team note, or the detail (a file name, an address, a date)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -316,7 +317,7 @@ export const statusLog = pgTable('status_log', {
   fromPublishDate: date('from_publish_date'),
   fromLiveUrl: text('from_live_url'),
   byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
-  via: text('via'), // 'team' (by hand), a review step's key ('qa1', 'qa2', 'final_qa', 'marketing'), 'review' (client), 'sheets'
+  via: text('via'), // 'team' (by hand), a review step's key ('qa1', 'qa2', 'final_qa', 'marketing'), 'review' (client), 'sheets', 'app:Claude' (the connector)
   undone: boolean('undone').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('status_log_item').on(t.itemId, t.id)])
@@ -634,3 +635,61 @@ export const contentImages = pgTable('content_images', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('content_images_pair').on(t.itemId, t.imageId), index('content_images_image').on(t.imageId),
   uniqueIndex('content_images_featured').on(t.itemId).where(sql`${t.featured}`)])
+
+// ───────────────────────────────────────────── the connector for Claude and Grok (src/lib/oauth.ts, src/lib/connector.ts, /mcp)
+// Someone adds the hub as a custom connector in Claude or Grok, signs in on the hub's own page and allows it; the app then
+// works as that person, with their page access. Codes, tokens and secrets are stored only as SHA-256 hashes.
+
+// the apps that registered: by dynamic client registration (a random id) or a client ID metadata document (its https address)
+export const oauthClients = pgTable('oauth_clients', {
+  id: text('id').primaryKey(), // the client_id
+  kind: text('kind').notNull(), // 'registered' | 'metadata'
+  name: text('name'), // the name the app gave itself (shown only beside the name the hub works out)
+  app: text('app').notNull(), // 'Claude', 'Grok', or the host it sends people back to: from its redirect addresses, never its own name
+  redirectUris: text('redirect_uris').array().notNull(),
+  authMethod: text('auth_method').notNull().default('none'), // none | client_secret_post | client_secret_basic
+  secretHash: text('secret_hash'),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }), // metadata documents are read again after a day
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+})
+
+// one-time codes from the "Allow" page, swapped for tokens within 5 minutes (PKCE)
+export const oauthCodes = pgTable('oauth_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  clientId: text('client_id').notNull().references(() => oauthClients.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  redirectUri: text('redirect_uri').notNull(),
+  codeChallenge: text('code_challenge').notNull(),
+  scope: text('scope').notNull(),
+  resource: text('resource').notNull(),
+  sessionVersion: integer('session_version').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  connectionId: uuid('connection_id').references(() => appConnections.id, { onDelete: 'set null' }), // a second use cuts it off
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// each person's connection from an app: short access tokens, refresh tokens that change at every use
+export const appConnections = pgTable('app_connections', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clientId: text('client_id').notNull().references(() => oauthClients.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  app: text('app').notNull(),
+  scope: text('scope').notNull(),
+  resource: text('resource').notNull(),
+  sessionVersion: integer('session_version').notNull(), // "Sign out everywhere" and password resets (users.session_version + 1) end it too
+  accessHash: text('access_hash').notNull(),
+  accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }).notNull(),
+  refreshHash: text('refresh_hash').notNull(),
+  refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }).notNull(),
+  prevRefreshHash: text('prev_refresh_hash'), // the one it replaced: using that again ends the connection
+  rotatedAt: timestamp('rotated_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedBy: text('revoked_by').references(() => users.id, { onDelete: 'set null' }),
+  revokeReason: text('revoke_reason'),
+}, (t) => [uniqueIndex('app_connections_access').on(t.accessHash), uniqueIndex('app_connections_refresh').on(t.refreshHash),
+  index('app_connections_prev').on(t.prevRefreshHash), index('app_connections_user').on(t.userId)])
+

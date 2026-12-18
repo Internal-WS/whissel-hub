@@ -25,12 +25,17 @@ export type Me = User & { memberships: { clientId: string; role: 'approver' | 'v
 export const getMe = cache(async (): Promise<Me | null> => {
   const session = await auth()
   if (!session?.user?.id) return null
-  const [me] = await db.select(userColumns).from(users).where(eq(users.id, session.user.id)).limit(1)
-  if (!me || me.deactivatedAt || session.sv !== me.sessionVersion) return null
+  return meById(session.user.id, session.sv)
+})
+
+// a login that is still on, if its sessions are still the current ones (the connector checks its tokens the same way)
+export async function meById(id: string, sessionVersion: number | undefined): Promise<Me | null> {
+  const [me] = await db.select(userColumns).from(users).where(eq(users.id, id)).limit(1)
+  if (!me || me.deactivatedAt || sessionVersion !== me.sessionVersion) return null
   const memberships = await db.select({ clientId: clientMembers.clientId, role: clientMembers.role, slug: clients.slug, name: clients.name })
     .from(clientMembers).innerJoin(clients, eq(clients.id, clientMembers.clientId)).where(and(eq(clientMembers.userId, me.id), eq(clients.active, true)))
   return { ...me, memberships }
-})
+}
 
 // signed in; someone whose password was set by a super admin must choose their own first (the Your account page)
 export async function requireUser({ allowPasswordChange = false } = {}) {

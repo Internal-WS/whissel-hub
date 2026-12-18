@@ -87,7 +87,7 @@ Every table and its links, as `pnpm data:export` writes them, parents first. "�
   graphics), with the workflow, version and step an SEO deliverable is on.
 - `status_log` → content_items, users: every status change, for the History and the 10-minute undo.
 - `item_events` → content_items, users: the rest of each deliverable's History (added, edited fields, team notes, images,
-  files, live URL). Team only.
+  files, live URL), with `via` naming the app when it came through the Claude and Grok connector. Team only.
 - `qa_reviews`, `approvals`, `comments`, `ai_reviews` → content_items, clients, users
 - `qa_checklists`: the checklist for each deliverable type and QA step (`qa1`, `qa2`, `marketing`), and for strategies
   and monthly reports (kinds `strategy` and `report`). Standalone; migrations 0001, 0015 and 0016 add the defaults.
@@ -118,6 +118,15 @@ with fixed ids)
 
 **Leads and tasks**
 - `leads` → clients, users · `tasks` → clients, content_items, users
+
+**Claude and Grok connector** (migration 0017, `docs/connector.md`)
+- `oauth_clients`: the apps that registered with the hub (Claude, Grok) and the addresses they send people back to.
+- `app_connections` → oauth_clients, users: each person's connection from an app, and when and by whom it was ended.
+- `oauth_codes` → oauth_clients, users, app_connections: one-time sign-in codes (5 minutes).
+
+These hold only sha256 hashes of the apps' secrets, codes and tokens. Connections keep working after a move only if the
+hub keeps the same `AUTH_URL`; to make everyone connect again instead, leave them out:
+`pnpm data:export --skip=oauth_codes,app_connections,oauth_clients`.
 
 **Numbers from the nightly pull** (they can also be pulled again from the APIs)
 - `analytics_daily`, `page_metrics`, `ad_metrics_daily`, `ads_current`, `report_monthly` → clients

@@ -120,6 +120,13 @@
       "when": 1797555167525,
       "tag": "0016_strategy_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797561099228,
+      "tag": "0017_connector",
+      "breakpoints": true
     }
   ]
 }

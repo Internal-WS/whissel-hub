@@ -1,15 +1,19 @@
 import Link from 'next/link'
 import { signOut } from '@/auth'
-import { requireUser, homeFor } from '@/lib/perm'
-import { longDay } from '@/lib/format'
+import { requireUser, homeFor, can } from '@/lib/perm'
+import { longDay, ago } from '@/lib/format'
 import { when } from '@/lib/seo'
+import { liveConnections } from '@/lib/oauth'
+import { Submit } from '@/components/Buttons'
 import { PasswordForm } from './PasswordForm'
+import { disconnectApp } from './actions'
 
 const ROLE: Record<string, string> = { super_admin: 'Super admin', team: 'Team' }
 
 export default async function Account() {
   const me = await requireUser({ allowPasswordChange: true })
   const home = me.agencyRole ? homeFor(me) : '/portal'
+  const apps = me.agencyRole ? await liveConnections(me) : []
   return (
     <main className="grid min-h-screen place-items-center px-6 py-10">
       <div className="grid w-full max-w-lg gap-4">
@@ -34,6 +38,25 @@ export default async function Account() {
           <h2>Change your password</h2>
           <PasswordForm username={me.username} />
         </section>
+        {me.agencyRole && (apps.length > 0 || can(me, 'connector')) && (
+          <section className="panel">
+            <h2>Claude and Grok</h2>
+            {apps.length ? (
+              <ul className="m-0 list-none p-0">
+                {apps.map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-center gap-2.5 border-b border-line py-2.5 last:border-b-0">
+                    <div className="grid min-w-0 flex-1">
+                      <span className="font-bold">{a.app}</span>
+                      <span className="text-xs text-muted">Connected {longDay(a.createdAt)} · {a.lastUsedAt ? `last used ${ago(a.lastUsedAt)}` : 'not used yet'}</span>
+                    </div>
+                    <form action={disconnectApp.bind(null, a.id)}><Submit className="btn btn-ghost btn-sm btn-danger" confirm={`Disconnect ${a.app}? It stops working with the hub until you connect it again.`}>Disconnect</Submit></form>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="sm m-0">Not connected. To use the hub from Claude or Grok, add it as a connector there (docs/connector.md has the steps).</p>}
+            <p className="sm mb-0 mt-3">Changing your password disconnects them too.</p>
+          </section>
+        )}
         <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }} className="justify-self-end">
           <button className="btn btn-sm btn-ghost">Sign out</button>
         </form>

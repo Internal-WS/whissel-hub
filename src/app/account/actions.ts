@@ -11,6 +11,8 @@ import { hashPassword, verifyPassword } from '@/lib/password'
 import { passwordProblem } from '@/lib/loginRules'
 import { audit } from '@/lib/audit'
 import { withFlash } from '@/lib/flash'
+import { endConnection, liveConnections } from '@/lib/oauth'
+import { redirect } from 'next/navigation'
 
 export type PasswordState = { error?: string }
 
@@ -39,3 +41,14 @@ export async function changePassword(_prev: PasswordState, fd: FormData): Promis
   }
   return {}
 }
+
+// ending one of your own connections from Claude or Grok (src/lib/oauth.ts)
+export async function disconnectApp(id: string) {
+  const me = await requireUser({ allowPasswordChange: true })
+  const c = (await liveConnections(me)).find((x) => x.id === id)
+  if (!c) redirect(withFlash('/account', 'err', 'That connection has already ended.'))
+  await endConnection(c.id, me.id, 'Disconnected on Your account')
+  await audit(me, 'app.disconnect', me, { app: c.app })
+  redirect(withFlash('/account', 'ok', `${c.app} disconnected. It can’t use the hub until you connect it again.`))
+}
+

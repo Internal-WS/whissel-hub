@@ -1,6 +1,7 @@
 'use server'
 import { AuthError } from 'next-auth'
 import { signIn } from '@/auth'
+import { safeNext } from '@/lib/nextPath'
 
 export type LoginState = { error?: string; username?: string }
 
@@ -17,8 +18,9 @@ export async function login(_prev: LoginState, fd: FormData): Promise<LoginState
   const password = String(fd.get('password') ?? '')
   if (!username || !password) return { error: MESSAGES.missing, username }
   try {
-    // on success this redirects (by throwing Next's redirect, which must not be caught here)
-    await signIn('credentials', { username, password, redirectTo: '/' })
+    // on success this redirects (by throwing Next's redirect, which must not be caught here): to the hub's start, or back
+    // to the connector's Allow page when someone is connecting Claude or Grok
+    await signIn('credentials', { username, password, redirectTo: safeNext(fd.get('next')) ?? '/' })
   } catch (e) {
     if (e instanceof AuthError) {
       const code = 'code' in e && typeof e.code === 'string' ? e.code : ''

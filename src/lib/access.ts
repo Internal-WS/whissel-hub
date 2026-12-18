@@ -26,6 +26,10 @@ export const PAGES = [
   { key: 'analytics', label: 'Analytics', levels: SIMPLE, hint: 'Search Console, GA4 and Business Profile numbers. Edit: link a client’s accounts and pull now.' },
   { key: 'pipeline', label: 'Sales pipeline', levels: SIMPLE, hint: 'Deals and their contacts. Not in the SOP.' },
   { key: 'marketing', label: 'Marketing Hub', levels: ['none', 'edit'], hint: 'The whole Marketing Hub (deliverables, QA, leads, ads, reports), as it works today. Not split by page yet.' },
+  {
+    key: 'connector', label: 'Claude and Grok connector', levels: SIMPLE,
+    hint: 'Using the hub from Claude or Grok (docs/connector.md). View: the bot can read plans and deliverables. Edit: it can also add deliverables and save drafts, live URLs, indexing checks and notes. It always works as this person, within their other page access, and can’t pass QA or approve.',
+  },
 ] as const satisfies readonly { key: string; label: string; levels: readonly Level[]; hint: string }[]
 
 export type PageKey = (typeof PAGES)[number]['key']

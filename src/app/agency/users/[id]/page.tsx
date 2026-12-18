@@ -8,6 +8,7 @@ import { withFlash } from '@/lib/flash'
 import { ROLES, ROLE_LABEL, roleOf } from '@/lib/accounts'
 import { PAGES, LEVEL_LABEL } from '@/lib/access'
 import { AUDIT_LABEL } from '@/lib/audit'
+import { liveConnections } from '@/lib/oauth'
 import { ago, longDay } from '@/lib/format'
 import { when } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
@@ -15,7 +16,7 @@ import { AutoSubmit, Submit } from '@/components/Buttons'
 import { PasswordField } from '@/components/PasswordField'
 import { RoleFields } from '../RoleFields'
 import {
-  updateUser, setRole, resetPassword, unlockUser, signOutEverywhere, setActive, deleteUser, addAccess, setAccessRole, removeAccess,
+  updateUser, setRole, resetPassword, unlockUser, signOutEverywhere, setActive, deleteUser, addAccess, setAccessRole, removeAccess, disconnectUserApp,
 } from '../actions'
 
 export default async function UserPage({ params }: { params: Promise<{ id: string }> }) {
@@ -24,11 +25,12 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   const { id } = await params
   const [u] = await db.select({ ...userColumns, hasPassword: sql<boolean>`${users.passwordHash} is not null` }).from(users).where(eq(users.id, id)).limit(1)
   if (!u) notFound()
-  const [access, allClients, log] = await Promise.all([
+  const [access, allClients, log, apps] = await Promise.all([
     db.select({ clientId: clientMembers.clientId, role: clientMembers.role, since: clientMembers.createdAt, name: clients.name, slug: clients.slug, active: clients.active })
       .from(clientMembers).innerJoin(clients, eq(clients.id, clientMembers.clientId)).where(eq(clientMembers.userId, id)).orderBy(asc(clients.name)),
     db.select({ id: clients.id, name: clients.name }).from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name)),
     db.select().from(auditLog).where(or(eq(auditLog.targetUserId, id), eq(auditLog.actorId, id))).orderBy(desc(auditLog.at)).limit(40),
+    liveConnections(u),
   ])
   const self = u.id === me.id, role = roleOf(u)
   const locked = !!u.lockedUntil && u.lockedUntil.getTime() > Date.now()
@@ -116,6 +118,26 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
             )}
           </section>
 
+          {role !== 'client' && (
+            <section className="panel">
+              <h2>Claude and Grok</h2>
+              {apps.length ? (
+                <ul className="m-0 list-none p-0">
+                  {apps.map((a) => (
+                    <li key={a.id} className="flex flex-wrap items-center gap-2.5 border-b border-line py-2.5 last:border-b-0">
+                      <div className="grid min-w-0 flex-1">
+                        <span className="font-bold">{a.app}</span>
+                        <span className="text-xs text-muted">Connected {longDay(a.createdAt)} · {a.lastUsedAt ? `last used ${ago(a.lastUsedAt)}` : 'not used yet'}</span>
+                      </div>
+                      <form action={disconnectUserApp.bind(null, u.id, a.id)}><Submit className="btn btn-ghost btn-sm btn-danger" confirm={`Disconnect ${a.app} for ${u.username}?`}>Disconnect</Submit></form>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="sm m-0">Not connected.</p>}
+              <p className="sm mb-0 mt-3">Whether they can connect at all is “Claude and Grok connector” in Page access. Signing them out everywhere disconnects these too.</p>
+            </section>
+          )}
+
           {!self && (
             <section className="panel">
               <h2>{u.hasPassword ? 'Reset password' : 'Set a password'}</h2>
@@ -176,7 +198,7 @@ function detailText(d: Record<string, unknown>) {
   if (typeof d.client === 'string') parts.push(d.client)
   if (typeof d.access === 'string') parts.push(d.access === 'viewer' ? 'view only' : 'can approve')
   if (Array.isArray(d.changed)) parts.push(`changed ${d.changed.join(', ')}`)
-  for (const k of ['step', 'workflow', 'type', 'owners'] as const) if (typeof d[k] === 'string') parts.push(d[k] as string)
+  for (const k of ['step', 'workflow', 'type', 'owners', 'app'] as const) if (typeof d[k] === 'string') parts.push(d[k] as string)
   if (typeof d.items === 'number') parts.push(`${d.items} ${d.items === 1 ? 'item' : 'items'}`)
   if (d.mustChange === true) parts.push('must change it')
   return parts.length ? ` · ${parts.join(' · ')}` : ''

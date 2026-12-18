@@ -30,6 +30,7 @@ Tailwind CSS 4 · Tiptap (article editor) · file storage on disk or S3 · Sentr
 | QA rules: writer → Mark → Jaden → client (SEO), writer → Diego → client (Marketing) | `src/lib/workflow.ts` |
 | Changes (server actions, every one checks permissions first) | `src/app/agency/**/actions.ts`, `src/actions` |
 | Nightly data pull: Search Console, GA4, Google Ads, Meta, Google Sheets and Docs | `src/jobs` |
+| Claude and Grok connector: the team's bots read plans and save drafts, live URLs, indexing checks and notes as the person who connected them (sign-in on the hub's own page) | `src/lib/connector.ts`, `src/lib/oauth.ts`, `src/app/mcp`, `src/app/oauth`, `docs/connector.md` |
 | Error reporting (Sentry), filtered so passwords, form contents, cookies and keys are never sent | `src/instrumentation.ts`, `src/lib/sentryOptions.ts` |
 | Moving the data to another database | `scripts/data-migration.ts`, `docs/data-migration.md` |
 
@@ -70,7 +71,8 @@ These steps are for an Ubuntu VPS with Caddy and systemd. Other setups need the 
    `sudo -u postgres createuser -P hub && sudo -u postgres createdb -O hub hub`.
 3. **Code:** `git clone <repo> /srv/whissel-hub`, owned by the `whissel` user.
 4. **Settings:** `cp .env.example .env && chmod 600 .env`, then fill it in. Each setting is explained in the file.
-   - Required: `DATABASE_URL`, `AUTH_SECRET` (`openssl rand -base64 32`) and `AUTH_URL` (`https://` plus the hub's address).
+   - Required: `DATABASE_URL`, `AUTH_SECRET` (`openssl rand -base64 32`) and `AUTH_URL` (`https://` plus the hub's address;
+     the Claude and Grok connector is at that address plus `/mcp`).
    - Files: keep the default (`UPLOADS_DIR`, a folder writable by `whissel`) or use S3 (below).
    - Optional: Sentry, the Google and Meta keys for the nightly pull (`docs/connect-apis.md`), `ANTHROPIC_API_KEY` for the AI check.
 5. **Build:** `pnpm install --frozen-lockfile && pnpm db:migrate && pnpm build`
@@ -103,6 +105,10 @@ except the writer. Check them in **Agency Hub → Workflows**.
 strategies and Darcy for reports, if those logins exist; QA2 and Final QA copy the content workflow's people) with their
 checklists. Every strategy with text becomes version 1, approved, so client portals keep showing it. Team members with
 Strategy: Edit get Monthly reports: Edit; those with Client approvals: Edit get View.
+
+**Claude and Grok connector (migration 0017):** adds the connector's tables. Nobody can use it until a super admin turns
+on Claude and Grok connector in their Page access (super admins already can). How the team connects, and the lines to
+paste into their bots: `docs/connector.md`.
 
 **Coming from an older version** (email sign-in links): `pnpm db:migrate` makes every admin a super admin and drops the
 email sign-in tables. Nobody has a password yet: set yours with `pnpm users password <username>`, then reset the others'
