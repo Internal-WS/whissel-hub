@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { signOut } from '@/auth'
 import { portalContext } from '@/lib/portal'
 import { ClientLogo } from '@/components/ClientLogo'
 import { NavLinks } from '@/components/NavLinks'
 import { AccountSwitch } from '@/components/AccountSwitch'
+import { ViewAsSwitch } from '@/components/ViewAs'
 import { OnboardingView } from './onboarding/OnboardingView'
 
 export default async function PortalLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
@@ -29,14 +29,14 @@ export default async function PortalLayout({ children, params }: { children: Rea
           </Link>
           <Suspense><NavLinks items={nav} /></Suspense>
           <div className="flex items-center gap-2">
+            <ViewAsSwitch />
             {ctx.accounts.length > 1 && <AccountSwitch accounts={ctx.accounts} current={slug} />}
             {team && <Link href={`/agency/clients/${slug}`} className="btn btn-sm border-line bg-[#1a1a1a]">Back to team view</Link>}
             {!team && <Link href="/account" className="btn btn-sm border-line bg-[#1a1a1a]">Your account</Link>}
-            <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }}><button className="btn btn-sm border-line bg-[#1a1a1a]">Sign out</button></form>
           </div>
         </div>
       </header>
-      {team && <p className="bg-blue-bg py-2 text-center text-[13px] text-blue">You’re previewing the client portal. {locked ? 'While their onboarding steps are open, the client sees only the onboarding page.' : 'Clients see only work that has passed internal QA.'}</p>}
+      {team && <p className="bg-blue-bg py-2 text-center text-[13px] text-blue">You’re previewing the client portal. {locked ? 'Until every onboarding step (theirs and ours) is done, the client sees only the onboarding page.' : 'Clients see only work that has passed internal QA.'}</p>}
       <main className="wrap py-9">{locked ? <OnboardingView slug={slug} /> : children}</main>
     </>
   )

@@ -2,11 +2,13 @@
 import 'server-only'
 import { cache } from 'react'
 import { redirect, notFound } from 'next/navigation'
+import { headers } from 'next/headers'
 import { and, eq } from 'drizzle-orm'
 import { auth } from '@/auth'
 import { db } from '@/db'
 import { users, clientMembers, clients } from '@/db/schema'
 import { withFlash } from '@/lib/flash'
+import { viewAsTarget } from '@/lib/viewAs'
 import { can, homeFor, type Ability, type PageKey } from '@/lib/access'
 
 export { can, homeFor, hubLinks, itemRights, canMove, hubPage, itemPage, type PageKey, type Ability } from '@/lib/access'
@@ -19,14 +21,39 @@ export const userColumns = {
   marketingReviewer: users.marketingReviewer, createdAt: users.createdAt, updatedAt: users.updatedAt,
 }
 export type User = Omit<typeof users.$inferSelect, 'passwordHash'>
-export type Me = User & { memberships: { clientId: string; role: 'approver' | 'viewer'; slug: string; name: string }[] }
+// viewAs: set while a super admin is viewing the hub as this person (src/lib/viewAs.ts); `by` is the super admin
+export type Me = User & { memberships: { clientId: string; role: 'approver' | 'viewer'; slug: string; name: string }[]; viewAs?: { by: { id: string; name: string } } }
 
 // null when nobody is signed in, the login was deactivated, or their sessions were ended (session version raised)
 export const getMe = cache(async (): Promise<Me | null> => {
   const session = await auth()
   if (!session?.user?.id) return null
-  return meById(session.user.id, session.sv)
+  const me = await meById(session.user.id, session.sv)
+  if (me?.agencyRole !== 'super_admin') return me
+  // a super admin viewing the hub as someone else (view-only: any change is refused here, before an action runs)
+  const targetId = await viewAsTarget(me.id)
+  if (!targetId || targetId === me.id) return me
+  const target = await activeById(targetId)
+  if (!target) return me
+  const h = await headers()
+  if (h.get('next-action')) {
+    const back = (() => { try { const u = new URL(h.get('referer') ?? ''); return u.pathname + u.search } catch { return '/' } })()
+    redirect(withFlash(back, 'err', `You’re viewing as ${target.name || target.username}, so changes are off. Switch back to save.`))
+  }
+  return { ...target, mustChangePassword: false, viewAs: { by: { id: me.id, name: me.name || me.username } } }
 })
+
+// the person actually signed in, ignoring "view as" (only for switching it on and off)
+export async function signedInMe(): Promise<Me | null> {
+  const session = await auth()
+  return session?.user?.id ? meById(session.user.id, session.sv) : null
+}
+
+// a login that's still on, whatever its sessions (for viewing as someone)
+async function activeById(id: string): Promise<Me | null> {
+  const [u] = await db.select({ sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, id)).limit(1)
+  return u ? meById(id, u.sessionVersion) : null
+}
 
 // a login that is still on, if its sessions are still the current ones (the connector checks its tokens the same way)
 export async function meById(id: string, sessionVersion: number | undefined): Promise<Me | null> {

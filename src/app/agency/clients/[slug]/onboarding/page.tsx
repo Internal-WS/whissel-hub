@@ -2,10 +2,11 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { asc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/db'
-import { onboardingSteps, pipelineDeals, users } from '@/db/schema'
+import { clientQuestionnaires, onboardingSteps, pipelineDeals, users } from '@/db/schema'
 import { requireClientAccess, requirePage, can } from '@/lib/perm'
 import { isMkt, shortDay, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
+import { progress, sectionsFor } from '@/lib/questionnaire'
 import { Stat } from '@/components/Stat'
 import { Submit } from '@/components/Buttons'
 import { StepRow } from '@/components/StepRow'
@@ -36,6 +37,9 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
       </div>
     )
   }
+  const qStep = steps.find((s) => s.kind === 'questionnaire')
+  const q = qStep ? await db.query.clientQuestionnaires.findFirst({ where: eq(clientQuestionnaires.clientId, client.id) }) : undefined
+  const qp = progress(q?.answers ?? {}, sectionsFor(q?.website ?? false))
   const t = today(), done = steps.filter((s) => s.doneAt).length
   const mine = steps.filter((s) => s.owner === 'client'), ours = steps.filter((s) => s.owner === 'team')
   const waiting = mine.filter((s) => !s.doneAt).length
@@ -44,9 +48,16 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
     <div className="grid gap-4">
       <div className="stats mb-0 grid-cols-1 sm:grid-cols-3">
         <Stat label="Onboarding" value={`${done}/${steps.length}`} note={<span className="progress mt-1 block"><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>} />
-        <Stat label="Waiting on the client" value={waiting} note={waiting ? 'Their portal shows only onboarding until these are done' : 'Client steps done: their portal is open'} />
+        <Stat label="Waiting on the client" value={waiting} note={done < steps.length ? 'Their portal shows only onboarding until every step is done' : 'All steps done: their portal is open'} />
         <Stat label="Our steps left" value={ours.filter((s) => !s.doneAt).length} note={deal.signedOn ? `Signed ${shortDay(deal.signedOn)}` : ''} />
       </div>
+      {qStep && (
+        <section className="panel flex flex-wrap items-center gap-3">
+          <b>Questionnaire</b>
+          <span className="sm">{qp.done} of {qp.total} answered{q?.submittedAt ? `, sent ${shortDay(q.submittedAt)}` : ', not sent yet'}</span>
+          <Link href={`/agency/clients/${slug}/questionnaire`} className="btn btn-sm ml-auto">Open the answers</Link>
+        </section>
+      )}
       {edit && done === steps.length && (
         <section className="panel flex flex-wrap items-center gap-3 border-green">
           <b>Everything’s done.</b><span className="sm">Mark {client.name} as active to close onboarding.</span>

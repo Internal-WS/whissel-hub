@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { signOut } from '@/auth'
+import { clearViewAs } from '@/lib/viewAs'
 import { requireUser, homeFor, can } from '@/lib/perm'
 import { longDay, ago } from '@/lib/format'
 import { when } from '@/lib/seo'
@@ -57,7 +58,7 @@ export default async function Account() {
             <p className="sm mb-0 mt-3">Changing your password disconnects them too.</p>
           </section>
         )}
-        <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }} className="justify-self-end">
+        <form action={async () => { 'use server'; await clearViewAs(); await signOut({ redirectTo: '/login' }) }} className="justify-self-end">
           <button className="btn btn-sm btn-ghost">Sign out</button>
         </form>
       </div>

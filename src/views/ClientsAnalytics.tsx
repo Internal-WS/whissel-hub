@@ -1,9 +1,11 @@
 import Link from 'next/link'
-import { and, gte, inArray, lte } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import { db } from '@/db'
-import { analyticsDaily, type clients } from '@/db/schema'
+import { analyticsDaily, seoMonthly, GSC_BANDS, type GscMonth, type clients } from '@/db/schema'
 import { compact, pct, ago } from '@/lib/format'
 import { PERIODS, periodQuery, totals, type Period } from '@/lib/periods'
+import { thisMonth } from '@/lib/seo'
+import { BAND_COLORS, BAND_LABEL } from '@/lib/bands'
 import { pullAnalytics } from '@/actions/analytics'
 import { ClientLogo } from '@/components/ClientLogo'
 import { Change } from '@/components/Stat'
@@ -11,12 +13,19 @@ import { Submit } from '@/components/Buttons'
 import { requirePage, can } from '@/lib/perm'
 
 type Client = typeof clients.$inferSelect
+type Ranks = { month: string; data: GscMonth }[] // a client's monthly keyword counts by position, oldest first
 
 // SEO Hub → Clients, Analytics view: each client's search numbers for a period, against the period it's compared with
 export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Period }) {
   const pull = can(await requirePage('analytics'), 'analytics', 'edit')
   const from = [per.cur.start, per.prev.start].sort()[0]
   const rows = list.length ? await db.select().from(analyticsDaily).where(and(inArray(analyticsDaily.clientId, list.map((c) => c.id)), gte(analyticsDaily.day, from), lte(analyticsDaily.day, per.cur.end))) : []
+  // keyword rankings: the monthly Search Console counts by position (the nightly pull, src/jobs/seoMonth.ts), 13 months back
+  const since = `${+thisMonth().slice(0, 4) - 1}${thisMonth().slice(4)}`
+  const months = list.length ? await db.select({ clientId: seoMonthly.clientId, month: seoMonthly.month, data: seoMonthly.data }).from(seoMonthly)
+    .where(and(inArray(seoMonthly.clientId, list.map((c) => c.id)), eq(seoMonthly.source, 'gsc'), gte(seoMonthly.month, since))) : []
+  const ranksOf = (id: string): Ranks => months.filter((r) => r.clientId === id && (r.data as GscMonth).bands)
+    .map((r) => ({ month: r.month, data: r.data as GscMonth })).sort((a, b) => a.month.localeCompare(b.month))
   const here = `/seo${periodQuery(per, { view: 'analytics' })}`
   return (
     <>
@@ -28,7 +37,7 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
       </div>
       {list.length ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} back={here} pull={pull} />)}
+          {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} ranks={ranksOf(c.id)} back={here} pull={pull} />)}
         </div>
       ) : <p className="panel text-center text-muted">No SEO clients yet. Give a client SEO deliverables in the Agency Hub (Settings).</p>}
     </>
@@ -36,11 +45,15 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
 }
 
 // pull = Analytics: Edit (link accounts, pull now)
-function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; back: string; pull: boolean }) {
+function Card({ c, per, rows, ranks, back, pull }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; ranks: Ranks; back: string; pull: boolean }) {
   const href = `/seo/clients/${c.slug}/analytics${periodQuery(per)}`
   const linked = [c.gscSite, c.ga4Property].filter(Boolean).length
   const cur = totals(rows, per.cur), prev = totals(rows, per.prev)
-  const hasNumbers = [cur.clicks, cur.impressions, cur.sessions, cur.leads].some((v) => v != null)
+  // The headline is a whole month (the one picked, or the last finished one): a month still under way would always look like a drop.
+  const upTo = per.monthly && per.month < thisMonth() ? per.month : thisMonth()
+  const shown = ranks.filter((r) => r.month < upTo || (r.month === upTo && upTo !== thisMonth()))
+  const kwNow = shown.at(-1), kwBefore = shown.at(-2)
+  const hasNumbers = [cur.clicks, cur.impressions, cur.sessions, cur.leads].some((v) => v != null) || !!kwNow
   const line = (label: string, value: string, change: React.ReactNode) => (
     <li className="flex items-baseline justify-between gap-3 border-t border-line py-1.5 text-[13px]"><span className="text-muted">{label}</span><span className="tabular-nums"><b>{value}</b>{change}</span></li>
   )
@@ -68,13 +81,17 @@ function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typ
         <>
           <div className="flex items-end justify-between gap-4">
             <div>
-              <div className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Clicks from Google</div>
-              <b className="font-display text-[34px] leading-none font-normal">{compact(cur.clicks)}</b>
-              <Change value={pct(cur.clicks, prev.clicks)} />
+              <b className="font-display text-[34px] leading-none font-normal">{kwNow ? kwNow.data.queries.toLocaleString('en-CA') : '—'}</b>
+              {kwNow && kwBefore && <Change value={pct(kwNow.data.queries, kwBefore.data.queries)} />}
+              <div className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Organic keywords</div>
             </div>
-            <Spark points={cur.daily.map((d) => d[1])} />
+            <div className="grid justify-items-end gap-1">
+              <Bands months={shown.slice(-12)} />
+              {kwNow && <div className="text-[11px] text-muted">{kwNow.data.bands['1-3'].toLocaleString('en-CA')} in the top 3 · {kwNow.data.bands['4-10'].toLocaleString('en-CA')} in 4–10</div>}
+            </div>
           </div>
           <ul className="m-0 grid list-none p-0">
+            {line('Clicks from Google', compact(cur.clicks), <Change value={pct(cur.clicks, prev.clicks)} />)}
             {line('Times shown', compact(cur.impressions), <Change value={pct(cur.impressions, prev.impressions)} />)}
             {line('Avg position', cur.position == null ? '—' : cur.position.toFixed(1), <Change value={cur.position != null && prev.position != null ? cur.position - prev.position : null} unit="" digits={1} invert />)}
             {line('Visits from search', compact(cur.sessions), <Change value={pct(cur.sessions, prev.sessions)} />)}
@@ -86,15 +103,30 @@ function Card({ c, per, rows, back, pull }: { c: Client; per: Period; rows: (typ
   )
 }
 
-// a small clicks-per-day line
-function Spark({ points }: { points: number[] }) {
-  if (points.length < 2) return null
-  const W = 120, H = 36, max = Math.max(...points, 1)
-  const d = points.map((v, i) => `${i ? 'L' : 'M'}${((i / (points.length - 1)) * W).toFixed(1)},${(H - 2 - (v / max) * (H - 4)).toFixed(1)}`).join('')
+const monthShort = (m: string) => new Date(`${m}T12:00:00`).toLocaleDateString('en-CA', { month: 'short', year: 'numeric' })
+
+// small stacked bars: each month's organic keywords by position, top positions on top; hover a bar for its numbers
+function Bands({ months }: { months: Ranks }) {
+  if (months.length < 2) return null
+  const W = 132, H = 44, gap = 2, bw = (W - gap * (months.length - 1)) / months.length
+  const max = Math.max(...months.map((m) => GSC_BANDS.reduce((a, b) => a + (m.data.bands[b] ?? 0), 0)), 1)
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-9 w-30 flex-none" preserveAspectRatio="none" aria-hidden>
-      <path d={`${d}L${W},${H}L0,${H}Z`} fill="var(--color-orange)" opacity={0.12} />
-      <path d={d} fill="none" stroke="var(--color-orange)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    <svg viewBox={`0 0 ${W} ${H}`} className="relative z-10 h-11 w-33 flex-none" role="img" aria-label={`Organic keywords by position, ${monthShort(months[0].month)} to ${monthShort(months.at(-1)!.month)}`}>
+      {months.map((m, i) => {
+        const x = i * (bw + gap), last = i === months.length - 1
+        let y = H
+        return (
+          <g key={m.month} opacity={last ? 1 : 0.55}>
+            <title>{`${monthShort(m.month)}: ${m.data.queries.toLocaleString('en-CA')} keywords\n${GSC_BANDS.map((b, k) => `${BAND_LABEL[k]}: ${(m.data.bands[b] ?? 0).toLocaleString('en-CA')}`).join('\n')}`}</title>
+            {[...GSC_BANDS].reverse().map((b) => { // bottom of the bar is 51–100, the top is 1–3
+              const k = GSC_BANDS.indexOf(b), h = ((m.data.bands[b] ?? 0) / max) * (H - 2)
+              y -= h
+              return h > 0 ? <rect key={b} x={x} y={y} width={bw} height={Math.max(h - 0.5, 0.5)} fill={BAND_COLORS[k]} /> : null
+            })}
+            <rect x={x} y={0} width={bw} height={H} fill="transparent" />
+          </g>
+        )
+      })}
     </svg>
   )
 }

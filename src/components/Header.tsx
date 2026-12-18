@@ -1,9 +1,9 @@
 import Link from 'next/link'
-import { signOut } from '@/auth'
 import { Suspense } from 'react'
 import { HubSwitcher } from './HubSwitcher'
 import { getMe, homeFor, hubLinks } from '@/lib/perm'
 import { NavLinks } from './NavLinks'
+import { ViewAsSwitch } from './ViewAs'
 
 export type NavItem = { href: string; label: string; match?: string[] }
 
@@ -21,10 +21,8 @@ export async function Header({ hub, nav }: { hub: 'seo' | 'marketing' | 'agency'
         </div>
         <Suspense><NavLinks items={nav} /></Suspense>
         <div className="flex items-center gap-2">
+          <ViewAsSwitch />
           <Link href="/account" className="btn btn-sm border-line bg-[#1a1a1a]">Your account</Link>
-          <form action={async () => { 'use server'; await signOut({ redirectTo: '/login' }) }}>
-            <button className="btn btn-sm border-line bg-[#1a1a1a]">Sign out</button>
-          </form>
         </div>
       </div>
     </header>

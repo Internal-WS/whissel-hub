@@ -129,12 +129,24 @@ export const onboardingSteps = pgTable('onboarding_steps', {
   assigneeId: text('assignee_id').references(() => users.id, { onDelete: 'set null' }),
   due: date('due'),
   sort: integer('sort').notNull().default(0),
+  kind: text('kind'), // 'questionnaire' = the onboarding questionnaire (done when the client sends it); null = an ordinary step
   answer: text('answer'),
   answeredAt: timestamp('answered_at', { withTimezone: true }),
   doneAt: timestamp('done_at', { withTimezone: true }),
   doneBy: text('done_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('onboarding_steps_client').on(t.clientId, t.sort)])
+
+// the onboarding questionnaire's answers, one row per client (questions: src/lib/questionnaire.ts)
+export const clientQuestionnaires = pgTable('client_questionnaires', {
+  clientId: uuid('client_id').primaryKey().references(() => clients.id, { onDelete: 'cascade' }),
+  website: boolean('website').notNull().default(false), // include the website questions (only when we build their site)
+  answers: jsonb('answers').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  submittedBy: text('submitted_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+})
 
 // ───────────────────────────────────────────── deliverables (SEO and Marketing)
 // an article as the editor saves it (Tiptap / ProseMirror JSON). Checked and cleaned by src/lib/article.ts before it's stored.
@@ -416,6 +428,8 @@ export type ReportFigures = {
   gscHistory?: { month: string; queries: number; bands: GscBands }[] // up to 12 months, oldest first, ending with this one
   gbp?: GbpTotals; gbpPrev?: GbpTotals
   gbpKeywords?: GbpKeyword[]
+  // each location on its own, for clients with more than one (the totals above are all of them together)
+  gbpLocations?: { location: string; name: string; gbp: GbpTotals; gbpPrev?: GbpTotals; keywords?: GbpKeyword[] }[]
   live?: { kind: string; name: string; url: string | null }[]
 }
 // what the team writes on a report besides the overview (seo_reports.commentary): a note under each section and the next
@@ -491,12 +505,14 @@ export type GscNumbers = { clicks: number; impressions: number; position: number
 export type GscMonth = {
   days: number
   totals: GscNumbers
-  queries: number // search terms Google showed the site for (it leaves out rare ones)
-  bands: GscBands // those search terms by their average position
+  queries: number // keywords Google showed the site for at least 10 times in the month (MIN_SHOWN in src/jobs/seoMonth.ts)
+  bands: GscBands // those keywords by their average position
   topQueries: (GscNumbers & { query: string })[]
   topPages: (GscNumbers & { page: string; topQuery: string | null })[]
 }
 export type GbpKeyword = { keyword: string; impressions: number; under?: number } // under: Google only says "fewer than this"
+// a month of Business Profile keywords (seo_monthly, source gbp): every location together, and each location's own (when it has more than one)
+export type GbpMonth = { keywords: GbpKeyword[]; locations?: Record<string, GbpKeyword[]> }
 export const seoMonthly = pgTable('seo_monthly', {
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
   month: date('month').notNull(),

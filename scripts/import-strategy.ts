@@ -23,7 +23,7 @@ async function main() {
   const token = await googleToken('https://www.googleapis.com/auth/documents.readonly')
   let doc: any
   try {
-    doc = await getJson(`https://docs.googleapis.com/v1/documents/${id}?includeTabsContent=true`, { headers: { authorization: `Bearer ${token}` } })
+    doc = await getJson(`https://docs.googleapis.com/v1/documents/${id}?includeTabsContent=true`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(300_000) })
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e)
     throw new Error(/^400 .*(not supported|operation)/i.test(m) ? 'this is a Word file, not a Google Doc: open it in Google Docs, use File → Save as Google Docs, and use the new link' : m)

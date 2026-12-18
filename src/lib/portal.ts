@@ -23,8 +23,8 @@ export const portalContext = cache(async (slug: string) => {
     me.agencyRole ? db.select({ slug: clients.slug, name: clients.name }).from(clients).where(eq(clients.active, true)).orderBy(clients.name) : Promise.resolve(me.memberships.map((m) => ({ slug: m.slug, name: m.name }))),
   ])
   const onboarding = deal?.stage === 'onboarding' ? steps : []
-  // while the client's own onboarding steps are open, onboarding is all they see
-  const locked = onboarding.some((s) => s.owner === 'client' && !s.doneAt)
+  // while the client is onboarding, the onboarding page is all they see until every step (theirs and ours) is done
+  const locked = deal?.stage === 'onboarding' && (!steps.length || steps.some((s) => !s.doneAt))
   const seo = typesFor(client, 'seo').length > 0, mkt = typesFor(client, 'marketing').length > 0
   return {
     me, client, onboarding, locked, accounts, seo,

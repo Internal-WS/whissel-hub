@@ -198,6 +198,7 @@ export async function checkAuthorize(get: (k: string) => string | null): Promise
 // why this person can't connect an app (null = they can)
 export function connectProblem(me: Me | null): string | null {
   if (!me) return 'Sign in first.'
+  if (me.viewAs) return 'You’re viewing the hub as someone else. Switch back to your own login, then start again from Claude or Grok.'
   if (me.mustChangePassword) return 'Choose your own password first (on Your account), then start again from Claude or Grok.'
   if (!me.agencyRole) return 'Only the Whissel team can connect apps to the hub.'
   if (!can(me, 'connector', 'view')) return 'Your login can’t use the Claude and Grok connector yet. Ask a super admin to turn it on in your Page access.'

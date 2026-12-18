@@ -1,11 +1,9 @@
 // The standard onboarding checklist. needs: '' = everyone, 'seo' or 'marketing' = only clients with that service.
-export const ONBOARD_TEMPLATE: { section: string; title: string; owner: 'team' | 'client'; details: string; needs: '' | 'seo' | 'marketing' }[] = [
+export const ONBOARD_TEMPLATE: { section: string; title: string; owner: 'team' | 'client'; kind?: 'questionnaire'; details: string; needs: '' | 'seo' | 'marketing' }[] = [
   { section: 'Getting started', title: 'Contract signed', owner: 'team', details: '', needs: '' },
   { section: 'Getting started', title: 'Kickoff call', owner: 'team', details: 'Goals, top services, areas to win, who approves work.', needs: '' },
   { section: 'Getting started', title: 'Send the portal login', owner: 'team', details: 'Account page → Portal access.', needs: '' },
-  { section: 'About your business', title: 'Business details', owner: 'client', details: 'Business name as it should appear, phone, address, hours, and the towns or areas you serve.', needs: '' },
-  { section: 'About your business', title: 'Your top services and goals', owner: 'client', details: 'Which services or products matter most, and what a good result looks like for you in the next 6 months.', needs: '' },
-  { section: 'About your business', title: 'Main competitors', owner: 'client', details: 'Two to five businesses you compete with (names or websites).', needs: '' },
+  { section: 'About your business', title: 'Onboarding questionnaire', owner: 'client', kind: 'questionnaire', details: 'Tell us about your business, your customers and your goals. It shapes your strategy. Leave anything you’re not sure about blank; we’ll go over it on your onboarding call.', needs: '' },
   { section: 'About your business', title: 'Logo and brand files', owner: 'client', details: 'Paste a Google Drive or Dropbox link with your logo, colours, fonts and any photos we can use.', needs: '' },
   { section: 'Access', title: 'Google Search Console access', owner: 'client', details: 'In Search Console: Settings → Users and permissions → Add user. Use the email from your welcome email, with Restricted permission.', needs: 'seo' },
   { section: 'Access', title: 'Google Analytics access', owner: 'client', details: 'In Google Analytics: Admin → Property access management → + → Add users. Use the email from your welcome email, with the Viewer role.', needs: 'seo' },

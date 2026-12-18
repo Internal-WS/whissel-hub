@@ -4,12 +4,13 @@
 // writes the overview at the top, a note under each section and the next steps; with `edit` those are text boxes inside
 // the team page's save form.
 import type { ReactNode } from 'react'
-import { GSC_BANDS, type Ga4Month, type GbpTotals, type ReportFigures, type ReportNotes } from '@/db/schema'
+import { GSC_BANDS, type Ga4Month, type GbpKeyword, type GbpTotals, type ReportFigures, type ReportNotes } from '@/db/schema'
 import { KIND_LABEL } from '@/lib/format'
 import { addMonths, monthLabel, when } from '@/lib/seo'
 import { Markdown } from './Markdown'
 import { Change } from './Stat'
 import { BAND_COLORS, BAND_LABEL, BandHistory, RankBars } from './ReportCharts'
+import { PanelTabs } from './PanelTabs'
 
 const n0 = (v: number) => v.toLocaleString('en-CA', { maximumFractionDigits: 0 })
 const n1 = (v: number) => v.toLocaleString('en-CA', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -70,6 +71,30 @@ function Note({ name, text, edit, label, rows = 4, hint }: { name: string; text:
   if (edit) return <label className="grid gap-1.5"><span className="boxh m-0">{label}</span><textarea name={name} rows={rows} defaultValue={text} maxLength={20000} placeholder={hint} className="font-mono text-[14px]" /></label>
   return text.trim() ? <div className="report-note"><div className="boxh">{label}</div><Markdown text={text} className="article article-strategy" /></div> : null
 }
+// one profile's numbers (or all of them together): the tiles, where it was seen, and the keywords it showed up for
+function Profile({ gbp, bp, keywords, prev }: { gbp: GbpTotals; bp?: GbpTotals; keywords?: GbpKeyword[]; prev: string }) {
+  const views = [{ label: 'Google Search on phones', value: gbp.searchMobile }, { label: 'Google Search on computers', value: gbp.searchDesktop }, { label: 'Google Maps on phones', value: gbp.mapsMobile }, { label: 'Google Maps on computers', value: gbp.mapsDesktop }].sort((a, b) => b.value - a.value)
+  const bookings = !!(gbp.bookings || bp?.bookings)
+  return (
+    <>
+      <Tiles prev={prev} cols={bookings ? 'md:grid-cols-5' : 'md:grid-cols-4'} tiles={[
+        { label: 'Profile views', v: gbp.views, p: bp?.views },
+        { label: 'Calls', v: gbp.calls, p: bp?.calls },
+        { label: 'Direction requests', v: gbp.directions, p: bp?.directions },
+        { label: 'Website clicks', v: gbp.websiteClicks, p: bp?.websiteClicks },
+        ...(bookings ? [{ label: 'Bookings', v: gbp.bookings, p: bp?.bookings }] : []),
+      ]} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Block title="Where people saw the profile"><RankBars label="Profile views by where they happened" rows={views} /></Block>
+        <Block title="Keywords people searched" sub="The keywords the profile showed up for. Google gives an exact count from 15 up.">
+          <Table head={['Keyword', ['Times shown', 'num']]} empty="Google hasn’t given the keywords for this month yet."
+            rows={(keywords ?? []).map((k) => [k.keyword, k.under ? `Fewer than ${k.under}` : n0(k.impressions)])} />
+        </Block>
+      </div>
+    </>
+  )
+}
+
 const soFar = (month: string, days: number | undefined) => (days != null && days < daysIn(month) ? <p className="note-warn m-0">The month isn’t over: these numbers are {monthLabel(month).split(' ')[0]} 1 to {days}.</p> : null)
 
 export function ReportView({ figures: f, commentary, notes = {}, month, client, edit }: { figures: ReportFigures; commentary: string; notes?: ReportNotes; month: string; client: string; edit?: boolean }) {
@@ -86,7 +111,6 @@ export function ReportView({ figures: f, commentary, notes = {}, month, client, 
   const history = (f.gscHistory ?? []).map((h) => ({ month: h.month, counts: GSC_BANDS.map((b) => h.bands[b] ?? 0) }))
   const aiBefore = (name: string) => gap?.ai.find((a) => a.source === name)?.sessions
   const channels = ga ? [...ga.channels.slice(0, 7).map((c) => ({ label: c.name, value: c.sessions })), ...(ga.channels.length > 7 ? [{ label: 'Everything else', value: ga.channels.slice(7).reduce((a, c) => a + c.sessions, 0) }] : [])] : []
-  const views = gbp ? [{ label: 'Google Search on phones', value: gbp.searchMobile }, { label: 'Google Search on computers', value: gbp.searchDesktop }, { label: 'Google Maps on phones', value: gbp.mapsMobile }, { label: 'Google Maps on computers', value: gbp.mapsDesktop }].sort((a, b) => b.value - a.value) : []
 
   return (
     <div className="grid gap-4">
@@ -104,9 +128,9 @@ export function ReportView({ figures: f, commentary, notes = {}, month, client, 
             { label: 'Times shown', v: gsc.totals.impressions, p: gp?.totals.impressions },
             { label: 'Click rate', v: rate(gsc.totals.clicks, gsc.totals.impressions), p: gp ? rate(gp.totals.clicks, gp.totals.impressions) : null, as: 'share', dp: 1 },
             { label: 'Average position', v: gsc.totals.position, p: gp?.totals.position, as: 'pos' },
-            { label: 'Search terms', v: gsc.queries, p: gp?.queries },
+            { label: 'Organic keywords', v: gsc.queries, p: gp?.queries },
           ]} />
-          <Block title="Search terms by position" sub="How many search terms the site showed up for, by its average position on Google. 1 to 3 is the top of the first page; 4 to 10 is the rest of it.">
+          <Block title="Organic keywords by position" sub="How many organic keywords the site showed up for at least 10 times in the month, by its average position on Google. 1 to 3 is the top of the first page; 4 to 10 is the rest of it.">
             <div className="stats stats-report m-0 mb-4 grid-cols-2 md:grid-cols-5">
               {GSC_BANDS.map((b, k) => (
                 <div key={b} className="stat">
@@ -119,11 +143,11 @@ export function ReportView({ figures: f, commentary, notes = {}, month, client, 
             {history.length > 1 && <BandHistory months={history} bands={GSC_BANDS} />}
           </Block>
           <div className="grid gap-6 xl:grid-cols-2">
-            <Block title="Top search terms" sub="The searches that brought the most clicks.">
-              <Table head={['Search term', ['Clicks', 'num'], ['Shown', 'num'], ['Position', 'num']]}
+            <Block title="Top organic keywords" sub="The organic keywords that brought the most clicks.">
+              <Table head={['Organic keyword', ['Clicks', 'num'], ['Shown', 'num'], ['Position', 'num']]}
                 rows={gsc.topQueries.map((q) => [q.query, n0(q.clicks), n0(q.impressions), q.position == null ? '—' : n1(q.position)])} />
             </Block>
-            <Block title="Top pages" sub="The pages that brought the most clicks, with the search behind most of them.">
+            <Block title="Top pages" sub="The pages that brought the most clicks, with the keyword behind most of them.">
               <Table head={['Page', ['Clicks', 'num'], ['Shown', 'num'], ['Position', 'num']]}
                 rows={gsc.topPages.map((p) => [<div key="p" className="min-w-0"><div className="[overflow-wrap:anywhere]">{pathOf(p.page)}</div>{p.topQuery && <div className="sm">“{p.topQuery}”</div>}</div>, n0(p.clicks), n0(p.impressions), p.position == null ? '—' : n1(p.position)])} />
             </Block>
@@ -174,20 +198,12 @@ export function ReportView({ figures: f, commentary, notes = {}, month, client, 
       {gbp && (
         <Section id="profile" title="Google Business Profile" source="From Google: how often the business’s profile showed up on Google Search and Maps, and what people did there.">
           {soFar(month, gbp.days)}
-          <Tiles prev={prev} cols={gbp.bookings || bp?.bookings ? 'md:grid-cols-5' : 'md:grid-cols-4'} tiles={[
-            { label: 'Profile views', v: gbp.views, p: bp?.views },
-            { label: 'Calls', v: gbp.calls, p: bp?.calls },
-            { label: 'Direction requests', v: gbp.directions, p: bp?.directions },
-            { label: 'Website clicks', v: gbp.websiteClicks, p: bp?.websiteClicks },
-            ...(gbp.bookings || bp?.bookings ? [{ label: 'Bookings', v: gbp.bookings, p: bp?.bookings }] : []),
-          ]} />
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Block title="Where people saw the profile"><RankBars label="Profile views by where they happened" rows={views} /></Block>
-            <Block title="What they searched for" sub="The searches the profile showed up for. Google gives an exact count from 15 up.">
-              <Table head={['Search', ['Times shown', 'num']]} empty="Google hasn’t given the searches for this month yet."
-                rows={(f.gbpKeywords ?? []).map((k) => [k.keyword, k.under ? `Fewer than ${k.under}` : n0(k.impressions)])} />
-            </Block>
-          </div>
+          {f.gbpLocations?.length
+            ? <PanelTabs label="Business Profile locations" labels={[`All ${f.gbpLocations.length} locations`, ...f.gbpLocations.map((l) => l.name)]}>
+                {[<Profile key="all" gbp={gbp} bp={bp} keywords={f.gbpKeywords} prev={prev} />,
+                  ...f.gbpLocations.map((l) => <Profile key={l.location} gbp={l.gbp} bp={l.gbpPrev} keywords={l.keywords} prev={prev} />)]}
+              </PanelTabs>
+            : <Profile gbp={gbp} bp={bp} keywords={f.gbpKeywords} prev={prev} />}
           <Note name="note_gbp" text={notes.gbp ?? ''} edit={edit} label="What it means" hint="What the profile numbers mean (optional)." />
         </Section>
       )}

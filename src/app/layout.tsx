@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import { Toast } from '@/components/Toast'
+import { ViewAsBar } from '@/components/ViewAs'
 import './globals.css'
 
 export const metadata: Metadata = { title: 'Whissel Hub', robots: { index: false, follow: false } }
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       {/* browser extensions such as Grammarly add attributes to <body> before React loads; don't treat that as an error */}
       <body className="min-h-screen antialiased" suppressHydrationWarning>
+        <ViewAsBar />
         {children}
         <Suspense><Toast /></Suspense>
       </body>

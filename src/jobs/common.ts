@@ -10,7 +10,7 @@ export type Client = typeof schema.clients.$inferSelect
 
 // fetch JSON; on failure throw a short message (the API's own error text, never the request headers or tokens)
 export async function getJson<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(90_000) })
+  const r = await fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(90_000) })
   const text = await r.text()
   if (!r.ok) {
     let msg = text

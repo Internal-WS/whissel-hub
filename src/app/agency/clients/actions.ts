@@ -128,7 +128,7 @@ export async function startOnboarding(clientId: string) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) })
   if (!c) fail('/agency', 'Client not found.')
   const seo = c!.contentTypes.some((t) => !isMkt(t.kind)), mkt = c!.contentTypes.some((t) => isMkt(t.kind))
-  const rows = ONBOARD_TEMPLATE.filter((t) => !t.needs || (t.needs === 'seo' ? seo : mkt)).map((t, n) => ({ clientId, section: t.section, title: t.title, owner: t.owner, details: t.details || null, sort: (n + 1) * 10 }))
+  const rows = ONBOARD_TEMPLATE.filter((t) => !t.needs || (t.needs === 'seo' ? seo : mkt)).map((t, n) => ({ clientId, section: t.section, title: t.title, owner: t.owner, kind: t.kind ?? null, details: t.details || null, sort: (n + 1) * 10 }))
   await db.insert(onboardingSteps).values(rows)
   done(`${base(c!.slug)}/onboarding`, `${rows.length} onboarding steps added`)
 }

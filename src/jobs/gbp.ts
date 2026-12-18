@@ -118,24 +118,29 @@ export async function syncGbp(c: Client, daysArg: number | null) {
 
 // the search terms people used to find the client's profiles in one month (for the SEO report): every linked location
 // added up, most first. Google gives a count only above a threshold (15); under it, it only says "fewer than" that.
-type KeywordPage = { searchKeywordsCounts?: { searchKeyword: string; insightsValue?: { value?: string; threshold?: string } }[]; nextPageToken?: string }
-export async function gbpKeywords(c: Client, month: string): Promise<GbpKeyword[]> {
+type KeywordCount = { searchKeyword: string; insightsValue?: { value?: string; threshold?: string } }
+type KeywordPage = { searchKeywordsCounts?: KeywordCount[]; nextPageToken?: string }
+// the month's keywords for every linked location: all of them together, and each location's own (keyed like gbp_daily.location)
+export async function gbpKeywords(c: Client, month: string): Promise<{ all: GbpKeyword[]; byLocation: Record<string, GbpKeyword[]> }> {
   const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7))
   const range = `monthlyRange.startMonth.year=${y}&monthlyRange.startMonth.month=${m}&monthlyRange.endMonth.year=${y}&monthlyRange.endMonth.month=${m}`
-  const by = new Map<string, GbpKeyword>()
+  const by = new Map<string, GbpKeyword>(), byLocation: Record<string, GbpKeyword[]> = {}
+  const add = (into: Map<string, GbpKeyword>, k: KeywordCount) => {
+    const key = k.searchKeyword.trim().toLowerCase(), cur = into.get(key) ?? { keyword: k.searchKeyword.trim(), impressions: 0 }
+    if (k.insightsValue?.value != null) { cur.impressions += Number(k.insightsValue.value) || 0; delete cur.under }
+    else if (!cur.impressions && k.insightsValue?.threshold) cur.under = Number(k.insightsValue.threshold) || undefined
+    into.set(key, cur)
+  }
+  const sorted = (from: Map<string, GbpKeyword>) => [...from.values()].sort((a, b) => b.impressions - a.impressions || a.keyword.localeCompare(b.keyword))
   for (const loc of c.gbpLocations) {
-    const short = `locations/${loc.split('/').pop()}`
+    const short = `locations/${loc.split('/').pop()}`, own = new Map<string, GbpKeyword>()
     for (let page = '', n = 0; n < 10; n++) { // at most 1,000 terms a location
       const r = await get<KeywordPage>(`https://businessprofileperformance.googleapis.com/v1/${short}/searchkeywords/impressions/monthly?${range}&pageSize=100${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`)
-      for (const k of r.searchKeywordsCounts ?? []) {
-        const key = k.searchKeyword.trim().toLowerCase(), cur = by.get(key) ?? { keyword: k.searchKeyword.trim(), impressions: 0 }
-        if (k.insightsValue?.value != null) { cur.impressions += Number(k.insightsValue.value) || 0; delete cur.under }
-        else if (!cur.impressions && k.insightsValue?.threshold) cur.under = Number(k.insightsValue.threshold) || undefined
-        by.set(key, cur)
-      }
+      for (const k of r.searchKeywordsCounts ?? []) { add(by, k); add(own, k) }
       if (!r.nextPageToken) break
       page = r.nextPageToken
     }
+    byLocation[short] = sorted(own)
   }
-  return [...by.values()].sort((a, b) => b.impressions - a.impressions || a.keyword.localeCompare(b.keyword))
+  return { all: sorted(by), byLocation }
 }

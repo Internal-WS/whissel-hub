@@ -75,9 +75,10 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
                     </ul>
                   </details>
                 )}
-                <footer className="mt-auto grid grid-cols-4 gap-x-2 gap-y-1.5 border-t border-line pt-3">
-                  {pills.map(([l, n, cls, link]) => { const inner = <><span className="flex items-center gap-1"><i className={`inline-block size-2 rounded-sm ${cls}`} /><b>{n}</b></span><span className="truncate text-[11px] text-muted">{l}</span></>
-                    return link && n ? <Link key={l} href={link} className="relative z-10 grid rounded-md px-1 py-0.5 no-underline hover:bg-panel-2">{inner}</Link> : <div key={l} className="grid px-1 py-0.5">{inner}</div> })}
+                <footer className="mt-auto grid grid-cols-4 gap-1.5 border-t border-line pt-3">
+                  {pills.map(([l, n, cls, link]) => { const inner = <><span className="flex items-center justify-center gap-1"><i className={`inline-block size-2 rounded-sm ${cls}`} /><b>{n}</b></span><span className="truncate text-[11px] text-muted">{l}</span></>
+                    const box = 'grid justify-items-center rounded-md border border-line bg-[#1b1b1b] px-1 py-1.5 text-center'
+                    return link && n ? <Link key={l} href={link} className={`${box} relative z-10 no-underline hover:border-orange hover:bg-panel-2`}>{inner}</Link> : <div key={l} className={box}>{inner}</div> })}
                 </footer>
               </article>
             )

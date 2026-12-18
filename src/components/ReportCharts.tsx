@@ -64,54 +64,6 @@ export function RankBars({ rows, label }: { rows: { label: string; value: number
   )
 }
 
-// search terms by position band, one column a month, best positions at the bottom and brightest. An ordinal ramp of the
-// hub's orange, checked for colour-blind readers and contrast on the panel (#232323); the table below holds the numbers.
-export const BAND_COLORS = ['#fbc4a0', '#f59a62', '#f26b21', '#cf581b', '#a84716']
-export const BAND_LABEL = ['Positions 1–3', '4–10', '11–20', '21–50', '51–100']
-const monthShort = (m: string, year: boolean) => new Date(`${m}T12:00:00`).toLocaleDateString('en-CA', { month: 'short', ...(year ? { year: '2-digit' } : {}) }).replace(/\.$/, '')
-export function BandHistory({ months, bands }: { months: { month: string; counts: number[] }[]; bands: readonly string[] }) {
-  if (!months.length) return null
-  const W = 640, H = 230, L = 46, R = 6, T = 10, B = 26, GAP = 2
-  const totals = months.map((m) => m.counts.reduce((a, v) => a + v, 0))
-  let max = Math.max(1, ...totals)
-  const step = Math.pow(10, Math.floor(Math.log10(max))), nice = [1, 2, 2.5, 5, 10].map((k) => k * step).find((v) => v >= max / 4) ?? step
-  max = Math.ceil(max / nice) * nice
-  const grid: number[] = []; for (let v = 0; v <= max + 1e-9; v += nice) grid.push(v)
-  const slot = (W - L - R) / months.length, bw = Math.min(24, slot * 0.62), y = (v: number) => T + (1 - v / max) * (H - T - B)
-  const fmt = (v: number) => v.toLocaleString('en-CA')
-  return (
-    <div>
-      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">{bands.map((b, k) => <span key={b} className="flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-sm" style={{ background: BAND_COLORS[k] }} />{BAND_LABEL[k]}</span>)}</div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={`Search terms by position, ${monthShort(months[0].month, true)} to ${monthShort(months.at(-1)!.month, true)}: ${totals.map((t, i) => `${monthShort(months[i].month, true)} ${fmt(t)}`).join(', ')}`}>
-        {grid.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#2e2e2e" /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill="#9a9a9a">{compact(v)}</text></g>)}
-        {months.map((m, i) => {
-          const x = L + slot * i + (slot - bw) / 2, last = i === months.length - 1
-          let acc = 0
-          const segs = m.counts.map((v, k) => { const bottom = y(acc); acc += v; return { k, v, top: y(acc), bottom } }).filter((s) => s.v > 0)
-          return (
-            <g key={m.month}>
-              {segs.map((s, n) => {
-                const bottom = n ? s.bottom - GAP : s.bottom, h = bottom - s.top
-                if (h <= 0) return null
-                if (n < segs.length - 1) return <rect key={s.k} x={x} y={s.top} width={bw} height={h} fill={BAND_COLORS[s.k]} />
-                const r = Math.min(4, h, bw / 2) // the top of the column: rounded data end, square at the baseline
-                return <path key={s.k} d={`M${x},${bottom}V${s.top + r}Q${x},${s.top} ${x + r},${s.top}H${x + bw - r}Q${x + bw},${s.top} ${x + bw},${s.top + r}V${bottom}Z`} fill={BAND_COLORS[s.k]} />
-              })}
-              <text x={x + bw / 2} y={H - 8} textAnchor="middle" fontSize={11} fill={last ? '#ffffff' : '#9a9a9a'} fontWeight={last ? 700 : 400}>{monthShort(m.month, i === 0 || m.month.slice(5, 7) === '01')}</text>
-              <rect x={L + slot * i} y={T} width={slot} height={H - T - B} fill="transparent"><title>{`${monthShort(m.month, true)}: ${fmt(totals[i])} search terms\n${m.counts.map((v, k) => `${BAND_LABEL[k]}: ${fmt(v)}`).join('\n')}`}</title></rect>
-            </g>
-          )
-        })}
-      </svg>
-      <details className="mt-2">
-        <summary className="sm cursor-pointer">Show as a table</summary>
-        <div className="mt-2 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Month</th>{BAND_LABEL.map((b) => <th key={b} className="num">{b}</th>)}<th className="num">All</th></tr></thead>
-            <tbody>{months.map((m, i) => <tr key={m.month}><td>{monthShort(m.month, true)}</td>{m.counts.map((v, k) => <td key={k} className="num">{fmt(v)}</td>)}<td className="num">{fmt(totals[i])}</td></tr>)}</tbody>
-          </table>
-        </div>
-      </details>
-    </div>
-  )
-}
+// the position history chart lives in BandHistory.tsx (it runs in the browser for its hover card)
+export { BAND_COLORS, BAND_LABEL } from '@/lib/bands'
+export { BandHistory } from './BandHistory'

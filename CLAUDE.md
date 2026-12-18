@@ -45,6 +45,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   `workflow_log` (their History). Actions in `src/actions/docs.ts`, the status panel and History entries in
   `src/components/DocFlow.tsx`, the report itself in `src/components/ReportView.tsx` (team and portal; while it's with the writer the team page
   shows it with a text box in each section).
+- Onboarding questionnaire (migration 0020): the questions in `src/lib/questionnaire.ts` (plain module; answers stored by
+  key in `client_questionnaires.answers`, so wording can change but keys can't), the form in `src/components/Questionnaire.tsx`,
+  actions in `src/actions/questionnaire.ts`. Clients fill it in on their portal's onboarding page (the step with
+  `onboarding_steps.kind = 'questionnaire'`, done when they send it); the team reads it, fills it in and copies it as
+  Markdown for the strategy on the client's Questionnaire tab. Website questions only when the team ticks them.
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
   sign-in. `src/lib/oauth.ts`: app registration, the Allow page's checks (`src/app/oauth/authorize`), codes and tokens
@@ -76,11 +81,15 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - **The History is team only:** `item_events`, `status_log`, `qa_reviews`, `workflow_log` and internal notes are never shown in the portal.
 - **Only super admins change workflows** (who does each QA step, the checklists): `requireSuperAdmin`, logged in `audit_log`.
 - **Clients only see work past internal QA** (`VISIBLE` in `src/lib/portal.ts`; for strategies the version waiting for their approval or the last approved one, `clientStrategy`; monthly reports once through Final QA), never `internal` comments, team-only strategy sections, spam leads, lead notes or AI notes (`ai_reviews`). Viewers can't approve; approvers can.
-- While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding answers must never contain passwords (refused in `answerStep`).
+- While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding and questionnaire answers must never contain passwords (refused in `answerStep` and `saveQuestionnaire`).
 - Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
   (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
 - **Only super admins see and change tasks** (the task board, task pages, and the task panel on client
   pages): pages use `requireSuperAdminPage`, task actions `requireSuperAdmin`.
+- **"View as" is super admins only and view-only** (`src/lib/viewAs.ts`, switch in `src/components/ViewAs.tsx`): `getMe`
+  returns the viewed person so pages show exactly what they'd see, refuses every server action while it's on, and the
+  connector's sign-in refuses it too. The cookie is signed, tied to the super admin who set it, and lasts 2 hours.
+  Switching on and off is logged in `audit_log`. Never let an action run as the viewed person.
 - **Only super admins manage people** (create, edit, deactivate, delete, passwords, roles, page access: `requireSuperAdmin`), and there
   must always be one active super admin left.
 - Passwords exist only as scrypt hashes in `users.password_hash`. Never put a password in a URL, flash message, log,

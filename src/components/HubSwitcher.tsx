@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
 
 type HubKey = 'seo' | 'marketing' | 'agency'
-const HUBS: [HubKey, string][] = [['seo', 'SEO Hub'], ['marketing', 'Marketing Hub'], ['agency', 'Agency Hub']]
+const HUBS: [HubKey, string][] = [['seo', 'SEO'], ['marketing', 'Marketing'], ['agency', 'Agency']]
 
 // links: each hub's first page this person can open, or null when they can't open any (src/lib/access.ts hubLinks)
 export function HubSwitcher({ current, links }: { current: HubKey; links: Record<HubKey, string | null> }) {

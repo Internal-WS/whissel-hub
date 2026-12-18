@@ -1,10 +1,10 @@
 // The monthly SEO report's numbers → seo_monthly, one row per client, month and source:
 //   ga4: sessions, users, engagement, channels, devices, landing pages, key events and visits from AI assistants
-//   gsc: clicks, impressions, position, the search terms Google showed the site for (by position) and the top terms and pages
+//   gsc: clicks, impressions, position, the keywords Google showed the site for at least 10 times (by position) and the top keywords and pages
 //   gbp: the search terms people used to find the Business Profile (Google gives these once the month is over)
 // The nightly pull refreshes this month and last month; a client's first pull, or --months=N, goes back further.
 // src/lib/reportData.ts turns these rows into a report's numbers.
-import { seoMonthly, GSC_BANDS, type Ga4Month, type GscMonth, type GscBands, type GbpKeyword } from '../db/schema'
+import { seoMonthly, GSC_BANDS, type Ga4Month, type GscMonth, type GscBands, type GbpMonth } from '../db/schema'
 import { pageKeyOf } from '../lib/seo'
 import { db, dayIn, monthRange, round, type Client } from './common'
 import { runGa4 } from './ga4'
@@ -18,12 +18,13 @@ export async function syncSeoMonths(c: Client, source: SeoSource, months: string
   for (const month of months) {
     const range = monthRange(month)
     if (!range) continue
-    let data: Ga4Month | GscMonth | { keywords: GbpKeyword[] }
+    let data: Ga4Month | GscMonth | GbpMonth
     if (source === 'ga4') data = await ga4Month(c.ga4Property!, range)
     else if (source === 'gsc') data = await gscMonth(c.gscSite!, range)
     else {
       if (month >= dayIn(0).slice(0, 7) + '-01') continue // the month isn't over: Google has no search terms for it yet
-      data = { keywords: (await gbpKeywords(c, month)).slice(0, 50) }
+      const k = await gbpKeywords(c, month), own = Object.entries(k.byLocation)
+      data = { keywords: k.all.slice(0, 50), ...(own.length > 1 ? { locations: Object.fromEntries(own.map(([loc, list]) => [loc, list.slice(0, 25)])) } : {}) }
     }
     await db.insert(seoMonthly).values({ clientId: c.id, month, source, data })
       .onConflictDoUpdate({ target: [seoMonthly.clientId, seoMonthly.month, seoMonthly.source], set: { data, syncedAt: new Date() } })
@@ -83,6 +84,8 @@ async function ga4Month(property: string, range: [string, string]): Promise<Ga4M
 
 // ---- Search Console ----
 const bandOf = (p: number): keyof GscBands | null => (p < 3.5 ? '1-3' : p < 10.5 ? '4-10' : p < 20.5 ? '11-20' : p < 50.5 ? '21-50' : p < 100.5 ? '51-100' : null)
+// A keyword counts in the report once Google showed the site for it this many times in the month.
+export const MIN_SHOWN = 10
 const pos = (p: number | null | undefined) => (p == null || !isFinite(p) ? null : round(p, 1))
 
 async function gscMonth(site: string, range: [string, string]): Promise<GscMonth> {
@@ -99,8 +102,10 @@ async function gscMonth(site: string, range: [string, string]): Promise<GscMonth
     terms.push(...part)
     if (part.length < 25_000) break
   }
+  // the keywords counted: shown at least MIN_SHOWN times in the month, so one-off wordings don't swell the counts
+  const counted = terms.filter((r) => r.impressions >= MIN_SHOWN)
   const bands = Object.fromEntries(GSC_BANDS.map((b) => [b, 0])) as GscBands
-  for (const r of terms) { const b = bandOf(r.position); if (b) bands[b]++ }
+  for (const r of counted) { const b = bandOf(r.position); if (b) bands[b]++ }
 
   // pages: http/https and www variants added up (position weighted by impressions), with the term that brought the most clicks
   const byKey = new Map<string, { page: string; clicks: number; impressions: number; posSum: number }>()
@@ -119,7 +124,7 @@ async function gscMonth(site: string, range: [string, string]): Promise<GscMonth
   return {
     days: daysIn(range),
     totals: { clicks: t?.clicks ?? 0, impressions: t?.impressions ?? 0, position: pos(t?.position) },
-    queries: terms.length,
+    queries: counted.length,
     bands,
     topQueries: [...terms].sort(byClicks).slice(0, 10).map((r) => ({ query: r.keys?.[0] ?? '', clicks: r.clicks, impressions: r.impressions, position: pos(r.position) })),
     topPages: [...byKey].map(([k, p]) => ({ k, ...p })).sort(byClicks).slice(0, 10).map((p) => ({

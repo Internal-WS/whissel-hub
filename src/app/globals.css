@@ -68,9 +68,9 @@
 
   /* round filter chips */
   .chips { @apply flex flex-wrap gap-1.5; }
-  .chips a { @apply rounded-lg bg-panel-2 px-3 py-1.5 text-sm font-semibold text-muted no-underline hover:text-ink; }
+  .chips a, .chips button { @apply cursor-pointer border-0 rounded-lg bg-panel-2 px-3 py-1.5 text-sm font-semibold text-muted no-underline hover:text-ink; }
   .chips a b { @apply ml-1 font-bold opacity-70; }
-  .chips a[aria-current="page"] { @apply text-white; background: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
+  .chips a[aria-current="page"], .chips button[aria-selected="true"] { @apply text-white; background: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
 
   /* underlined page tabs (client pages) */
   .ctabs { @apply mb-5 flex gap-1 overflow-x-auto border-b border-line; }

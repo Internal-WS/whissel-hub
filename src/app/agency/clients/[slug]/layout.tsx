@@ -39,7 +39,7 @@ export default async function ClientLayout({ children, params }: { children: Rea
       </div>
       {/* only the tabs this person may open (Page access) */}
       <Tabs base={base} label={client.name} items={([
-        ['', 'Overview', true], ['onboarding', 'Onboarding', deal?.stage === 'onboarding' && can(me, 'onboarding')], ['settings', 'Settings', can(me, 'clients', 'edit')],
+        ['', 'Overview', true], ['onboarding', 'Onboarding', deal?.stage === 'onboarding' && can(me, 'onboarding')], ['questionnaire', 'Questionnaire', can(me, 'onboarding')], ['settings', 'Settings', can(me, 'clients', 'edit')],
         ['connections', 'Connections', can(me, 'analytics', 'edit')], ['access', 'Portal access', true],
       ] as [string, string, boolean][]).filter(([, , ok]) => ok).map(([k, l]) => [k, l] as [string, string])} />
       {children}
