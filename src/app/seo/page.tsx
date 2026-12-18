@@ -4,11 +4,12 @@ import { db } from '@/db'
 import { contentItems } from '@/db/schema'
 import { seoClients } from '@/lib/seoData'
 import { shortUrl, SEO_KINDS } from '@/lib/format'
-import { DRAFT, LIVE, REVIEW, SCHEDULED, seoTypes, thisMonth, toPeriod, mParam } from '@/lib/seo'
+import { DRAFT, LIVE, REVIEW, SCHEDULED, addMonths, monthLabel, seoTypes, thisMonth, toPeriod, mParam } from '@/lib/seo'
+import { AutoSubmit } from '@/components/Buttons'
 import { PageHead } from '@/components/PageHead'
 import { ClientLogo } from '@/components/ClientLogo'
 import { DeliveryBar, BarLegend, MonthStep, monthQuery } from '@/components/seo'
-import { resolvePeriod, periodQuery } from '@/lib/periods'
+import { resolvePeriod } from '@/lib/periods'
 import { ClientsAnalytics } from '@/views/ClientsAnalytics'
 import { requirePage, can } from '@/lib/perm'
 
@@ -24,14 +25,19 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
   const head = (
     <PageHead title="Clients" note={hidden ? <Link href="/agency/onboarding" className="-mt-3 mb-4 inline-block text-[13px] text-muted no-underline hover:text-orange-soft">{hidden} client{hidden === 1 ? ' is' : 's are'} onboarding and hidden here · see Onboarding →</Link> : null}>
       <div className="flex flex-wrap items-center gap-3">
-        {analytics
-          ? per.monthly && <MonthStep month={per.month} href={(x) => `/seo${periodQuery({ ...per, month: x }, { view: 'analytics' })}`} max={thisMonth()} />
-          : <MonthStep month={m} href={(x) => `/seo${monthQuery(x, keep)}`} />}
-        <nav className="chips" aria-label="View">
-          <Link href={`/seo${monthQuery(analytics && per.monthly ? per.month : m)}`} aria-current={analytics ? undefined : 'page'}>Deliverables</Link>
-          {seeNumbers && <Link href={`/seo${monthQuery(m, { view: 'analytics' })}`} aria-current={analytics ? 'page' : undefined}>Analytics</Link>}
-        </nav>
         {!analytics && <Link href={`/seo${monthQuery(m, { open: allOpen ? '' : '1' })}`} className="btn btn-ghost text-[13px]" aria-pressed={allOpen}>{allOpen ? 'Close all types' : 'Open all types'}</Link>}
+        {analytics
+          ? <form method="get" action="/seo">{/* pick a month: compares it with the month before (or the same month last year) */}
+              <input type="hidden" name="view" value="analytics" />{per.key === 'my' && <input type="hidden" name="p" value="my" />}
+              <AutoSubmit><select name="m" aria-label="Month" defaultValue={mParam(per.monthly ? per.month : thisMonth())} className="w-auto">
+                {Array.from({ length: 13 }, (_, k) => addMonths(thisMonth(), -k)).map((x) => <option key={x} value={mParam(x)}>{monthLabel(x)}{x === thisMonth() ? ' (so far)' : ''}</option>)}
+              </select></AutoSubmit>
+            </form>
+          : <MonthStep month={m} href={(x) => `/seo${monthQuery(x, keep)}`} />}
+        <nav className="flex gap-1 rounded-xl border border-line bg-[#141414] p-1" aria-label="View">
+          <Link href={`/seo${monthQuery(analytics && per.monthly ? per.month : m)}`} aria-current={analytics ? undefined : 'page'} className={analytics ? 'rounded-lg px-3.5 py-2 text-sm font-semibold no-underline text-[#b5b1ac] hover:text-white' : 'rounded-lg px-3.5 py-2 text-sm font-semibold no-underline bg-[linear-gradient(120deg,#ff9a1f,#ff4a1f)] text-white'}>Deliverables</Link>
+          {seeNumbers && <Link href={`/seo${monthQuery(m, { view: 'analytics' })}`} aria-current={analytics ? 'page' : undefined} className={analytics ? 'rounded-lg px-3.5 py-2 text-sm font-semibold no-underline bg-[linear-gradient(120deg,#ff9a1f,#ff4a1f)] text-white' : 'rounded-lg px-3.5 py-2 text-sm font-semibold no-underline text-[#b5b1ac] hover:text-white'}>Analytics</Link>}
+        </nav>
       </div>
     </PageHead>
   )
@@ -57,6 +63,10 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
                   <ClientLogo client={c} size={40} />
                   <div className={`grid min-w-0 flex-1 ${types.length ? 'pr-36' : ''}`}><Link href={href} className="truncate font-bold no-underline after:absolute after:inset-0">{c.name}</Link>{c.website && <span className="truncate text-xs text-muted">{shortUrl(c.website)}</span>}</div>
                 </header>
+                <div>
+                  <div className="mb-1.5 flex justify-between text-sm"><span className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Delivered</span><span><b>{live}</b><span className="text-muted"> / {target} live</span></span></div>
+                  <DeliveryBar live={live} sched={sched} review={review} draft={draft} target={target} />
+                </div>
                 {types.length > 0 && (
                   <details className="group -mt-4 open:mt-0" open={allOpen}>
                     <summary className="absolute top-[30px] right-5 z-10 flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
@@ -68,10 +78,6 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
                     </ul>
                   </details>
                 )}
-                <div>
-                  <div className="mb-1.5 flex justify-between text-sm"><span className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Delivered</span><span><b>{live}</b><span className="text-muted"> / {target} live</span></span></div>
-                  <DeliveryBar live={live} sched={sched} review={review} draft={draft} target={target} />
-                </div>
                 <footer className="mt-auto grid grid-cols-4 gap-1.5 border-t border-line pt-3">
                   {pills.map(([l, n, cls, link]) => { const inner = <><span className="flex items-center justify-center gap-1"><i className={`inline-block size-2 rounded-sm ${cls}`} /><b>{n}</b></span><span className="truncate text-[11px] text-muted">{l}</span></>
                     const box = 'grid justify-items-center rounded-md border border-line bg-[#1b1b1b] px-1 py-1.5 text-center'

@@ -1,7 +1,7 @@
 import Link from 'next/link'
-import { and, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, gte, inArray, lte } from 'drizzle-orm'
 import { db } from '@/db'
-import { analyticsDaily, seoMonthly, GSC_BANDS, type GscMonth, type clients } from '@/db/schema'
+import { analyticsDaily, seoMonthly, GSC_BANDS, type AiMonth, type GscMonth, type clients } from '@/db/schema'
 import { compact, pct, ago } from '@/lib/format'
 import { PERIODS, periodQuery, totals, type Period } from '@/lib/periods'
 import { thisMonth } from '@/lib/seo'
@@ -22,10 +22,12 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
   const rows = list.length ? await db.select().from(analyticsDaily).where(and(inArray(analyticsDaily.clientId, list.map((c) => c.id)), gte(analyticsDaily.day, from), lte(analyticsDaily.day, per.cur.end))) : []
   // keyword rankings: the monthly Search Console counts by position (the nightly pull, src/jobs/seoMonth.ts), 13 months back
   const since = `${+thisMonth().slice(0, 4) - 1}${thisMonth().slice(4)}`
-  const months = list.length ? await db.select({ clientId: seoMonthly.clientId, month: seoMonthly.month, data: seoMonthly.data }).from(seoMonthly)
-    .where(and(inArray(seoMonthly.clientId, list.map((c) => c.id)), eq(seoMonthly.source, 'gsc'), gte(seoMonthly.month, since))) : []
-  const ranksOf = (id: string): Ranks => months.filter((r) => r.clientId === id && (r.data as GscMonth).bands)
+  const months = list.length ? await db.select({ clientId: seoMonthly.clientId, month: seoMonthly.month, source: seoMonthly.source, data: seoMonthly.data }).from(seoMonthly)
+    .where(and(inArray(seoMonthly.clientId, list.map((c) => c.id)), inArray(seoMonthly.source, ['gsc', 'ai']), gte(seoMonthly.month, since))) : []
+  const ranksOf = (id: string): Ranks => months.filter((r) => r.clientId === id && r.source === 'gsc' && (r.data as GscMonth).bands)
     .map((r) => ({ month: r.month, data: r.data as GscMonth })).sort((a, b) => a.month.localeCompare(b.month))
+  // AI citations (pnpm jobs:ai, DataForSEO): the latest check and the one before it
+  const aiOf = (id: string) => months.filter((r) => r.clientId === id && r.source === 'ai').sort((a, b) => a.month.localeCompare(b.month)).map((r) => r.data as AiMonth)
   const here = `/seo${periodQuery(per, { view: 'analytics' })}`
   return (
     <>
@@ -37,7 +39,7 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
       </div>
       {list.length ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} ranks={ranksOf(c.id)} back={here} pull={pull} />)}
+          {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} ranks={ranksOf(c.id)} ai={aiOf(c.id)} back={here} pull={pull} />)}
         </div>
       ) : <p className="panel text-center text-muted">No SEO clients yet. Give a client SEO deliverables in the Agency Hub (Settings).</p>}
     </>
@@ -45,18 +47,18 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
 }
 
 // pull = Analytics: Edit (link accounts, pull now)
-function Card({ c, per, rows, ranks, back, pull }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; ranks: Ranks; back: string; pull: boolean }) {
+function Card({ c, per, rows, ranks, ai, back, pull }: { c: Client; per: Period; rows: (typeof analyticsDaily.$inferSelect)[]; ranks: Ranks; ai: AiMonth[]; back: string; pull: boolean }) {
   const href = `/seo/clients/${c.slug}/analytics${periodQuery(per)}`
   const linked = [c.gscSite, c.ga4Property].filter(Boolean).length
   const cur = totals(rows, per.cur), prev = totals(rows, per.prev)
   // The headline is a whole month (the one picked, or the last finished one): a month still under way would always look like a drop.
   const upTo = per.monthly && per.month < thisMonth() ? per.month : thisMonth()
   const shown = ranks.filter((r) => r.month < upTo || (r.month === upTo && upTo !== thisMonth()))
-  const kwNow = shown.at(-1), kwBefore = shown.at(-2)
+  const kwNow = shown.at(-1), kwBefore = shown.at(-2), aiNow = ai.at(-1), aiBefore = ai.at(-2)
   const hasNumbers = [cur.clicks, cur.impressions, cur.sessions, cur.leads].some((v) => v != null) || !!kwNow
-  // a box like the status boxes on the Deliverables view: three on the first row, two wider ones on the second
-  const line = (label: string, value: string, change: React.ReactNode) => (
-    <li className="col-span-2 grid justify-items-center rounded-md border border-line bg-[#1b1b1b] px-1 py-1.5 text-center [&:nth-child(n+4)]:col-span-3"><span className="tabular-nums text-[13px]"><b>{value}</b>{change}</span><span className="truncate text-[11px] text-muted">{label}</span></li>
+  // a box like the status boxes on the Deliverables view, three to a row
+  const line = (label: string, value: string, change: React.ReactNode, title?: string) => (
+    <li title={title} className="grid justify-items-center rounded-md border border-line bg-[#1b1b1b] px-1 py-1.5 text-center"><span className="tabular-nums text-[13px]"><b>{value}</b>{change}</span><span className="truncate text-[11px] text-muted">{label}</span></li>
   )
   return (
     <article className="panel relative grid content-start gap-4 hover:ring-1 hover:ring-orange">
@@ -80,23 +82,22 @@ function Card({ c, per, rows, ranks, back, pull }: { c: Client; per: Period; row
         </div>
       ) : (
         <>
-          <div className="flex items-end justify-between gap-4 rounded-md border border-line bg-[#1b1b1b] px-4 py-3.5">
-            <div>
-              <b className="font-display text-[34px] leading-none font-normal">{kwNow ? kwNow.data.queries.toLocaleString('en-CA') : '—'}</b>
+          <div className="grid gap-3 rounded-md border border-line bg-[#1b1b1b] px-4 py-3.5">
+            <Bands months={shown.slice(-12)} />
+            <div className="flex items-baseline gap-2">
+              <b className="font-display text-[28px] leading-none font-normal">{kwNow ? kwNow.data.queries.toLocaleString('en-CA') : '—'}</b>
               {kwNow && kwBefore && <Change value={pct(kwNow.data.queries, kwBefore.data.queries)} />}
-              <div className="mt-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-muted">Organic keywords</div>
-            </div>
-            <div className="grid justify-items-end gap-1.5">
-              <Bands months={shown.slice(-12)} />
-              {kwNow && <div className="text-[11px] text-muted">{kwNow.data.bands['1-3'].toLocaleString('en-CA')} in the top 3 · {kwNow.data.bands['4-10'].toLocaleString('en-CA')} in 4–10</div>}
+              <span className="ml-auto text-[11px] font-bold uppercase tracking-[.08em] text-muted">Organic keywords</span>
             </div>
           </div>
-          <ul className="m-0 grid list-none grid-cols-6 gap-1.5 p-0">
+          <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">
             {line('Clicks from Google', compact(cur.clicks), <Change value={pct(cur.clicks, prev.clicks)} />)}
             {line('Times shown', compact(cur.impressions), <Change value={pct(cur.impressions, prev.impressions)} />)}
             {line('Avg position', cur.position == null ? '—' : cur.position.toFixed(1), <Change value={cur.position != null && prev.position != null ? cur.position - prev.position : null} unit="" digits={1} invert />)}
             {line('Visits from search', compact(cur.sessions), <Change value={pct(cur.sessions, prev.sessions)} />)}
             {line('Leads from search', compact(cur.leads), <Change value={pct(cur.leads, prev.leads)} />)}
+            {line('AI citations', aiNow ? compact(aiNow.citations) : '—', aiNow && aiBefore ? <Change value={pct(aiNow.citations, aiBefore.citations)} /> : null,
+              aiNow ? `Times ChatGPT (${aiNow.platforms.chatGpt.toLocaleString('en-CA')}) and Google's AI Overviews (${aiNow.platforms.google.toLocaleString('en-CA')}) cite ${aiNow.domain} as a source. DataForSEO, checked ${aiNow.checkedAt.slice(0, 10)}.` : 'Not checked yet (pnpm jobs:ai)')}
           </ul>
         </>
       )}
@@ -107,14 +108,17 @@ function Card({ c, per, rows, ranks, back, pull }: { c: Client; per: Period; row
 const monthShort = (m: string) => new Date(`${m}T12:00:00`).toLocaleDateString('en-CA', { month: 'short', year: 'numeric' })
 
 // small stacked bars: each month's organic keywords by position, top positions on top; hover a bar for its numbers
-function Bands({ months }: { months: Ranks }) {
-  if (months.length < 2) return null
-  const W = 132, H = 44, gap = 2, bw = (W - gap * (months.length - 1)) / months.length
+function Bands({ months: all }: { months: Ranks }) {
+  // start at the first month with any keywords, so a site that was connected recently doesn't show a run of empty months
+  const first = all.findIndex((m) => GSC_BANDS.some((b) => (m.data.bands[b] ?? 0) > 0)), months = first < 0 ? [] : all.slice(first)
+  if (!months.length) return <div className="h-24" aria-hidden />
+  // always 12 slots, newest on the right, so every card's bars are the same width
+  const W = 320, H = 96, gap = 4, slots = 12, bw = (W - gap * (slots - 1)) / slots, start = slots - months.length
   const max = Math.max(...months.map((m) => GSC_BANDS.reduce((a, b) => a + (m.data.bands[b] ?? 0), 0)), 1)
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="relative z-10 h-11 w-33 flex-none" role="img" aria-label={`Organic keywords by position, ${monthShort(months[0].month)} to ${monthShort(months.at(-1)!.month)}`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="relative z-10 block h-24 w-full" preserveAspectRatio="none" role="img" aria-label={`Organic keywords by position, ${monthShort(months[0].month)} to ${monthShort(months.at(-1)!.month)}`}>
       {months.map((m, i) => {
-        const x = i * (bw + gap), last = i === months.length - 1
+        const x = (start + i) * (bw + gap), last = i === months.length - 1
         let y = H
         return (
           <g key={m.month} opacity={last ? 1 : 0.55}>

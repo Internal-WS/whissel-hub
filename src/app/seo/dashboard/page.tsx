@@ -8,6 +8,7 @@ import { docsAt } from '@/lib/docflow'
 import { SEO_KINDS } from '@/lib/format'
 import { DRAFT, LIVE, REVIEW, SCHEDULED, addMonths, mParam, monthLabel, seoTypes, thisMonth, torontoDay } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
+import { ClientLogo } from '@/components/ClientLogo'
 import { DeliveryBar } from '@/components/seo'
 
 // SEO Hub → Dashboard (super admins only): a small tracker for each tab, with a link into it
@@ -25,7 +26,7 @@ export default async function SeoDashboard() {
     db.select({ id: contentItems.id }).from(contentItems)
       .where(and(inArray(contentItems.status, LIVE), inArray(contentItems.kind, SEO_KINDS), gte(contentItems.publishedAt, weekAgo))),
     db.select({ clientId: seoReports.clientId, status: seoReports.status, sentAt: seoReports.sentAt }).from(seoReports).where(eq(seoReports.month, lastMonth)),
-    db.select({ status: tasks.status, due: tasks.due }).from(tasks),
+    db.select({ status: tasks.status, due: tasks.due, clientId: tasks.clientId }).from(tasks),
   ])
 
   // Clients: this month's deliverables against what each client's plan calls for
@@ -38,11 +39,39 @@ export default async function SeoDashboard() {
   // Reports: last month's, one per client
   const rep = clients.map((c) => reports.find((r) => r.clientId === c.id) ?? null)
   const openTasks = allTasks.filter((t) => t.status !== 'done')
+  const REPORT_STAGE = (r: (typeof reports)[number] | null) => !r ? 'Not started' : r.sentAt ? 'Sent' : r.status === 'published' ? 'Not sent yet'
+    : ['peer_qa', 'internal_qa', 'final_qa'].includes(r.status) ? 'In QA' : 'Writing'
+
+  // one row per client: this month's deliverables, last month's report, open tasks
+  const rows = clients.map((c, k) => {
+    const mine = ours.filter((i) => i.clientId === c.id), m = (l: string[]) => mine.filter((i) => l.includes(i.status)).length
+    const t = seoTypes(c).reduce((a, x) => a + x.target, 0)
+    return { c, target: t, live: m(LIVE), sched: m(SCHEDULED), review: m(REVIEW), draft: m(DRAFT), qa: m(['peer_qa', 'internal_qa', 'final_qa']), client: m(['client_review']),
+      report: REPORT_STAGE(rep[k]), tasks: openTasks.filter((x) => x.clientId === c.id).length }
+  })
 
   return (
     <>
       <PageHead title="Dashboard" note={<p className="-mt-3 mb-5 text-[13px] text-muted">Only super admins see this page. Deliverables are for {monthLabel(month)}; reports for {monthLabel(lastMonth)}.</p>} />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <section className="panel lg:col-span-2">
+          <header className="mb-3 flex items-center justify-between gap-3"><h2 className="m-0">Clients</h2><Link href="/seo" className="text-[13px] text-orange-soft no-underline hover:underline">Open →</Link></header>
+          <div className="overflow-x-auto"><table className="table">
+            <thead><tr><th>Client</th><th className="w-[26%]">Delivered · {monthLabel(month)}</th><th className="num">Draft</th><th className="num">In QA</th><th className="num">Client</th><th>{monthLabel(lastMonth).split(' ')[0]} report</th><th className="num">Tasks</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.c.id}>
+                <td><Link href={`/seo/clients/${r.c.slug}`} className="flex items-center gap-2.5 font-semibold no-underline"><ClientLogo client={r.c} size={26} /><span className="truncate">{r.c.name}</span></Link></td>
+                <td><div className="flex items-center gap-2.5"><div className="min-w-0 flex-1"><DeliveryBar thin live={r.live} sched={r.sched} review={r.review} draft={r.draft} target={r.target} /></div><span className="tabular-nums text-[13px]"><b>{r.live}</b><span className="text-muted">/{r.target}</span></span></div></td>
+                <td className="num">{r.draft || <span className="text-muted">0</span>}</td>
+                <td className="num">{r.qa || <span className="text-muted">0</span>}</td>
+                <td className="num">{r.client || <span className="text-muted">0</span>}</td>
+                <td><Link href={`/seo/clients/${r.c.slug}/reports/${mParam(lastMonth)}`} className={`text-[13px] no-underline ${r.report === 'Sent' ? 'text-ink' : 'text-muted'} hover:text-orange-soft`}>{r.report}</Link></td>
+                <td className="num">{r.tasks || <span className="text-muted">0</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+        <div className="grid gap-4">
         <Tracker title="Clients" href="/seo" big={live} of={target} label={`live of ${target} this month`}
           boxes={[['Not started', Math.max(0, target - live - sched - review - draft)], ['Draft', draft], ['In QA', st('peer_qa') + st('internal_qa') + st('final_qa')], ['With client', st('client_review')], ['Scheduled', sched], ['Live', live]]}>
           <DeliveryBar live={live} sched={sched} review={review} draft={draft} target={target} />
@@ -65,6 +94,7 @@ export default async function SeoDashboard() {
         <Tracker title="Tasks" href="/seo/tasks" big={openTasks.length} label="open tasks"
           boxes={[['To do', openTasks.filter((t) => t.status === 'todo').length], ['Doing', openTasks.filter((t) => t.status === 'doing').length],
             ['Overdue', openTasks.filter((t) => t.due && t.due < today).length], ['Done', allTasks.length - openTasks.length]]} />
+        </div>
       </div>
     </>
   )

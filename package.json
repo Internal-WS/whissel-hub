@@ -17,6 +17,7 @@
     "data:export": "tsx scripts/data-migration.ts export",
     "data:import": "tsx scripts/data-migration.ts import",
     "jobs:nightly": "tsx src/jobs/nightly.ts",
+    "jobs:ai": "tsx src/jobs/aiCitations.ts",
     "google:token": "tsx scripts/google-token.ts",
     "gbp:locations": "tsx scripts/gbp-locations.ts",
     "sheets:import": "tsx src/jobs/importSheets.ts",

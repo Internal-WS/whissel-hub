@@ -513,11 +513,14 @@ export type GscMonth = {
 export type GbpKeyword = { keyword: string; impressions: number; under?: number } // under: Google only says "fewer than this"
 // a month of Business Profile keywords (seo_monthly, source gbp): every location together, and each location's own (when it has more than one)
 export type GbpMonth = { keywords: GbpKeyword[]; locations?: Record<string, GbpKeyword[]> }
+// a month's AI citations (seo_monthly, source ai; src/jobs/aiCitations.ts): how often ChatGPT and Google's AI Overviews cite the site as a
+// source (DataForSEO LLM Mentions, US English, a snapshot taken when the job ran)
+export type AiMonth = { domain: string; citations: number; aiSearchVolume: number; platforms: { chatGpt: number; google: number }; checkedAt: string }
 export const seoMonthly = pgTable('seo_monthly', {
   clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
   month: date('month').notNull(),
-  source: text('source').notNull(), // 'ga4' | 'gsc' | 'gbp'
-  data: jsonb('data').$type<Ga4Month | GscMonth | { keywords: GbpKeyword[] }>().notNull(),
+  source: text('source').notNull(), // 'ga4' | 'gsc' | 'gbp' | 'ai'
+  data: jsonb('data').$type<Ga4Month | GscMonth | { keywords: GbpKeyword[] } | AiMonth>().notNull(),
   syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.clientId, t.month, t.source] })])
 
