@@ -5,6 +5,7 @@ import { requireAgency, can, isSuperAdmin } from '@/lib/perm'
 export default async function SeoLayout({ children }: { children: React.ReactNode }) {
   const me = await requireAgency()
   const nav: (NavItem | false)[] = [
+    isSuperAdmin(me) && { href: '/seo/dashboard', label: 'Dashboard' },
     can(me, 'clients') && { href: '/seo', label: 'Clients', match: ['/seo', '/seo/clients', '/seo/items'] },
     can(me, 'qa') && { href: '/seo/qa', label: 'Quality Assurance' },
     can(me, 'publishing') && { href: '/seo/publishing', label: 'Publishing' },

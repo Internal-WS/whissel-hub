@@ -3,12 +3,10 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems } from '@/db/schema'
 import { seoClients } from '@/lib/seoData'
-import { performance } from '@/lib/data'
-import { compact, pct, shortUrl, SEO_KINDS } from '@/lib/format'
+import { shortUrl, SEO_KINDS } from '@/lib/format'
 import { DRAFT, LIVE, REVIEW, SCHEDULED, seoTypes, thisMonth, toPeriod, mParam } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
 import { ClientLogo } from '@/components/ClientLogo'
-import { Change } from '@/components/Stat'
 import { DeliveryBar, BarLegend, MonthStep, monthQuery } from '@/components/seo'
 import { resolvePeriod, periodQuery } from '@/lib/periods'
 import { ClientsAnalytics } from '@/views/ClientsAnalytics'
@@ -18,8 +16,8 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
   const me = await requirePage('clients'), seeNumbers = can(me, 'analytics')
   const sp = await searchParams, analytics = sp.view === 'analytics' && seeNumbers, allOpen = sp.open === '1', keep = { open: allOpen ? '1' : '' }
   const m = toPeriod(sp.m) ?? thisMonth()
-  const [{ clients, hidden }, perf, items] = await Promise.all([
-    seoClients(), analytics || !seeNumbers ? null : performance(28),
+  const [{ clients, hidden }, items] = await Promise.all([
+    seoClients(),
     analytics ? [] : db.select({ clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status }).from(contentItems).where(and(eq(contentItems.period, m), inArray(contentItems.kind, SEO_KINDS))),
   ])
   const per = resolvePeriod(sp.p, sp.m)
@@ -50,31 +48,30 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
             const sum = (f: 'live' | 'sched' | 'review' | 'draft' | 'target') => types.reduce((a, t) => a + t[f], 0)
             const target = sum('target'), live = sum('live'), sched = sum('sched'), review = sum('review'), draft = sum('draft')
             const st = (s: string) => mine.filter((i) => i.status === s).length
-            const P = perf?.seo.get(c.id), href = `/seo/clients/${c.slug}`
+            const href = `/seo/clients/${c.slug}`
             const qaHref = (stage: string) => `/seo/qa?stage=${stage}&c=${c.slug}&m=${mParam(m)}`
             const pills: [string, number, string, string?][] = [['Not started', Math.max(0, target - live - sched - review - draft), 'bg-panel-2'], ['Draft', draft, 's-draft'], ['QA1', st('peer_qa'), 's-review', qaHref('qa1')], ['QA2', st('internal_qa'), 's-review', qaHref('qa2')], ['Final QA', st('final_qa'), 's-review', qaHref('final_qa')], ['Client', st('client_review'), 's-review'], ['Scheduled', sched, 's-sched'], ['Live', live, 's-live']]
             return (
               <article key={c.id} className="panel relative flex flex-col gap-4 hover:ring-1 hover:ring-orange">
                 <header className="flex items-center gap-3">
                   <ClientLogo client={c} size={40} />
-                  <div className="grid min-w-0 flex-1"><Link href={href} className="truncate font-bold no-underline after:absolute after:inset-0">{c.name}</Link>{c.website && <span className="truncate text-xs text-muted">{shortUrl(c.website)}</span>}</div>
-                  {P?.clicks != null && <div className="text-right"><b className="font-display text-[28px] leading-none font-normal">{compact(P.clicks)}</b><div className="text-[11px] text-muted">clicks · 28d<Change value={pct(P.clicks, P.clicksPrev)} /></div></div>}
+                  <div className={`grid min-w-0 flex-1 ${types.length ? 'pr-36' : ''}`}><Link href={href} className="truncate font-bold no-underline after:absolute after:inset-0">{c.name}</Link>{c.website && <span className="truncate text-xs text-muted">{shortUrl(c.website)}</span>}</div>
                 </header>
-                <div>
-                  <div className="mb-1.5 flex justify-between text-sm"><span className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Delivered</span><span><b>{live}</b><span className="text-muted"> / {target} live</span></span></div>
-                  <DeliveryBar live={live} sched={sched} review={review} draft={draft} target={target} />
-                </div>
                 {types.length > 0 && (
-                  <details className="group relative z-10" open={allOpen}>
-                    <summary className="flex cursor-pointer list-none items-center justify-between rounded-md text-[13px] text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+                  <details className="group -mt-4 open:mt-0" open={allOpen}>
+                    <summary className="absolute top-[30px] right-5 z-10 flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
                       <span>{types.length} deliverable type{types.length === 1 ? '' : 's'}</span>
                       <span aria-hidden className="transition-transform group-open:rotate-180">▾</span>
                     </summary>
-                    <ul className="mt-3 grid gap-2">
+                    <ul className="relative z-10 grid gap-2">
                       {types.map((t) => <li key={t.kind} className="grid grid-cols-[120px_1fr_44px] items-center gap-3 text-[13px]"><span className="truncate text-muted">{t.label}</span><DeliveryBar thin live={t.live} sched={t.sched} review={t.review} draft={t.draft} target={t.target} /><span className="text-right tabular-nums"><b>{t.live}</b><span className="text-muted">/{t.target || '–'}</span></span></li>)}
                     </ul>
                   </details>
                 )}
+                <div>
+                  <div className="mb-1.5 flex justify-between text-sm"><span className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Delivered</span><span><b>{live}</b><span className="text-muted"> / {target} live</span></span></div>
+                  <DeliveryBar live={live} sched={sched} review={review} draft={draft} target={target} />
+                </div>
                 <footer className="mt-auto grid grid-cols-4 gap-1.5 border-t border-line pt-3">
                   {pills.map(([l, n, cls, link]) => { const inner = <><span className="flex items-center justify-center gap-1"><i className={`inline-block size-2 rounded-sm ${cls}`} /><b>{n}</b></span><span className="truncate text-[11px] text-muted">{l}</span></>
                     const box = 'grid justify-items-center rounded-md border border-line bg-[#1b1b1b] px-1 py-1.5 text-center'

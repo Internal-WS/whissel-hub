@@ -54,8 +54,9 @@ function Card({ c, per, rows, ranks, back, pull }: { c: Client; per: Period; row
   const shown = ranks.filter((r) => r.month < upTo || (r.month === upTo && upTo !== thisMonth()))
   const kwNow = shown.at(-1), kwBefore = shown.at(-2)
   const hasNumbers = [cur.clicks, cur.impressions, cur.sessions, cur.leads].some((v) => v != null) || !!kwNow
+  // a box like the status boxes on the Deliverables view: three on the first row, two wider ones on the second
   const line = (label: string, value: string, change: React.ReactNode) => (
-    <li className="flex items-baseline justify-between gap-3 border-t border-line py-1.5 text-[13px]"><span className="text-muted">{label}</span><span className="tabular-nums"><b>{value}</b>{change}</span></li>
+    <li className="col-span-2 grid justify-items-center rounded-md border border-line bg-[#1b1b1b] px-1 py-1.5 text-center [&:nth-child(n+4)]:col-span-3"><span className="tabular-nums text-[13px]"><b>{value}</b>{change}</span><span className="truncate text-[11px] text-muted">{label}</span></li>
   )
   return (
     <article className="panel relative grid content-start gap-4 hover:ring-1 hover:ring-orange">
@@ -79,18 +80,18 @@ function Card({ c, per, rows, ranks, back, pull }: { c: Client; per: Period; row
         </div>
       ) : (
         <>
-          <div className="flex items-end justify-between gap-4">
+          <div className="flex items-end justify-between gap-4 rounded-md border border-line bg-[#1b1b1b] px-4 py-3.5">
             <div>
               <b className="font-display text-[34px] leading-none font-normal">{kwNow ? kwNow.data.queries.toLocaleString('en-CA') : '—'}</b>
               {kwNow && kwBefore && <Change value={pct(kwNow.data.queries, kwBefore.data.queries)} />}
-              <div className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Organic keywords</div>
+              <div className="mt-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-muted">Organic keywords</div>
             </div>
-            <div className="grid justify-items-end gap-1">
+            <div className="grid justify-items-end gap-1.5">
               <Bands months={shown.slice(-12)} />
               {kwNow && <div className="text-[11px] text-muted">{kwNow.data.bands['1-3'].toLocaleString('en-CA')} in the top 3 · {kwNow.data.bands['4-10'].toLocaleString('en-CA')} in 4–10</div>}
             </div>
           </div>
-          <ul className="m-0 grid list-none p-0">
+          <ul className="m-0 grid list-none grid-cols-6 gap-1.5 p-0">
             {line('Clicks from Google', compact(cur.clicks), <Change value={pct(cur.clicks, prev.clicks)} />)}
             {line('Times shown', compact(cur.impressions), <Change value={pct(cur.impressions, prev.impressions)} />)}
             {line('Avg position', cur.position == null ? '—' : cur.position.toFixed(1), <Change value={cur.position != null && prev.position != null ? cur.position - prev.position : null} unit="" digits={1} invert />)}
