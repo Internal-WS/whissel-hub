@@ -9,7 +9,10 @@ import { PERIODS, periodQuery, resolvePeriod, totals } from '@/lib/periods'
 import { Change } from '@/components/Stat'
 import { DailyChart } from '@/components/DailyChart'
 import { MonthStep } from '@/components/seo'
-import { requirePage, can } from '@/lib/perm'
+import { requirePage, can, isSuperAdmin } from '@/lib/perm'
+import { Submit } from '@/components/Buttons'
+import { syncAnalytics } from '@/actions/sync'
+import { isSyncing } from '@/lib/syncRuns'
 
 const OPTIONS = [['28', 'Last 28 days'], ...PERIODS] as const
 
@@ -49,7 +52,13 @@ export async function AnalyticsView({ slug, sp, portal }: { slug: string; sp: { 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+        {/* super admins: pull this client's Search Console, GA4 and Business Profile now (never DataForSEO) */}
+        {!portal && connected && isSuperAdmin(me) && (isSyncing(slug)
+          ? <span className="btn btn-sm pointer-events-none opacity-70">Syncing…</span>
+          : <form action={syncAnalytics.bind(null, slug)}><Submit className="btn btn-sm">Sync now</Submit></form>)}
         <p className="sm">{connected ? <>Numbers updated {ago(client.analyticsSyncedAt)}{!portal && client.analyticsError && <span className="text-red"> · Problem: {client.analyticsError}</span>}</> : portal ? 'Your search numbers show here once we’ve connected Search Console and Google Analytics.' : <>Not connected.{can(me, 'analytics', 'edit') && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console, GA4 and AIclicks</Link></>}</>}</p>
+        </div>
         <div className="grid justify-items-end gap-2">
           <nav className="chips justify-end" aria-label="Period">{OPTIONS.map(([k, l]) => <Link key={k} href={q({ ...per, key: k, monthly: k === 'm' || k === 'my' })} aria-current={per.key === k ? 'page' : undefined}>{l}</Link>)}</nav>
           <div className="flex items-center gap-3">
