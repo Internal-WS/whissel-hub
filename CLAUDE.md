@@ -53,6 +53,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   Onboarding is for SEO clients only (template in `src/lib/onboarding.ts`, migration 0021). The portal shows two pages,
   the questionnaire then Access (`sendAccess`). A client's tick on an access step only sets `client_done_at`; the step is
   done (`done_at`) when the team ticks it after checking the connection, or goes back to the client with a `team_note`.
+- Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's planned SEO keywords
+  with no article yet, each with the two prompts the team pastes into Claude (`/quick-content-brief`, then
+  `/ai-content-creation` in the same chat). Claude saves the article on the deliverable through the connector
+  (`save_draft`); the page then lists it under "Written by Claude" for the writer to check, add images and send to QA1.
+  Search intent is `content_items.intent` (migration 0022), set there or on the deliverable's edit form.
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
   sign-in. `src/lib/oauth.ts`: app registration, the Allow page's checks (`src/app/oauth/authorize`), codes and tokens

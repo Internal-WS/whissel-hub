@@ -1,0 +1,160 @@
+import Link from 'next/link'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { db } from '@/db'
+import { clients, contentItems, itemEvents } from '@/db/schema'
+import { SEO_KINDS } from '@/lib/format'
+import { INTENTS, cap, intentLabel, itemHref, monthLabel, thisMonth, toPeriod, typeOne } from '@/lib/seo'
+import { requirePage, can } from '@/lib/perm'
+import { PageHead } from '@/components/PageHead'
+import { MonthStep, StatusPill } from '@/components/seo'
+import { CopyText } from '@/components/CopyText'
+import { AutoSubmit } from '@/components/Buttons'
+import { setIntent } from '@/actions/writing'
+
+// Content writing: the month's planned keywords that have no article yet, with the two prompts the team pastes into
+// Claude (the brief skill, then the writing skill). Claude saves the article onto the deliverable through the hub's
+// connector (save_draft); the writer then checks it, adds images and sends it to QA1 in the hub. Bots never send to QA.
+const KINDS = SEO_KINDS.filter((k) => k !== 'gbp')
+const WRITING = ['planned', 'drafting', 'needs_image']
+
+type Row = { id: string; kind: string; status: string; keyword: string | null; title: string | null; intent: string | null; client: string; slug: string; website: string | null; contentTypes: (typeof clients.$inferSelect)['contentTypes']; size: number }
+
+function prompts(i: Row) {
+  const type = cap(typeOne(i, i.kind))
+  const one = [
+    `/quick-content-brief for this keyword:`,
+    i.keyword || i.title || '',
+    `Intent: ${intentLabel(i.intent) ?? '[]'}`,
+    type,
+    `Client: ${i.client}${i.website ? ` (${i.website})` : ''}`,
+    '',
+    'Note: check for cannibalization please. If cannibalization is detected, don’t proceed.',
+  ].join('\n')
+  const two = [
+    'Nice! Now using this content brief, kindly create the content using /ai-content-creation',
+    '',
+    'Note: Strictly follow all the instructions in the skill before delivering a final output.',
+    '',
+    `When it’s done, save it to the Whissel Hub with the connector (save_draft) on deliverable ${i.id} (${i.client} · ${i.keyword || i.title}): the H1, the article, the meta title, the meta description and the URL slug.`,
+  ].join('\n')
+  return { one, two }
+}
+
+export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: string } }) {
+  const me = await requirePage('writing')
+  const edit = can(me, 'writing', 'edit'), m = toPeriod(sp.m) ?? thisMonth()
+  const rows: Row[] = await db.select({
+    id: contentItems.id, kind: contentItems.kind, status: contentItems.status, keyword: contentItems.keyword, title: contentItems.title, intent: contentItems.intent,
+    client: clients.name, slug: clients.slug, website: clients.website, contentTypes: clients.contentTypes,
+    size: sql<number>`length(coalesce(${contentItems.content}, ''))`.mapWith(Number),
+  }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+    .where(and(eq(clients.active, true), eq(contentItems.period, m), inArray(contentItems.kind, KINDS), inArray(contentItems.status, WRITING)))
+    .orderBy(clients.name, contentItems.kind, contentItems.keyword)
+
+  // drafts saved through Claude or Grok whose last article change came from the app: the writer checks them next
+  const written = rows.filter((r) => r.size > 0)
+  const lastEdit = written.length ? await db.select({ itemId: itemEvents.itemId, via: itemEvents.via, at: itemEvents.createdAt }).from(itemEvents)
+    .where(and(inArray(itemEvents.itemId, written.map((r) => r.id)), eq(itemEvents.type, 'edited'), sql`'Article' = any(${itemEvents.fields})`))
+    .orderBy(desc(itemEvents.createdAt)) : []
+  const via = new Map<string, string | null>()
+  for (const e of lastEdit) if (!via.has(e.itemId)) via.set(e.itemId, e.via)
+
+  const toWrite = rows.filter((r) => r.size === 0 && r.status !== 'needs_image' && (r.keyword || r.title))
+  const toCheck = written.filter((r) => via.get(r.id))
+  const mq: Record<string, string> = m !== thisMonth() ? { m: m.slice(0, 7) } : {}
+  const q = (x: Record<string, string>) => { const p = new URLSearchParams({ ...mq, ...x }); for (const [k, v] of [...p]) if (!v) p.delete(k); return `/seo/writing${p.size ? `?${p}` : ''}` }
+  const list = [...new Map([...toWrite, ...toCheck].map((r) => [r.slug, r.client])).entries()].map(([slug, client]) => ({
+    slug, client, write: toWrite.filter((r) => r.slug === slug), check: toCheck.filter((r) => r.slug === slug),
+  }))
+
+  // a writing session: one client, one keyword at a time (like a QA session)
+  const session = sp.c ? list.find((x) => x.slug === sp.c) : undefined
+  if (sp.c) {
+    const items = session?.write ?? [], at = Math.max(0, items.findIndex((r) => r.id === sp.i)), i = items[at]
+    const prev = items[at - 1], next = items[at + 1] ?? (at > 0 ? items[0] : undefined)
+    const nextClient = list.find((x) => x.slug !== sp.c && x.write.length)
+    const here = (id?: string) => q({ c: sp.c!, i: id ?? '' })
+    const p = i && prompts(i)
+    return (
+      <>
+        <PageHead title={`${session?.client ?? 'Content writing'} - Content writing`}><MonthStep month={m} href={(x) => q({ c: sp.c!, ...(x === thisMonth() ? { m: '' } : { m: x.slice(0, 7) }) })} /></PageHead>
+        <div className="panel mb-4 flex flex-wrap items-center justify-between gap-3 border-orange py-3">
+          <div><b>Writing session</b> <span className="sm">· {i ? `${at + 1} of ${items.length} keywords to write in ${monthLabel(m)}` : `Nothing left to write in ${monthLabel(m)}`}</span></div>
+          <div className="flex gap-2">
+            {prev && <Link href={here(prev.id)} className="btn btn-sm">← Previous</Link>}
+            {next && next.id !== i?.id && <Link href={here(next.id)} className="btn btn-sm">Next →</Link>}
+            <Link href={q({})} className="btn btn-sm btn-ghost">Exit</Link>
+          </div>
+        </div>
+        {session && session.check.length > 0 && <Check rows={session.check} via={via} />}
+        {i && p ? (
+          <section className="panel grid gap-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="m-0 text-[28px]">{i.keyword || i.title}</h2>
+              <span className="sm">{cap(typeOne(i, i.kind))}</span><StatusPill status={i.status} kind={i.kind} />
+              <Link href={itemHref(i)} className="sm ml-auto text-orange-soft">Open the page →</Link>
+            </div>
+            {edit
+              ? <form action={setIntent.bind(null, i.id, here(i.id))} className="flex items-center gap-2"><label className="flex items-center gap-2 text-sm font-semibold">Intent
+                <AutoSubmit><select name="intent" defaultValue={i.intent ?? ''}><option value="">—</option>{INTENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></AutoSubmit></label>{!i.intent && <span className="sm">Pick it before copying step 1.</span>}</form>
+              : <span className="sm">Intent: {intentLabel(i.intent) ?? 'not set'}</span>}
+            {([['Step 1: the brief', 'Paste it in Claude, in the client’s project. Review the brief before step 2.', p.one], ['Step 2: the article', 'In the same chat, once the brief is reviewed. Claude saves the article on this page.', p.two]] as const).map(([label, hint, text]) => (
+              <div key={label} className="grid gap-2">
+                <div className="flex items-center justify-between gap-3"><div><b className="text-sm">{label}</b> <span className="sm">· {hint}</span></div><CopyText text={text} label="Copy prompt" /></div>
+                <pre className="m-0 whitespace-pre-wrap rounded-lg border border-line bg-[#141414] p-3 font-sans text-[13px] text-ink">{text}</pre>
+              </div>
+            ))}
+            <p className="sm m-0">Once Claude has saved it, it leaves this list and shows under “Written by Claude” to check and send to QA1.</p>
+          </section>
+        ) : (
+          <div className="panel grid justify-items-center gap-3 py-10 text-center">
+            <p className="m-0 text-muted">{session?.client ?? 'This client'} has no keywords left to write in {monthLabel(m)}.</p>
+            {nextClient ? <Link href={q({ c: nextClient.slug })} className="btn btn-primary">▶ Next client: {nextClient.client} ({nextClient.write.length})</Link> : <Link href={q({})} className="btn">Back to Content writing</Link>}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PageHead title="Content writing"><MonthStep month={m} href={(x) => q(x === thisMonth() ? {} : { m: x.slice(0, 7) })} /></PageHead>
+      <p className="-mt-3 mb-5 max-w-3xl text-[13px] text-muted">
+        {monthLabel(m)}’s planned keywords with no article yet. Start a client to go through its keywords one at a time: paste step 1 in Claude, review the brief, then paste step 2 in the same chat.
+        Claude saves the article on the page; check it, add images and send it to QA1.
+      </p>
+      {list.length === 0
+        ? <div className="panel text-center text-muted">No keywords waiting to be written for {monthLabel(m)}. Plan them on a client’s Plan tab.</div>
+        : <div className="panel overflow-x-auto p-0"><table className="table">
+          <thead><tr><th>Client</th><th>To write</th><th>Written by Claude, to check</th><th /></tr></thead>
+          <tbody>{list.map((x) => (
+            <tr key={x.slug}>
+              <td className="font-semibold">{x.client}</td>
+              <td>{x.write.length ? <span className="pill">{x.write.length}</span> : <span className="sm">—</span>}<span className="sm ml-2">{x.write.filter((r) => !r.intent).length ? `${x.write.filter((r) => !r.intent).length} without intent` : ''}</span></td>
+              <td>{x.check.length ? <span className="pill pill-orange">{x.check.length}</span> : <span className="sm">—</span>}</td>
+              <td className="text-right"><Link href={q({ c: x.slug })} className={`btn btn-sm ${x.write.length ? 'btn-primary' : ''}`}>{x.write.length ? `▶ Start (${x.write.length})` : 'Open'}</Link></td>
+            </tr>
+          ))}</tbody>
+        </table></div>}
+      {toCheck.length > 0 && <div className="mt-8"><Check rows={toCheck} via={via} all /></div>}
+    </>
+  )
+}
+
+// drafts Claude saved that the writer checks, adds images to and sends to QA1
+function Check({ rows, via, all }: { rows: Row[]; via: Map<string, string | null>; all?: boolean }) {
+  return (
+    <section className="mb-6">
+      <h2 className="mb-3 text-[22px]">Written by Claude: check and send to QA1 <span className="pill">{rows.length}</span></h2>
+      <div className="panel divide-y divide-line p-0">
+        {rows.map((i) => (
+          <div key={i.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+            <b>{i.keyword || i.title}</b><span className="sm">{all ? `${i.client} · ` : ''}{cap(typeOne(i, i.kind))} · written with {via.get(i.id)}</span>
+            <StatusPill status={i.status} kind={i.kind} />
+            <Link href={itemHref(i)} className="btn btn-sm ml-auto">Check it →</Link>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}

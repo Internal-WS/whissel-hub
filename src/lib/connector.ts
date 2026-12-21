@@ -14,7 +14,7 @@ import { approvals, clients, contentImages, contentItems, qaReviews, type Conten
 import { can, itemPage, itemRights, type Me } from './perm'
 import { PAGES } from './access'
 import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
-import { INDEX_LABEL, KIND_PATH, SUBMIT_FROM, itemHref, normKw, personName, qaStage, statusLabel, typesFor, words } from './seo'
+import { INDEX_LABEL, KIND_PATH, SUBMIT_FROM, intentLabel, itemHref, normKw, personName, qaStage, statusLabel, typesFor, words } from './seo'
 import { headingsIn, headingsOut, imageOk, markdownToDoc, sanitizeDoc, storedArticle, takeTitle, type ImageScope } from './article'
 import { WorkflowError, moveItem } from './workflow'
 import { changedFields, fieldLabel, logEvent, logEvents } from './events'
@@ -167,7 +167,7 @@ export function hubServer(me: Me, app: string) {
 
   server.registerTool('get_deliverable', {
     title: 'Get a deliverable',
-    description: 'One deliverable in full: client, type, keyword, title, brief, the H1 and the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
+    description: 'One deliverable in full: client, type, keyword, search intent, title, brief, the H1 and the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
     inputSchema: { id },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, (a) => run(async () => {
@@ -183,7 +183,7 @@ export function hubServer(me: Me, app: string) {
       id: it.id, client: { name: client.name, slug: client.slug, website: client.website }, type: typeName(client, it.kind), month: month(it.period),
       status: statusLabel(it.status, it.kind), with_the_writer: writing,
       ...(gbp ? { post_copy: it.body, button: it.cta, post_type: it.category } : {
-        keyword: it.keyword, title: it.title, category: it.category, brief: it.body, h1: it.h1,
+        keyword: it.keyword, intent: intentLabel(it.intent), title: it.title, category: it.category, brief: it.body, h1: it.h1,
         article_markdown: it.content && headingsOut(it.content), article_words: words(it.content), meta_title: it.metaTitle, meta_description: it.metaDescription, url_slug: it.urlSlug,
       }),
       linked_page: it.linkedUrl, doc_link: it.docUrl, images_in_hub: images?.n ?? 0, publish_date: it.publishDate,

@@ -3,7 +3,7 @@ import { and, gte, inArray, lte } from 'drizzle-orm'
 import { db } from '@/db'
 import { analyticsDaily, seoMonthly, GSC_BANDS, type AiMonth, type GscMonth, type clients } from '@/db/schema'
 import { compact, pct, ago } from '@/lib/format'
-import { PERIODS, periodQuery, totals, type Period } from '@/lib/periods'
+import { periodQuery, totals, type Period } from '@/lib/periods'
 import { thisMonth } from '@/lib/seo'
 import { BAND_COLORS, BAND_LABEL } from '@/lib/bands'
 import { pullAnalytics } from '@/actions/analytics'
@@ -31,12 +31,6 @@ export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Per
   const here = `/seo${periodQuery(per, { view: 'analytics' })}`
   return (
     <>
-      <div className="mb-5">
-        <nav className="chips" aria-label="Period">
-          {PERIODS.map(([k, l]) => <Link key={k} href={`/seo${periodQuery({ ...per, key: k, monthly: k === 'm' || k === 'my' }, { view: 'analytics' })}`} aria-current={per.key === k ? 'page' : undefined}>{l}</Link>)}
-        </nav>
-        <p className="sm mt-2">{per.label}</p>
-      </div>
       {list.length ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {list.map((c) => <Card key={c.id} c={c} per={per} rows={rows.filter((r) => r.clientId === c.id)} ranks={ranksOf(c.id)} ai={aiOf(c.id)} back={here} pull={pull} />)}

@@ -8,7 +8,7 @@ import { itemName, pageKeyOf, thisMonth, typeOne } from '@/lib/seo'
 import { PERIODS, periodQuery, resolvePeriod, totals } from '@/lib/periods'
 import { Change } from '@/components/Stat'
 import { DailyChart } from '@/components/DailyChart'
-import { MonthStep } from '@/components/seo'
+import { MonthStep, PeriodSelect } from '@/components/seo'
 import { requirePage, can, isSuperAdmin } from '@/lib/perm'
 import { Submit } from '@/components/Buttons'
 import { syncAnalytics } from '@/actions/sync'
@@ -51,20 +51,18 @@ export async function AnalyticsView({ slug, sp, portal }: { slug: string; sp: { 
   const connected = client.gscSite || client.ga4Property || client.gbpLocations.length
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="sm">{per.label}</span>
+            <PeriodSelect current={per.key} options={OPTIONS.map(([k, l]) => ({ value: k, label: l, href: q({ ...per, key: k, monthly: k === 'm' || k === 'my' }) }))} />
+            {per.monthly && <MonthStep month={per.month} href={(x) => q({ ...per, month: x })} max={thisMonth()} />}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
         {/* super admins: pull this client's Search Console, GA4 and Business Profile now (never DataForSEO) */}
         {!portal && connected && isSuperAdmin(me) && (isSyncing(slug)
           ? <span className="btn btn-sm pointer-events-none opacity-70">Syncing…</span>
           : <form action={syncAnalytics.bind(null, slug)}><Submit className="btn btn-sm">Sync now</Submit></form>)}
         <p className="sm">{connected ? <>Numbers updated {ago(client.analyticsSyncedAt)}{!portal && client.analyticsError && <span className="text-red"> · Problem: {client.analyticsError}</span>}</> : portal ? 'Your search numbers show here once we’ve connected Search Console and Google Analytics.' : <>Not connected.{can(me, 'analytics', 'edit') && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console, GA4 and AIclicks</Link></>}</>}</p>
-        </div>
-        <div className="grid justify-items-end gap-2">
-          <nav className="chips justify-end" aria-label="Period">{OPTIONS.map(([k, l]) => <Link key={k} href={q({ ...per, key: k, monthly: k === 'm' || k === 'my' })} aria-current={per.key === k ? 'page' : undefined}>{l}</Link>)}</nav>
-          <div className="flex items-center gap-3">
-            {per.monthly && <MonthStep month={per.month} href={(x) => q({ ...per, month: x })} max={thisMonth()} />}
-            <span className="sm">{per.label}</span>
-          </div>
         </div>
       </div>
       <div className="stats grid-cols-2 md:grid-cols-3 xl:grid-cols-5">

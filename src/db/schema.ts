@@ -168,6 +168,7 @@ export const contentItems = pgTable('content_items', {
   period: date('period'), // first of the month it's planned for; null = backlog
   slot: integer('slot'), // GBP post #1-4
   keyword: text('keyword'),
+  intent: text('intent'), // search intent for the writer's prompt: informational, commercial, transactional, navigational
   title: text('title'),
   h1: text('h1'), // the page's H1 headline, kept apart from the article (the Docs import and the connector take it off the top)
   category: text('category'),

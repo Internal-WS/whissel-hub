@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { STATUS_PILL, INDEX_LABEL, INDEX_PILL, statusLabel, monthLabel, addMonths, thisMonth, mParam } from '@/lib/seo'
 import { shortUrl } from '@/lib/format'
+import { LinkSelect } from './LinkSelect'
 
 export const StatusPill = ({ status, kind }: { status: string; kind?: string }) => <span className={`pill ${STATUS_PILL[status] ?? ''}`}>{statusLabel(status, kind)}</span>
 
@@ -29,18 +30,26 @@ export const BarLegend = () => (
   </div>
 )
 
-// ← Month → with a "This month" shortcut; href builds the address for a month
+// the one month picker everywhere: "This month", ←, a dropdown of months, →. href builds the address for a month;
+// max is the last month that can be picked (e.g. this month, for numbers)
 export function MonthStep({ month, href, max }: { month: string; href: (m: string) => string; max?: string }) {
-  const next = addMonths(month, 1)
+  const next = addMonths(month, 1), last = max ?? addMonths(thisMonth(), 12)
+  const months: string[] = []
+  for (let x = last > month ? last : month; months.length < 60 && x >= addMonths(thisMonth(), -24); x = addMonths(x, -1)) months.push(x)
+  if (!months.includes(month)) months.push(month)
   return (
     <nav className="mstep" aria-label="Month">
       {month !== thisMonth() && <Link className="today" href={href(thisMonth())}>This month</Link>}
       <Link href={href(addMonths(month, -1))} aria-label="Previous month">←</Link>
-      <span className="mlabel">{monthLabel(month)}</span>
+      <LinkSelect label="Month" current={month} options={months.map((x) => ({ value: x, label: monthLabel(x), href: href(x) }))} />
       {!max || next <= max ? <Link href={href(next)} aria-label="Next month">→</Link> : <span className="w-9" />}
     </nav>
   )
 }
+// the reporting period as a dropdown, in the same box as the month picker
+export const PeriodSelect = ({ current, options }: { current: string; options: { value: string; label: string; href: string }[] }) => (
+  <div className="mstep"><LinkSelect label="Reporting period" current={current} options={options} /></div>
+)
 export const monthQuery = (m: string, extra: Record<string, string> = {}) => {
   const p = new URLSearchParams(extra); if (m !== thisMonth()) p.set('m', mParam(m)); for (const [k, v] of [...p]) if (!v) p.delete(k)
   return p.size ? `?${p}` : ''

@@ -15,7 +15,7 @@ export const logEvent = (db: Db, e: ItemEvent) => logEvents(db, [e])
 
 // field names as the edit form shows them for each type
 const BASE: Record<string, string> = {
-  kind: 'Type', keyword: 'Keyword', title: 'Title', h1: 'H1', category: 'Category', period: 'Month', slot: 'Post number', body: 'Brief', cta: 'Button',
+  kind: 'Type', keyword: 'Keyword', intent: 'Intent', title: 'Title', h1: 'H1', category: 'Category', period: 'Month', slot: 'Post number', body: 'Brief', cta: 'Button',
   content: 'Article', metaTitle: 'Meta title', metaDescription: 'Meta description', urlSlug: 'URL slug', linkedUrl: 'Linked page', docUrl: 'Doc link',
   liveUrl: 'Live URL', refreshStatus: 'Page refresh', indexStatus: 'Indexing', publishDate: 'Publish date',
 }

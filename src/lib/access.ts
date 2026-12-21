@@ -14,6 +14,7 @@ export const PAGES = [
   { key: 'strategy', label: 'Strategy', levels: SIMPLE, hint: 'Each client’s Strategy tab. Edit: write and change sections, reply to client notes, the AI brief.' },
   { key: 'calendar', label: 'Content calendar', levels: SIMPLE, hint: 'The deliverables calendar. Edit: plan a month.' },
   { key: 'content', label: 'Content editor', levels: SIMPLE, hint: 'Deliverables other than GBP posts. Edit: add and write them, send them to QA, images, files.' },
+  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: planned keywords with no article yet, and the prompts to write them in Claude. Edit: set each keyword’s search intent. Changing the deliverable itself still needs Content editor: Edit.' },
   { key: 'gbp', label: 'GBP posts', levels: SIMPLE, hint: 'Google Business Profile posts. Edit: the same as the content editor, for GBP posts.' },
   { key: 'images', label: 'Image library', levels: SIMPLE, hint: 'Each client’s photos. Edit: upload, tag and delete them.' },
   {
@@ -70,7 +71,7 @@ export function accessChanges(before: PageAccess | null | undefined, after: Page
 export const PRESETS: { key: string; label: string; who: string; access: PageAccess }[] = [
   {
     key: 'management', label: 'Management', who: 'Jaden, Mark, Bailey',
-    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', marketing: 'edit' },
+    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', writing: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', marketing: 'edit' },
   },
   {
     key: 'client_comms', label: 'Client communication', who: 'Darcy',
@@ -78,11 +79,11 @@ export const PRESETS: { key: string; label: string; who: string; access: PageAcc
   },
   {
     key: 'content', label: 'Content and keywords', who: 'Mercy',
-    access: { clients: 'view', strategy: 'view', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'view', qa: 'signoff', analytics: 'view' },
+    access: { clients: 'view', strategy: 'view', calendar: 'edit', content: 'edit', writing: 'edit', gbp: 'edit', images: 'view', qa: 'signoff', analytics: 'view' },
   },
   {
     key: 'content_qa', label: 'Content QA, images and GBP', who: 'MJ',
-    access: { clients: 'view', strategy: 'view', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'signoff', publishing: 'view', analytics: 'view' },
+    access: { clients: 'view', strategy: 'view', calendar: 'edit', content: 'edit', writing: 'edit', gbp: 'edit', images: 'edit', qa: 'signoff', publishing: 'view', analytics: 'view' },
   },
   {
     key: 'publishing', label: 'Developers and publishing', who: 'Carlo, Neil',
@@ -90,7 +91,7 @@ export const PRESETS: { key: string; label: string; who: string; access: PageAcc
   },
   {
     key: 'view', label: 'View only', who: 'Someone new',
-    access: { clients: 'view', onboarding: 'view', strategy: 'view', calendar: 'view', content: 'view', gbp: 'view', images: 'view', qa: 'view', approvals: 'view', publishing: 'view', analytics: 'view', reports: 'view' },
+    access: { clients: 'view', onboarding: 'view', strategy: 'view', calendar: 'view', content: 'view', writing: 'view', gbp: 'view', images: 'view', qa: 'view', approvals: 'view', publishing: 'view', analytics: 'view', reports: 'view' },
   },
 ]
 export const presetAccess = (key: unknown): PageAccess => ({ ...(PRESETS.find((p) => p.key === key) ?? PRESETS.find((p) => p.key === 'view')!).access })

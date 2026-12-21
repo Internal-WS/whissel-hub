@@ -12,7 +12,7 @@ import { db } from '@/db'
 import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs } from '@/db/schema'
 import { requireAgency, requireSuperAdmin, requireAccess, can, homeFor, itemRights, itemPage, hubPage } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
-import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
+import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, aiReady, itemText, lastAiReview, makeBrief, reviewHash } from '@/lib/aiReview'
 import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
 import { WorkflowError, flows, moveItem, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
@@ -71,6 +71,7 @@ function readFields(fd: FormData, kind: string, scope: ImageScope) {
     content: fd.has('content') ? String(fd.get('content') ?? '').replace(/\s+$/, '') || null : undefined as string | null | undefined,
     contentJson: fd.has('content') ? null : undefined, // a plain-text script (videos) has no editor copy
     h1: fd.has('h1') ? orNull(str(fd, 'h1')) : undefined,
+    intent: fd.has('intent') ? cleanIntent(str(fd, 'intent')) : undefined,
     metaTitle: fd.has('metaTitle') ? orNull(str(fd, 'metaTitle')) : undefined,
     metaDescription: fd.has('metaDescription') ? orNull(str(fd, 'metaDescription')) : undefined,
     docUrl: fd.has('docUrl') ? cleanUrl(str(fd, 'docUrl')) : undefined,

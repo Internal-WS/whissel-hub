@@ -4,12 +4,11 @@ import { db } from '@/db'
 import { contentItems } from '@/db/schema'
 import { seoClients } from '@/lib/seoData'
 import { shortUrl, SEO_KINDS } from '@/lib/format'
-import { DRAFT, LIVE, REVIEW, SCHEDULED, addMonths, monthLabel, seoTypes, thisMonth, toPeriod, mParam } from '@/lib/seo'
-import { AutoSubmit } from '@/components/Buttons'
+import { DRAFT, LIVE, REVIEW, SCHEDULED, seoTypes, thisMonth, toPeriod, mParam } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
 import { ClientLogo } from '@/components/ClientLogo'
-import { DeliveryBar, BarLegend, MonthStep, monthQuery } from '@/components/seo'
-import { resolvePeriod } from '@/lib/periods'
+import { DeliveryBar, BarLegend, MonthStep, PeriodSelect, monthQuery } from '@/components/seo'
+import { PERIODS, periodQuery, resolvePeriod } from '@/lib/periods'
 import { ClientsAnalytics } from '@/views/ClientsAnalytics'
 import { requirePage, can } from '@/lib/perm'
 
@@ -17,22 +16,19 @@ export default async function SeoClients({ searchParams }: { searchParams: Promi
   const me = await requirePage('clients'), seeNumbers = can(me, 'analytics')
   const sp = await searchParams, analytics = sp.view === 'analytics' && seeNumbers, allOpen = sp.open === '1', keep = { open: allOpen ? '1' : '' }
   const m = toPeriod(sp.m) ?? thisMonth()
-  const [{ clients, hidden }, items] = await Promise.all([
+  const [{ clients }, items] = await Promise.all([
     seoClients(),
     analytics ? [] : db.select({ clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status }).from(contentItems).where(and(eq(contentItems.period, m), inArray(contentItems.kind, SEO_KINDS))),
   ])
   const per = resolvePeriod(sp.p, sp.m)
   const head = (
-    <PageHead title="Clients" note={hidden ? <Link href="/agency/onboarding" className="-mt-3 mb-4 inline-block text-[13px] text-muted no-underline hover:text-orange-soft">{hidden} client{hidden === 1 ? ' is' : 's are'} onboarding and hidden here · see Onboarding →</Link> : null}>
+    <PageHead title="Clients">
       <div className="flex flex-wrap items-center gap-3">
         {!analytics && <Link href={`/seo${monthQuery(m, { open: allOpen ? '' : '1' })}`} className="btn btn-ghost text-[13px]" aria-pressed={allOpen}>{allOpen ? 'Close all types' : 'Open all types'}</Link>}
+        {analytics && <span className="text-[13px] text-muted">{per.label}</span>}
+        {analytics && <PeriodSelect current={per.key} options={PERIODS.map(([k, l]) => ({ value: k, label: l, href: `/seo${periodQuery({ ...per, key: k, monthly: k === 'm' || k === 'my' }, { view: 'analytics' })}` }))} />}
         {analytics
-          ? <form method="get" action="/seo">{/* pick a month: compares it with the month before (or the same month last year) */}
-              <input type="hidden" name="view" value="analytics" />{per.key === 'my' && <input type="hidden" name="p" value="my" />}
-              <AutoSubmit><select name="m" aria-label="Month" defaultValue={mParam(per.monthly ? per.month : thisMonth())} className="w-auto">
-                {Array.from({ length: 13 }, (_, k) => addMonths(thisMonth(), -k)).map((x) => <option key={x} value={mParam(x)}>{monthLabel(x)}{x === thisMonth() ? ' (so far)' : ''}</option>)}
-              </select></AutoSubmit>
-            </form>
+          ? <MonthStep month={per.monthly ? per.month : thisMonth()} max={thisMonth()} href={(x) => `/seo?${new URLSearchParams({ view: 'analytics', m: mParam(x), ...(per.key === 'my' ? { p: 'my' } : {}) })}`} />
           : <MonthStep month={m} href={(x) => `/seo${monthQuery(x, keep)}`} />}
         <nav className="flex gap-1 rounded-xl border border-line bg-[#141414] p-1" aria-label="View">
           <Link href={`/seo${monthQuery(analytics && per.monthly ? per.month : m)}`} aria-current={analytics ? undefined : 'page'} className={analytics ? 'rounded-lg px-3.5 py-2 text-sm font-semibold no-underline text-[#b5b1ac] hover:text-white' : 'rounded-lg px-3.5 py-2 text-sm font-semibold no-underline bg-[linear-gradient(120deg,#ff9a1f,#ff4a1f)] text-white'}>Deliverables</Link>
