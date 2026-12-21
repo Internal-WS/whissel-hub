@@ -24,10 +24,10 @@ export default async function ClientLayout({ children, params }: { children: Rea
           <div>
             <h1 className="m-0">{client.name}</h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              {deal && (can(me, 'pipeline') ? <Link href={`/agency/pipeline/${deal.id}`} className="no-underline"><StagePill stage={deal.stage} /></Link> : <StagePill stage={deal.stage} />)}
+              {deal && <StagePill stage={deal.stage} />}
               <TierPill tier={deal?.tier} />
               {client.website && <a href={client.website} target="_blank" rel="noopener noreferrer" className="text-sm text-orange-soft">{shortUrl(client.website)} ↗</a>}
-              {!client.active && <span className="pill pill-red">Archived</span>}
+              {!client.active && <span className="pill pill-red">Not active</span>}
             </div>
           </div>
         </div>

@@ -20,7 +20,7 @@ export default async function PortalLayout({ children, params }: { children: Rea
   ]
   return (
     <>
-      <header className="relative bg-black shadow-[0_6px_24px_rgba(0,0,0,.35)] after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-[linear-gradient(120deg,#ff9a1f,#ff4a1f)]">
+      <header className="sticky top-0 z-30 bg-black shadow-[0_6px_24px_rgba(0,0,0,.35)] after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-[linear-gradient(120deg,#ff9a1f,#ff4a1f)]">
         <div className="wrap flex flex-wrap items-center justify-between gap-4 py-4">
           <Link href={base} className="flex items-center gap-4 no-underline">
             <img src="/brand/whissel-logo.svg" alt="Whissel Strategies" width={160} height={28} className="h-7 w-auto" />

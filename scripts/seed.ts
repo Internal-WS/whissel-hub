@@ -41,7 +41,7 @@ async function main() {
   const password = process.env.SEED_PASSWORD || makePassword((n) => randomBytes(n))
   const passwordHash = await hashPassword(password), signedIn = { passwordHash, lastLoginAt: new Date() }
   // what every team member could do before page access (migration 0014 gives existing team members the same)
-  const asBefore: PageAccess = { clients: 'view', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'edit', publishing: 'edit', analytics: 'edit', pipeline: 'edit', marketing: 'edit' }
+  const asBefore: PageAccess = { clients: 'view', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'edit', publishing: 'edit', analytics: 'edit', marketing: 'edit' }
   const team = await db.insert(s.users).values([
     { name: 'Jaden', email: 'jaden@whisselstrategies.com', username: 'jaden', agencyRole: 'super_admin', ...signedIn },
     { name: 'Mark', email: 'mark@whisselstrategies.com', username: 'mark', agencyRole: 'team', pageAccess: presetAccess('management'), ...signedIn },

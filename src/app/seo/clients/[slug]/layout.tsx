@@ -43,13 +43,13 @@ export default async function SeoClientLayout({ children, params }: { children: 
       <PathTabs label={client.name} items={([
         can(me, 'clients') && { href: base, label: 'Overview' },
         can(me, 'analytics') && { href: `${base}/analytics`, label: 'Analytics' },
-        can(me, 'calendar') && { href: `${base}/deliverables`, label: 'Deliverables', also: typePaths },
+        can(me, 'calendar') && { href: `${base}/deliverables`, label: 'Deliverables', also: [...typePaths, `${base}/calendar`] },
         can(me, 'images') && { href: `${base}/images`, label: <>Images{newPhotos ? <span className="pill pill-red ml-1.5 px-1.5 py-0" title="Client uploads not tagged yet">{newPhotos}</span> : null}</> },
         can(me, 'strategy') && { href: `${base}/strategy`, label: <>Strategy{open?.n ? <span className="pill pill-orange ml-1.5 px-1.5 py-0" title="Open client comments">{open.n}</span> : null}</> },
         can(me, 'reports') && { href: `${base}/reports`, label: 'Reports', also: [`${base}/reports`] },
       ] as (Tab | false)[]).filter((x): x is Tab => !!x)} />
       {!allTypes.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {can(me, 'clients', 'edit') && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
-      <SubNav base={base} items={[{ href: `${base}/deliverables`, label: 'Calendar' }, ...types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> }))]} />
+      <SubNav base={base} items={[{ href: `${base}/deliverables`, label: 'All content' }, ...types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> })), { href: `${base}/calendar`, label: 'Calendar' }]} />
       {children}
     </>
   )
@@ -59,5 +59,5 @@ type Tab = { href: string; label: React.ReactNode; also?: string[] }
 
 // the content-type menu, only on the Deliverables pages
 function SubNav({ base, items }: { base: string; items: { href: string; label: React.ReactNode }[] }) {
-  return <SubNavOnly base={base} segment="deliverables"><PathTabs label="Deliverables" className="chips mb-5" items={items} /></SubNavOnly>
+  return <SubNavOnly base={base} segments={['deliverables', 'calendar']}><PathTabs label="Deliverables" className="chips mb-5" items={items} /></SubNavOnly>
 }

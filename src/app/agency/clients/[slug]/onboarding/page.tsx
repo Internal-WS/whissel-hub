@@ -4,7 +4,7 @@ import { asc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { clientQuestionnaires, onboardingSteps, pipelineDeals, users } from '@/db/schema'
 import { requireClientAccess, requirePage, can } from '@/lib/perm'
-import { isMkt, shortDay, today } from '@/lib/format'
+import { shortDay, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
 import { progress, sectionsFor } from '@/lib/questionnaire'
 import { Stat } from '@/components/Stat'
@@ -24,13 +24,12 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
     db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(isNotNull(users.agencyRole)),
   ])
   if (!steps.length) {
-    const seo = client.contentTypes.some((t) => !isMkt(t.kind)), mkt = client.contentTypes.some((t) => isMkt(t.kind))
-    const n = ONBOARD_TEMPLATE.filter((t) => !t.needs || (t.needs === 'seo' ? seo : mkt)).length
+    const n = ONBOARD_TEMPLATE.length
     return (
       <div className="grid gap-4">
         <section className="panel">
           <h2>Onboarding checklist</h2>
-          <p className="sm">Start from the standard checklist ({n} steps for {[seo && 'SEO', mkt && 'Marketing'].filter(Boolean).join(' and ') || 'this client'}), then add, remove or assign steps. Steps for the client show in their portal.</p>
+          <p className="sm">Start from the standard SEO onboarding checklist ({n} steps), then add, remove or assign steps. Steps for the client show in their portal.</p>
           {edit ? <form action={startOnboarding.bind(null, client.id)} className="mt-3"><Submit>Start from the template</Submit></form> : <p className="sm mt-3">Someone with Client onboarding: Edit starts it.</p>}
         </section>
         {edit && <AddStep clientId={client.id} sections={[]} />}
@@ -42,14 +41,16 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
   const qp = progress(q?.answers ?? {}, sectionsFor(q?.website ?? false))
   const t = today(), done = steps.filter((s) => s.doneAt).length
   const mine = steps.filter((s) => s.owner === 'client'), ours = steps.filter((s) => s.owner === 'team')
-  const waiting = mine.filter((s) => !s.doneAt).length
+  // access the client says they've given still counts as ours until we've checked the connection
+  const toCheck = mine.filter((s) => s.kind !== 'questionnaire' && s.clientDoneAt && !s.doneAt).length
+  const waiting = mine.filter((s) => !s.doneAt && !s.clientDoneAt).length
   const sections = [...new Set(steps.map((s) => s.section))]
   return (
     <div className="grid gap-4">
       <div className="stats mb-0 grid-cols-1 sm:grid-cols-3">
         <Stat label="Onboarding" value={`${done}/${steps.length}`} note={<span className="progress mt-1 block"><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>} />
         <Stat label="Waiting on the client" value={waiting} note={done < steps.length ? 'Their portal shows only onboarding until every step is done' : 'All steps done: their portal is open'} />
-        <Stat label="Our steps left" value={ours.filter((s) => !s.doneAt).length} note={deal.signedOn ? `Signed ${shortDay(deal.signedOn)}` : ''} />
+        <Stat label="Our steps left" value={ours.filter((s) => !s.doneAt).length + toCheck} note={toCheck ? `Including ${toCheck} connection${toCheck === 1 ? '' : 's'} to check` : deal.signedOn ? `Signed ${shortDay(deal.signedOn)}` : ''} />
       </div>
       {qStep && (
         <section className="panel flex flex-wrap items-center gap-3">
@@ -72,7 +73,6 @@ export default async function ClientOnboarding({ params }: { params: Promise<{ s
           </section>
         ) })}
       {edit && <AddStep clientId={client.id} sections={sections} />}
-      {can(me, 'pipeline') && <p className="sm"><Link href={`/agency/pipeline/${deal.id}`}>Pipeline entry</Link></p>}
     </div>
   )
 }

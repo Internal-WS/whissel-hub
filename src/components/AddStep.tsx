@@ -2,7 +2,7 @@ import { addStep } from '@/app/agency/clients/actions'
 import { Submit } from './Buttons'
 
 export function AddStep({ clientId, sections }: { clientId: string; sections: string[] }) {
-  const all = [...new Set([...sections, 'Getting started', 'About your business', 'Access', 'Our setup'])]
+  const all = [...new Set([...sections, 'Getting started', 'Questionnaire', 'Access', 'Our setup'])]
   return (
     <form action={addStep.bind(null, clientId)} className="panel grid gap-4">
       <h2 className="m-0">Add a step</h2>

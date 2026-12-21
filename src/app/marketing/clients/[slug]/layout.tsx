@@ -40,7 +40,7 @@ export default async function MarketingClientLayout({ children, params }: { chil
         { href: `${base}/creative`, label: 'Creative', also: types.map((t) => `${base}/${KIND_PATH[t.kind]}`) },
       ]} />
       {!types.length && <p className="panel mb-4 text-muted">{client.name} has no marketing deliverables set. {can(me, 'clients', 'edit') && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
-      <SubNavOnly base={base} segment="creative"><PathTabs label="Creative" className="chips mb-5" items={[{ href: `${base}/creative`, label: 'Calendar' }, ...types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> }))]} /></SubNavOnly>
+      <SubNavOnly base={base} segments={["creative"]}><PathTabs label="Creative" className="chips mb-5" items={[{ href: `${base}/creative`, label: 'Calendar' }, ...types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> }))]} /></SubNavOnly>
       {children}
     </>
   )

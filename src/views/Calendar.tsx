@@ -13,7 +13,7 @@ export async function CalendarView({ hub, slug, sp }: { hub: Hub; slug: string; 
   const client = await seoClient(slug), m = toPeriod(sp.m) ?? thisMonth(), types = typesFor(client, hub)
   const kf = types.some((t) => t.kind === sp.k) ? sp.k! : ''
   const all = await clientItems(client.id, hub), items = kf ? all.filter((i) => i.kind === kf) : all
-  const cbase = `${HUB_BASE[hub]}/clients/${slug}`, base = `${cbase}/${hub === 'seo' ? 'deliverables' : 'creative'}`, seo = hub === 'seo'
+  const cbase = `${HUB_BASE[hub]}/clients/${slug}`, base = `${cbase}/${hub === 'seo' ? 'calendar' : 'creative'}`, seo = hub === 'seo'
   const link = (mm: string, k = kf) => { const p = new URLSearchParams(); if (mm !== thisMonth()) p.set('m', mParam(mm)); if (k) p.set('k', k); return `${base}${p.size ? `?${p}` : ''}` }
   const inMonth = items.filter((i) => i.period === m || (dayOf(i) ?? '').slice(0, 7) === m.slice(0, 7))
   const undated = inMonth.filter((i) => !dayOf(i))

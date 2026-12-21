@@ -132,6 +132,11 @@ export const onboardingSteps = pgTable('onboarding_steps', {
   kind: text('kind'), // 'questionnaire' = the onboarding questionnaire (done when the client sends it); null = an ordinary step
   answer: text('answer'),
   answeredAt: timestamp('answered_at', { withTimezone: true }),
+  // access steps: the client ticks one when they've given access (client_done_at); it's done (done_at) only once the
+  // team has checked the connection. team_note says why it didn't work when the team sends it back
+  clientDoneAt: timestamp('client_done_at', { withTimezone: true }),
+  clientDoneBy: text('client_done_by').references(() => users.id, { onDelete: 'set null' }),
+  teamNote: text('team_note'),
   doneAt: timestamp('done_at', { withTimezone: true }),
   doneBy: text('done_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

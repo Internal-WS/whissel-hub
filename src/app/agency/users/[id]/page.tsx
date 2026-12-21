@@ -85,7 +85,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
                 <ul className="m-0 list-none p-0">
                   {access.map((a) => (
                     <li key={a.clientId} className="flex flex-wrap items-center gap-2.5 border-b border-line py-2.5 last:border-b-0">
-                      <div className="grid min-w-0 flex-1"><Link href={`/agency/clients/${a.slug}/access`} className="font-bold no-underline hover:underline">{a.name}</Link><span className="text-xs text-muted">since {longDay(a.since)}{a.active ? '' : ' · client archived'}</span></div>
+                      <div className="grid min-w-0 flex-1"><Link href={`/agency/clients/${a.slug}/access`} className="font-bold no-underline hover:underline">{a.name}</Link><span className="text-xs text-muted">since {longDay(a.since)}{a.active ? '' : ' · client not active'}</span></div>
                       <form action={setAccessRole.bind(null, u.id, a.clientId)}><AutoSubmit>{accessSelect(a.role)}</AutoSubmit></form>
                       <form action={removeAccess.bind(null, u.id, a.clientId)}><Submit className="btn btn-ghost btn-sm btn-danger" confirm={`Remove access to ${a.name}?`}>Remove</Submit></form>
                     </li>

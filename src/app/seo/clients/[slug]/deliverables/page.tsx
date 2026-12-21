@@ -1,5 +1,5 @@
-import { CalendarView } from '@/views/Calendar'
+import { AllContent } from '@/views/AllContent'
 
-export default async function Page({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ m?: string; k?: string }> }) {
-  return <CalendarView hub="seo" slug={(await params).slug} sp={await searchParams} />
+export default async function Page({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; m?: string; s?: string }> }) {
+  return <AllContent hub="seo" slug={(await params).slug} sp={await searchParams} />
 }

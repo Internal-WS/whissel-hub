@@ -50,6 +50,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   actions in `src/actions/questionnaire.ts`. Clients fill it in on their portal's onboarding page (the step with
   `onboarding_steps.kind = 'questionnaire'`, done when they send it); the team reads it, fills it in and copies it as
   Markdown for the strategy on the client's Questionnaire tab. Website questions only when the team ticks them.
+  Onboarding is for SEO clients only (template in `src/lib/onboarding.ts`, migration 0021). The portal shows two pages,
+  the questionnaire then Access (`sendAccess`). A client's tick on an access step only sets `client_done_at`; the step is
+  done (`done_at`) when the team ticks it after checking the connection, or goes back to the client with a `team_note`.
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
   sign-in. `src/lib/oauth.ts`: app registration, the Allow page's checks (`src/app/oauth/authorize`), codes and tokens

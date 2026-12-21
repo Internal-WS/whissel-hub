@@ -24,7 +24,6 @@ export const PAGES = [
   { key: 'publishing', label: 'Publishing', levels: SIMPLE, hint: 'Approved work ready to go live. Edit: publish dates, live links, marking it scheduled and published.' },
   { key: 'reports', label: 'Monthly reports', levels: SIMPLE, hint: 'The monthly SEO reports. Edit: start a month’s report, write the commentary, refresh its numbers and send it to QA.' },
   { key: 'analytics', label: 'Analytics', levels: SIMPLE, hint: 'Search Console, GA4 and Business Profile numbers. Edit: link a client’s accounts and pull now.' },
-  { key: 'pipeline', label: 'Sales pipeline', levels: SIMPLE, hint: 'Deals and their contacts. Not in the SOP.' },
   { key: 'marketing', label: 'Marketing Hub', levels: ['none', 'edit'], hint: 'The whole Marketing Hub (deliverables, QA, leads, ads, reports), as it works today. Not split by page yet.' },
   {
     key: 'connector', label: 'Claude and Grok connector', levels: SIMPLE,
@@ -71,7 +70,7 @@ export function accessChanges(before: PageAccess | null | undefined, after: Page
 export const PRESETS: { key: string; label: string; who: string; access: PageAccess }[] = [
   {
     key: 'management', label: 'Management', who: 'Jaden, Mark, Bailey',
-    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', pipeline: 'edit', marketing: 'edit' },
+    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', marketing: 'edit' },
   },
   {
     key: 'client_comms', label: 'Client communication', who: 'Darcy',
@@ -130,7 +129,7 @@ export function hubLinks(me: Person) {
   return {
     seo: first([can(me, 'clients'), '/seo'], [can(me, 'qa'), '/seo/qa'], [can(me, 'publishing'), '/seo/publishing']),
     marketing: first([can(me, 'marketing'), '/marketing']),
-    agency: first([can(me, 'clients'), '/agency'], [can(me, 'analytics'), '/agency/analytics'], [can(me, 'pipeline'), '/agency/pipeline'], [can(me, 'onboarding'), '/agency/onboarding']),
+    agency: first([can(me, 'clients'), '/agency'], [can(me, 'analytics'), '/agency/analytics'], [can(me, 'onboarding'), '/agency/onboarding']),
   }
 }
 export function homeFor(me: Person) {

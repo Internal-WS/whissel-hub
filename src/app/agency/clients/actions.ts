@@ -39,7 +39,7 @@ export async function createClient(fd: FormData) {
   const services = [types.some((t) => !isMkt(t.kind)) && 'seo', types.some((t) => isMkt(t.kind)) && 'marketing'].filter(Boolean) as string[]
   if (deal && z.uuid().safeParse(deal).success) await db.update(pipelineDeals).set({ clientId: c.id, services, updatedAt: new Date() }).where(eq(pipelineDeals.id, deal))
   else await db.insert(pipelineDeals).values({ name, website: c.website, services, stage: 'onboarding', signedOn: today(), clientId: c.id })
-  done(deal ? `/agency/pipeline/${deal}` : base(slug), 'Client added')
+  done(base(slug), 'Client added')
 }
 
 export async function saveAccount(id: string, fd: FormData) {
@@ -49,7 +49,7 @@ export async function saveAccount(id: string, fd: FormData) {
   if (logo && !/^https:\/\/\S+$/.test(logo)) fail(`${base(slug)}/settings`, 'The logo needs to be an https:// image address.')
   const active = fd.get('active') !== '0'
   await db.update(clients).set({ name, website: cleanUrl(String(fd.get('website') || '')), logoUrl: logo || null, active }).where(eq(clients.id, id))
-  done(active ? `${base(slug)}/settings` : '/agency', active ? 'Account saved' : 'Client archived')
+  done(active ? `${base(slug)}/settings` : '/agency', active ? 'Account saved' : 'Client set to not active: hidden from the hub')
 }
 
 export async function saveSettings(id: string, fd: FormData) {
@@ -127,8 +127,7 @@ export async function startOnboarding(clientId: string) {
   await requireAccess('onboarding')
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) })
   if (!c) fail('/agency', 'Client not found.')
-  const seo = c!.contentTypes.some((t) => !isMkt(t.kind)), mkt = c!.contentTypes.some((t) => isMkt(t.kind))
-  const rows = ONBOARD_TEMPLATE.filter((t) => !t.needs || (t.needs === 'seo' ? seo : mkt)).map((t, n) => ({ clientId, section: t.section, title: t.title, owner: t.owner, kind: t.kind ?? null, details: t.details || null, sort: (n + 1) * 10 }))
+  const rows = ONBOARD_TEMPLATE.map((t, n) => ({ clientId, section: t.section, title: t.title, owner: t.owner, kind: t.kind ?? null, details: t.details || null, sort: (n + 1) * 10 }))
   await db.insert(onboardingSteps).values(rows)
   done(`${base(c!.slug)}/onboarding`, `${rows.length} onboarding steps added`)
 }
@@ -147,11 +146,18 @@ export async function updateStep(stepId: string, fd: FormData) {
   const step = await db.query.onboardingSteps.findFirst({ where: eq(onboardingSteps.id, stepId) })
   if (!step) fail('/agency/onboarding', 'Step not found.')
   const back = await obBack(step!.clientId, fd.get('from')), field = String(fd.get('field'))
-  if (field === 'done') { const on = fd.get('done') === 'on'; await db.update(onboardingSteps).set({ doneAt: on ? new Date() : null, doneBy: on ? me.id : null }).where(eq(onboardingSteps.id, stepId)) }
+  // ticking a client's access step means we've checked the connection works
+  if (field === 'done') { const on = fd.get('done') === 'on'; await db.update(onboardingSteps).set({ doneAt: on ? new Date() : null, doneBy: on ? me.id : null, ...(on ? { teamNote: null } : {}) }).where(eq(onboardingSteps.id, stepId)) }
+  // the access didn't work: back to the client, with what to fix (shown on their Access page)
+  if (field === 'sendback') {
+    const note = String(fd.get('note') || '').trim().slice(0, 1000)
+    if (!note) fail(back, 'Say what didn’t work, so the client knows what to fix.')
+    await db.update(onboardingSteps).set({ clientDoneAt: null, clientDoneBy: null, doneAt: null, doneBy: null, teamNote: note }).where(eq(onboardingSteps.id, stepId))
+  }
   if (field === 'assignee') await db.update(onboardingSteps).set({ assigneeId: String(fd.get('assignee') || '') || null }).where(eq(onboardingSteps.id, stepId))
   if (field === 'due') { const d = String(fd.get('due') || ''); await db.update(onboardingSteps).set({ due: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null }).where(eq(onboardingSteps.id, stepId)) }
   if (field === 'remove') await db.delete(onboardingSteps).where(eq(onboardingSteps.id, stepId))
-  done(back, field === 'remove' ? 'Step removed' : 'Saved')
+  done(back, field === 'remove' ? 'Step removed' : field === 'sendback' ? 'Sent back to the client' : 'Saved')
 }
 export async function finishOnboarding(dealId: string, slug: string) {
   await requireAccess('onboarding')

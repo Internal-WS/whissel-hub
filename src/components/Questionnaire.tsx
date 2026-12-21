@@ -7,7 +7,7 @@ import { shortDay } from '@/lib/format'
 import { Submit } from './Buttons'
 import { OpenFromHash } from './OpenFromHash'
 
-type Props = { clientId: string; answers: Answers; website: boolean; submittedAt: Date | null; updatedAt?: Date | null; edit: boolean; from: 'portal' | 'team' }
+type Props = { clientId: string; answers: Answers; website: boolean; submittedAt: Date | null; updatedAt?: Date | null; edit: boolean; from: 'portal' | 'team'; skip?: string[] }
 
 function Field({ f, value, edit }: { f: QField; value: string; edit: boolean }) {
   if (f.kind === 'access') return (
@@ -37,11 +37,18 @@ function Field({ f, value, edit }: { f: QField; value: string; edit: boolean }) 
   )
 }
 
-export function Questionnaire({ clientId, answers, website, submittedAt, updatedAt, edit, from }: Props) {
-  const sections = sectionsFor(website), all = progress(answers, sections)
+// a plain list of fields (the portal's Access page puts the access questions in its own form)
+export function QuestionFields({ fields, answers, edit }: { fields: QField[]; answers: Answers; edit: boolean }) {
+  return <div className="grid">{fields.map((f) => <div key={f.key} className={f.kind === 'access' ? '' : 'mt-3'}><Field f={f} value={answers[f.key] ?? ''} edit={edit} /></div>)}</div>
+}
+
+export function Questionnaire({ clientId, answers, website, submittedAt, updatedAt, edit, from, skip = [] }: Props) {
+  const sections = sectionsFor(website).filter((s) => !skip.includes(s.key)), all = progress(answers, sections)
+  // while filling it in, one part is open at a time: the first one not finished (Save and continue opens the next)
+  const first = (sections.find((s) => { const p = progress(answers, [s]); return p.done < p.total }) ?? sections[0])?.key
   return (
     <div className="grid gap-3">
-      <Suspense><OpenFromHash prefix="q-" stamp={updatedAt?.toISOString()} /></Suspense>
+      <Suspense><OpenFromHash prefix="q-" stamp={updatedAt?.toISOString()} first={edit ? first : undefined} /></Suspense>
       {sections.map((s, i) => {
         const p = progress(answers, [s]), nextKey = sections[i + 1]?.key
         const groups = s.groups.filter((g) => {
@@ -72,7 +79,7 @@ export function Questionnaire({ clientId, answers, website, submittedAt, updated
           </>
         )
         return (
-          <details key={s.key} id={`q-${s.key}`} className="panel group scroll-mt-24" open={!edit || undefined}>
+          <details key={s.key} id={`q-${s.key}`} className="panel group scroll-mt-24" open={!edit || s.key === first || undefined}>
             <summary className="flex cursor-pointer list-none items-center gap-3">
               <span className={`grid size-6 flex-none place-items-center rounded-full border-2 text-xs ${p.done === p.total ? 'border-green bg-green text-black' : p.done ? 'border-orange' : 'border-line'}`}>{p.done === p.total ? '✓' : ''}</span>
               <h2 className="m-0 flex-1">{i + 1}. {s.title}</h2>
@@ -100,7 +107,7 @@ export function Questionnaire({ clientId, answers, website, submittedAt, updated
           <div className="progress mt-2 max-w-80"><i style={{ width: `${Math.round((all.done / (all.total || 1)) * 100)}%` }} /></div>
           <p className="sm mt-2">{submittedAt
             ? `Sent ${shortDay(submittedAt)}. ${from === 'portal' ? 'You can still change your answers; we’ll see the changes.' : 'Changes after that are saved as they’re made.'}`
-            : from === 'portal' ? 'Leave anything you’re not sure about blank. We’ll go over it on your onboarding call. Save each part as you go, then send it to us.' : 'Not sent yet.'}</p>
+            : from === 'portal' ? 'Leave anything you’re not sure about blank. We’ll go over it on your onboarding call. Save each part as you go, then send it to us. Access comes next.' : 'Not sent yet.'}</p>
         </div>
         {edit && !submittedAt && (
           <form action={submitQuestionnaire.bind(null, clientId)}>

@@ -268,7 +268,7 @@ export async function planMonth(clientId: string, hub: Hub, fd: FormData) {
       await logEvents(tx, ids.map((itemId, n) => ({ itemId, type: 'edited', byUser: me.id, fields: ['Publish date'], note: days[n] })))
     }
   })
-  return done(`${base}/${hub === 'seo' ? 'deliverables' : 'creative'}?m=${m.slice(0, 7)}`, `${rows.length} added${carry.length ? `, ${carry.length} moved in` : ''}${skipped ? ` · ${skipped} already used, skipped` : ''}`)
+  return done(`${base}/${hub === 'seo' ? 'calendar' : 'creative'}?m=${m.slice(0, 7)}`, `${rows.length} added${carry.length ? `, ${carry.length} moved in` : ''}${skipped ? ` · ${skipped} already used, skipped` : ''}`)
 }
 
 // spread items without a date across a month's weekdays

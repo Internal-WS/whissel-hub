@@ -1,4 +1,7 @@
 import Link from 'next/link'
+import { eq } from 'drizzle-orm'
+import { db } from '@/db'
+import { clients } from '@/db/schema'
 import { clientOverview, onboardingClientCount } from '@/lib/data'
 import { requirePage, can } from '@/lib/perm'
 import { PLAT, shortUrl } from '@/lib/format'
@@ -13,7 +16,7 @@ const FILTERS = [['', 'All clients'], ['seo', 'SEO'], ['marketing', 'Marketing']
 export default async function AllClients({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   const me = await requirePage('clients')
   const { s = '' } = await searchParams
-  const [rows, hidden] = await Promise.all([clientOverview(), onboardingClientCount()])
+  const [rows, hidden, off] = await Promise.all([clientOverview(), onboardingClientCount(), db.select().from(clients).where(eq(clients.active, false)).orderBy(clients.name)])
   const match = (r: (typeof rows)[number], f: string) =>
     f === 'seo' ? r.seo.length > 0 : f === 'marketing' ? r.mkt.length > 0 : f === 'both' ? r.seo.length > 0 && r.mkt.length > 0 : f === 'gaps' ? r.gaps.length > 0 : true
   const list = rows.filter((r) => match(r, s))
@@ -54,6 +57,11 @@ export default async function AllClients({ searchParams }: { searchParams: Promi
           </tbody>
         </table>
       </div>
+      {off.length > 0 && <details className="panel mt-4 p-0 [&[open]>summary]:border-b [&[open]>summary]:border-line">
+        <summary className="flex cursor-pointer items-center gap-3 px-5 py-3.5"><b>Not active</b><span className="pill">{off.length}</span><span className="sm ml-auto">Hidden from the hub. Turn one back on in its Settings.</span></summary>
+        <ul className="grid gap-1 p-2">{off.map((c) => (
+          <li key={c.id}><Link href={`/agency/clients/${c.slug}/settings`} className="flex items-center gap-3 rounded-lg px-3 py-2 no-underline hover:bg-panel-2"><ClientLogo client={c} size={28} /><b className="truncate">{c.name}</b>{c.website && <span className="text-xs text-muted">{shortUrl(c.website)}</span>}<span className="ml-auto text-[13px] text-orange-soft">Settings →</span></Link></li>))}</ul>
+      </details>}
     </>
   )
 }
