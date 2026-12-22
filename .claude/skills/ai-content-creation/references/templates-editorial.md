@@ -4,7 +4,7 @@ Blog post (with how-to and listicle variants), cluster article, pillar, comparis
 case study, press release, FAQ hub, glossary or definition. Read SKILL.md first.
 
 Editorial defaults (unless the template says otherwise):
-- Opening element: TLDR, 1 to 3 sentences, one compact block, labeled "TLDR" in label style
+- Opening element: TLDR, 1 to 3 sentences, one compact paragraph that starts with the bold lead-in **TLDR:**
 - Internal links: 6 to 8 total = 1 Final CTA link (Rule D) + 2 or 3 FAQ links + body links; no URL twice; every anchor different
 - External links: blog posts (blog, how-to, listicle, cluster, pillar, comparison) carry 3 to 5 from approved sources, body only, across at least 3 sections. Case study, press release, questions hub, and glossary carry 0 to 2 of the allowed kinds only (statute or standard source, review profile)
 - Closing order: Wrap-up H2, Final CTA, FAQ, Key Takeaways, then the wrapper
@@ -207,7 +207,7 @@ Meta block: Headline character count (under 100 characters), Subheadline, Slug i
 
 Structure in order (press style; Rule L question H2s do not apply inside a press release because it has no H2s):
 1. Headline (H1), factual, no hype words
-2. Subheadline (one sentence, label style)
+2. Subheadline (one sentence, in bold, as its own paragraph)
 3. Dateline and lead paragraph: "CITY, Province or State, Month Day, Year: [Brand] today announced..." The lead answers who, what, when, where, why in 35 to 60 words.
 4. Body paragraphs (2 to 4), most important first, verified facts only
 5. Quote from a named spokesperson, from project files only, otherwise a flagged placeholder [spokesperson quote]

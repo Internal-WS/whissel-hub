@@ -2,11 +2,10 @@
 """Mandatory phone and email scan for the ai-content-creation skill (Rule Q).
 
 Usage:
-  python3 scripts/phone_scan.py draft.txt        scan a plain-text or markdown draft
-  python3 scripts/phone_scan.py output.docx      scan every visible run in a built DOCX
-                                                 (body, tables, headers, footers) and check
-                                                 that tel: and mailto: anchors contain no digits
-                                                 and no address
+  python3 scripts/phone_scan.py draft.md         scan a Markdown or plain-text draft: link
+                                                 targets are skipped, and every tel: and mailto:
+                                                 anchor is checked for digits and addresses
+  python3 scripts/phone_scan.py output.docx      scan every visible run in a DOCX (older files)
 
 Prints each match with its context and a final line such as "Phone scan: 0 raw numbers".
 Exit code 0 when clean, 1 when anything must be fixed. No third-party packages needed.
@@ -24,6 +23,20 @@ VANITY = re.compile(r'(?<!\w)(?:\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?(?=[A-Z0-9\s.\-
 # visible email addresses
 EMAIL = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}')
 PATTERNS = (("phone", PHONE), ("toll-free", TOLLFREE), ("vanity", VANITY), ("email", EMAIL))
+# Markdown links: [anchor](target) or [anchor](target "title")
+MDLINK = re.compile(r'\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
+
+
+def markdown_parts(text):
+    """Visible text of a Markdown draft (each link reduced to its anchor), plus bad tel:/mailto: anchors."""
+    anchor_problems = []
+
+    def visible(m):
+        anchor, target = m.group(1), m.group(2)
+        if target.lower().startswith(('tel:', 'mailto:')) and (re.search(r'\d', anchor) or '@' in anchor):
+            anchor_problems.append((target.split(':')[0], anchor))
+        return anchor
+    return MDLINK.sub(visible, text), anchor_problems
 
 
 def scan_text(text):
@@ -74,7 +87,7 @@ def main():
     if path.lower().endswith('.docx'):
         text, anchor_problems = docx_parts(path)
     else:
-        text = open(path, encoding='utf-8').read()
+        text, anchor_problems = markdown_parts(open(path, encoding='utf-8').read())
     hits = scan_text(text)
     for kind, match, context in hits:
         print(f"[{kind}] {match!r}  ...{context}...")

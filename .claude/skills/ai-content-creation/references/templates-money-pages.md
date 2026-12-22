@@ -291,7 +291,7 @@ Internal links: 6 to 8 total (target 6, a short piece at the low end) = 1 Final 
 Slot check: 1 CTA + 2 or 3 FAQ + 2 or 3 body = 6. Tight: 6 links in 300 to 600 words is denser than 1 per 150 words; keep each link in a different paragraph and aim for the upper word range.
 Schema: ContactPage, LocalBusiness with address, telephone, openingHours.
 
-Planning notes: an address is allowed as visible text; a phone number and email are not, in any format, anywhere in the DOCX (Rule Q). Run the phone and email scan before and after building.
+Planning notes: an address is allowed as visible text; a phone number and email are not, in any format, anywhere in what is saved (Rule Q). Run the phone and email scan before saving and on the saved article.
 
 ---
 

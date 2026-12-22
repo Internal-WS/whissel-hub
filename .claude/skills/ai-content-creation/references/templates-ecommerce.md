@@ -37,7 +37,7 @@ Sections in order:
 | 1 | Product Summary (no heading) | 40 to 60 | "[Product] is a [category] that [main job] for [buyer]." Brand named. |
 | 2 | Key Features (bullets, no H2 required; if the store template uses a heading, make it "What Makes [Product] Different?") | 4 to 6 bullets, 10 to 25 words each | Feature then benefit, each from verified specs. |
 | 3 | "Who Is [Product] Best For?" | 80 to 140 | Use cases and buyer types, plus who should choose a different product (link that product or collection). |
-| 4 | "What Are the Specifications of [Product]?" | table | DOCX table, two columns: Specification, Detail. Verified values only. |
+| 4 | "What Are the Specifications of [Product]?" | table | Markdown pipe table, two columns: Specification, Detail. Verified values only. |
 | 5 | "How Do You Use or Care for [Product]?" | 80 to 160 | Numbered steps if there is a process (setup, sizing, care). Link a size or care guide if on the list. |
 | 6 | "How Does [Product] Compare to [Alternative or Variant]?" | table plus 60 to 100 | Optional; include when the store sells close alternatives or variants. |
 | 7 | "What Do Shipping, Returns, and Warranty Look Like?" | 60 to 120 | Store policy exactly as written in project files; link the one most relevant policy URL. |
@@ -72,9 +72,8 @@ variant-specific facts in the specs table. Avoid near-duplicate descriptions acr
 Use when: a listing of products (category, subcategory, brand, or curated collection).
 
 Total: 600 to 1,000 words, split into a short top block above the product grid and a longer
-block below it. Mark the split in the DOCX with a label-styled line "Below the product grid"
-placed in the wrapper style so the merchant knows where to paste each part (this label is the
-one permitted placement note, and it is styled like a meta label, not as content).
+block below it. Never mark the split in the article: say in the team notes which heading
+starts the part that goes below the product grid, so the merchant knows where each part goes.
 
 Meta block:
 - Meta Title: Category + key modifier + Brand (50 to 60 characters). Example: "Women's Trail Running Shoes | [Brand]"

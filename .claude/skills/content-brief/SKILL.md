@@ -9,7 +9,7 @@ Produce a complete, CA-quality content brief that a writer can execute immediate
 
 - **seo-content-brief** — keyword intelligence, SERP teardown, competitor gaps, internal linking
 - **ai-content-creation** — AEO/GEO content structure, absolute rules, E-E-A-T signals
-- **Whissel content standards** — tone, linking rules, banned words, DOCX output
+- **Whissel content standards** — tone, linking rules, banned words, saving to the Whissel Hub
 
 ---
 
@@ -350,8 +350,8 @@ Link count target by content type:
 - [ ] 0 raw URLs visible in content body
 - [ ] 0 em dashes
 - [ ] 0 banned words (page, FAQ in anchor, section, form, overview, book/book online)
-- [ ] Entity Summary Table at end
-- [ ] Schema Recommendations section at end
+- [ ] Entity Summary and Schema Recommendations saved as team notes, not in the article
+- [ ] Article saved to the hub deliverable as Markdown (H1, meta title, meta description and slug in their own fields)
 - [ ] Key Takeaways present (blog only)
 - [ ] FAQ answered with exactly 1 internal link each
 

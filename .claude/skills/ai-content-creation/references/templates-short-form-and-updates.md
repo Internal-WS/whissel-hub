@@ -7,8 +7,9 @@ Read SKILL.md first. Rules C, E, B, Q, and S apply to every short-form piece.
 Short-form exemptions: no Entity Summary, no FAQ, no 6 to 8 internal link total (GMB: one button URL; social: one link per post; GBP description and meta updates: none), no Key Takeaways, no
 Image Recommendations block (each template lists its own image note instead), no 40 to 120 word
 paragraph rule, and the 3 to 4 sentence CTA block is replaced by the template's single CTA.
-The DOCX still has the meta-style label block at the top and the Editor Notes block (E-E-A-T
-Evidence Used) at the end, and the copy is also shown inline in chat. E-E-A-T acquisition
+Each piece still gets its label fields and the Editor Notes (E-E-A-T Evidence Used): GMB posts
+save them in the hub (post copy, button, post type, then team notes); the other short-form
+types show the copy and the notes in the chat. E-E-A-T acquisition
 (Step 5B) still runs, scaled to the 1 to 3 signals these formats carry.
 
 ---
@@ -20,10 +21,12 @@ Use when: an update, offer, or event post on a Google Business Profile.
 Length: 80 to 250 words, hard limit 1,500 characters. The first 80 to 100 characters must carry
 the point because the profile truncates the preview.
 
-Label block (top of DOCX): Post Type (Update, Offer, or Event), Title (offers and events, under
-58 characters), Button Type, Button URL (from the approved URL list, usually the contact,
-service, or offer URL), Offer Terms or Event Dates (verbatim from project files), Character
-Count, Image Note.
+Saving in the hub (save_draft on the GBP post deliverable): post_copy is the post text (with
+the title as its first line for offers and events, under 58 characters), button is the button
+type (for example "Learn more" or "Call now"), and category is the post type (Update, Offer, or
+Event). A team note (add_note) holds the Button URL (from the approved URL list, usually the
+contact, service, or offer URL), Offer Terms or Event Dates (verbatim from project files), and
+the Character Count. No image note: the hub adds the photo from the client's library.
 
 Structure in order:
 1. Title: concise, keyword and city where natural, no banned words
@@ -40,7 +43,7 @@ Rules:
 - No URLs, phone numbers (any format), or emails in the post text (Google may reject posts with phone numbers, and Rules B and Q forbid them). Use the "Call now" button for calls. Run the phone and email scan on the post text. The button carries the link (this satisfies Rule D for GMB).
 - Button types: "Book" when the brand has a verified booking URL (the button points to it, and the CTA sentence may say "Book now..."); otherwise Learn more, Call now, Order online, Sign up, or Get offer. For reservation brands without a booking URL, use "Learn more" with the reservation URL and say "reserve" in the CTA sentence (for example "Reserve your race at K1 Speed this weekend.").
 - No hashtags, no all caps, no emoji clusters, no prices or offers that project files do not confirm.
-- Image Note: one recommended photo (real business photo, at least 720 x 720, no text overlays covering more than a small area) with a file name and alt-style description.
+- Photo: none to write. The hub adds one from the client's library; only if the library has nothing suitable, a team note says what real business photo would suit (at least 720 x 720, no large text overlay).
 
 ---
 
@@ -77,7 +80,7 @@ Per-platform defaults:
 | X | up to 280 characters | one | 0 to 2 | One clear point |
 
 Rules:
-- Links are attached as the platform link or link preview, never typed as raw URLs inside the copy text. In the DOCX, show each post's link in a label line "Link: [approved URL]" in label style beneath the post, which is an instruction for the poster, not post copy.
+- Links are attached as the platform link or link preview, never typed as raw URLs inside the copy text. In the chat, show each post's link on its own line "Link: [approved URL]" beneath the post, which is an instruction for the poster, not post copy.
 - Hook line answers or teases the core question; one CTA per post using "contact us", "visit us", "reserve" (reservation brands), "book now" (only when the brand has a verified booking URL, and the post link points to it), or another verb without banned words.
 - Verified facts only; YMYL disclaimer rules still apply to claims.
 - Image Note per post: what the visual should show and alt text up to 125 characters.
@@ -93,7 +96,9 @@ E-E-A-T placement (from the Evidence Bank, woven into the existing sections abov
 
 Use when: the user wants new meta titles and descriptions (single URL or bulk) without body changes.
 
-Output: a DOCX table (and, for more than 10 URLs, an XLSX or CSV as well) with columns: URL
+Output: for a single hub deliverable, save the new meta_title and meta_description on it with
+save_draft and list the current values in a team note. For several URLs, a table in the chat
+(and, for more than 10 URLs, a CSV as well) with columns: URL
 (from the approved list), Current Meta Title, Current Character Count, New Meta Title, New
 Count, Current Meta Description, Current Count, New Meta Description, New Count, Primary
 Keyword, Reason for Change. URLs appear here as data in a table, not as content copy, so
@@ -124,10 +129,10 @@ Steps:
 4. Rewrite to the full template and every Absolute Rule. Update every dated fact or remove it.
 5. Merging content (consolidation): fold the unique, still-accurate parts of the secondary URL into the primary, then recommend a 301 redirect from the secondary to the primary in the delivery note.
 
-DOCX: the meta block (with the current values shown beside new ones), then the full refreshed
-content, then the wrapper. Add a "Change Summary" label-styled block in the wrapper after the
-Image Recommendations: 5 to 10 bullets on what changed and why (sections added, facts
-updated, links fixed). It is wrapper, not content.
+Saving: the refreshed H1, article, meta title, meta description and slug on the deliverable
+(save_draft with replace_article: true, after the person confirms), with the current meta
+values in a team note beside the new ones. Add a "Change Summary" team note: 5 to 10 bullets on
+what changed and why (sections added, facts updated, links fixed). It is a note, not content.
 
 E-E-A-T placement (from the Evidence Bank, woven into the existing sections above, never a labeled block; signal target: per the original type; see eeat-writing-guide.md; quoted examples show phrasing only, every fact must come from the bank):
 - Re-run E-E-A-T acquisition: the old copy's claims are not evidence until confirmed in the bank. Remove or update any claim that is outdated (years in business, review counts, awards) or that cannot be verified.

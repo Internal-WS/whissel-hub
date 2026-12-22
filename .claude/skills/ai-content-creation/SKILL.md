@@ -1,12 +1,12 @@
 ---
 name: ai-content-creation
-description: "Writes AEO/GEO-native, E-E-A-T-rich SEO content for any client and delivers a CMS-ready DOCX. Use for every content request: service, location and landing pages, homepage, about, contact and team bio pages, product and collection pages, blog posts, pillar and cluster articles, how-to guides, listicles, comparison or vs pages, case studies, press releases, FAQ hubs, glossary pages, GMB (Google Business Profile) posts, social posts, meta title and description updates, and refreshes of existing content. Triggers on requests like write a blog, create a service page, product description, collection copy, GMB post, refresh this page, or /service page for [keyword]. Scans brand docs, SOPs, templates and sitemaps, builds a verified internal URL list, checks cannibalization, and runs E-E-A-T acquisition so real proof is woven naturally into every piece, then writes content that ChatGPT, Gemini, Perplexity, Copilot, Grok and Google AI Overviews can cite. Layers on top of other content skills."
+description: "Writes AEO/GEO-native, E-E-A-T-rich SEO content for any client and saves it straight into the deliverable in the Whissel Hub (H1, Markdown article, meta title, meta description, slug). Use for every content request: service, location and landing pages, homepage, about, contact and team bio pages, product and collection pages, blog posts, pillar and cluster articles, how-to guides, listicles, comparison or vs pages, case studies, press releases, FAQ hubs, glossary pages, GMB (Google Business Profile) posts, social posts, meta title and description updates, and refreshes of existing content. Triggers on requests like write a blog, create a service page, product description, collection copy, GMB post, refresh this page, or /service page for [keyword]. Scans brand docs, SOPs, templates and sitemaps, builds a verified internal URL list, checks cannibalization, and runs E-E-A-T acquisition so real proof is woven naturally into every piece, then writes content that ChatGPT, Gemini, Perplexity, Copilot, Grok and Google AI Overviews can cite. Layers on top of other content skills."
 ---
 
 # AI Content Creation (AEO/GEO-Native)
 
 This skill writes publish-ready SEO content for any client, industry, and content type, and
-delivers it as a clean DOCX. AEO/GEO and E-E-A-T are built in from the first word; they are
+saves it into the deliverable in the Whissel Hub as clean Markdown, ready to publish. AEO/GEO and E-E-A-T are built in from the first word; they are
 never a revision layer.
 
 ## How this skill is organized
@@ -22,8 +22,8 @@ Read this SKILL.md fully on every run. Then load only the reference files the jo
 | references/eeat-by-industry.md | Every run (Step 5B), after the industry is identified: what evidence to acquire and the industry signals |
 | references/eeat-writing-guide.md | Every run (Step 5B and Step 6): natural integration patterns, good vs bad examples, density targets, anti-stacking rules |
 | references/schema-guide.md | Every run, when writing the Schema Recommendations block or JSON-LD |
-| references/docx-output.md | Every run, before building the DOCX |
-| scripts/phone_scan.py | Every run: the mandatory phone and email scan on the draft text and on the built .docx (Rule Q) |
+| references/hub-output.md | Every run, before saving: the five hub fields, the Markdown rules, and the team notes |
+| scripts/phone_scan.py | Every run: the mandatory phone and email scan on the full text before saving (Rule Q) |
 
 Precedence when two instructions seem to clash, highest first:
 1. The Absolute Rules below
@@ -41,9 +41,10 @@ called "Our Process", keep that section in its position and rephrase the heading
 
 These apply to every content piece, every client, every session, and every content type.
 "Content" below means everything a reader could see once published: headings, body, FAQ,
-CTAs, Key Takeaways, image alt text, and social or GMB copy. The editorial wrapper in the DOCX
-(the notice, the SEO meta block, Schema Recommendations, Entity Summary, Image
-Recommendations, Editor Notes) is not published content, but it must still be clean (Rules E, H, I).
+CTAs, Key Takeaways, image alt text, and social or GMB copy. The editorial wrapper (the notice,
+keywords, Schema Recommendations, Entity Summary, Change Summary, Editor Notes) is never saved
+in the article: it goes in team notes on the deliverable (references/hub-output.md). It is not
+published content, but it must still be clean (Rules E, H, Q).
 
 RULE A: Never include an internal URL unless it was extracted verbatim from an attached sitemap
 file, a live crawl of the exact confirmed project domain, or a URL list found inside attached
@@ -95,7 +96,7 @@ Exception (Rule J2): the Final CTA keeps exactly one link, but a mid-content or 
 may also link the contact or booking URL when that repeat is genuinely important (see Rule J2
 for the limits). Without that reason, other CTA blocks still carry no link.
 
-RULE E: Never use em dashes anywhere: not in headings, body, wrapper, DOCX, or file names.
+RULE E: Never use em dashes anywhere: not in headings, body, meta fields, or team notes.
 Rewrite with a comma, a colon, or a new sentence. Prefer "to" or a hyphen for ranges.
 
 RULE F: Never begin writing until the content type and primary keyword are confirmed by the user.
@@ -109,15 +110,18 @@ Step 5B searches every source itself, and only items still missing after all sou
 checked are listed as a non-blocking "Still missing" request in the delivery note.
 
 RULE H: Never include system labels, skill instructions, process notes, internal references, or
-markup symbols in the content. It must paste into any CMS without editing. Process labels such
+markup symbols in the content. It must publish from the hub without editing. Process labels such
 as "PHASE", "RULE", "INTERNAL LINK", "NOTICE" (except the no-sitemap notice), or "SKILL" never
 appear. Numbered process steps written for readers (for example "Step 1: Free inspection")
-are content, not system labels, and are allowed. Label-styled placement lines that templates
-define for the publisher (the collection "Below the product grid" split line, the social
-"Link:" line, the TLDR label) are wrapper styling, not system labels.
+are content, not system labels, and are allowed. The bold "TLDR:" lead-in that editorial
+templates define is content styling, not a system label. Placement instructions for the
+publisher (where a collection's text splits around the product grid, a social post's link)
+go in the team notes, never in the article.
 
-RULE I: Never use markdown symbols such as **, ##, --, or __ in the content or DOCX. Apply all
-formatting through DOCX styles.
+RULE I: The article is ordinary Markdown, written exactly as references/hub-output.md says:
+## for H2, ### for H3, - and 1. lists, [anchor](url) links, pipe tables, and ** only for the
+labels the templates allow (the TLDR lead-in, step names). No # H1 in the article (the H1 is its
+own field), no images, no HTML, no italics, no horizontal rules, no -- or __.
 
 RULE J: Every long-form piece contains 6 to 8 internal links in TOTAL, counting the Final CTA
 link and the FAQ links inside that total (target about 1 link per 150 words, see the Link
@@ -141,8 +145,8 @@ coverage, self-contained sections). It never adds, removes, or reorders sections
 
 RULE L: Every body H2 is phrased as a natural question a user or AI system would ask. The H1
 follows its type template and is never forced into question form. The only H2s exempt from
-question form are the wrapper headings "Key Takeaways", "Schema Recommendations", "Entity
-Summary", "Image Recommendations", and "Editor Notes".
+question form are "Key Takeaways" and the titles of the team notes ("Schema
+Recommendations", "Entity Summary", "Editor Notes"), which never appear in the article.
 
 RULE M: Each content type has one opening element, defined in its template (for example TLDR
 for blogs, Short Definition for service pages). Never add or substitute a "Direct Answer Block".
@@ -162,8 +166,8 @@ Notes wrapper is an internal note for the editor, not content, and is never publ
 RULE P: Never begin writing if a cannibalization conflict is detected in Step 3. Report it and
 wait for the user to choose a resolution.
 
-RULE Q: Phone digits may NEVER appear as visible text anywhere in the DOCX: not in the body,
-headings, CTAs, FAQ, tables, address blocks, image alt text, captions, the meta block, the
+RULE Q: Phone digits may NEVER appear as visible text anywhere in what is saved (the five hub fields and the team notes): not in the body,
+headings, CTAs, FAQ, tables, address blocks, the meta title or description, the
 Schema Recommendations, the Entity Summary, or the Editor Notes. This covers every format:
 NNN-NNN-NNNN, (NNN) NNN-NNNN, NNN.NNN.NNNN, +1 NNN NNN NNNN, toll-free numbers (a leading 1 plus 800, 833, 844,
 855, 866, 877, or 888), vanity numbers spelled with letters, and local or international formats such as
@@ -171,8 +175,9 @@ NNN-NNN-NNNN, (NNN) NNN-NNNN, NNN.NNN.NNNN, +1 NNN NNN NNNN, toll-free numbers (
 anchor text contains no digits, for example "call our team", "call [Brand]", "speak with our
 [service] team", or "Contact Us". Emails follow the same rule: a mailto: link on words (for
 example "email our team"), never the address itself. The number or address may appear only
-inside the link target and inside JSON-LD delivered as a separate file. Every DOCX passes the
-mandatory phone and email scan in the Pre-Delivery Audit before it is built and again after.
+inside the Markdown link target, for example [call our team](tel:+14165550100), and inside
+JSON-LD when the user asks for it. Everything saved passes the mandatory phone and email scan
+in the Pre-Delivery Audit before it is saved, and the saved article is scanned again after.
 
 RULE S (new): Never invent facts. Every statistic, price, figure, credential, award, review
 count, rating, year, address, or outcome must come from project files or a source opened in
@@ -305,8 +310,8 @@ fix them; only report them.
 
 LAST RESORT: If no list can be built, use bracketed topic placeholders embedded naturally where
 each link would go, using the topic name only, for example [local SEO] or [drain cleaning]. No
-label prefix. Placeholders count toward the link budget. Add this notice at the very top of the
-DOCX before the meta block:
+label prefix. Placeholders count toward the link budget. Put this notice in the first team note
+on the deliverable (references/hub-output.md), never in the article:
 
 NOTICE: No sitemap was found in the attached files and the website could not be crawled.
 Internal link positions have been marked with bracketed placeholders. Please attach a sitemap
@@ -463,10 +468,10 @@ in this industry) and references/eeat-writing-guide.md (how it will be used).
 
 Apply the Shared Writing Rules below inside the chosen structure.
 
-### Step 7: Pre-delivery audit, then DOCX
+### Step 7: Pre-delivery audit, then save to the hub
 
-Run the Pre-Delivery Audit. Fix and re-run until every item passes. Then build the DOCX with
-references/docx-output.md and deliver it with a short delivery note (see Delivery).
+Run the Pre-Delivery Audit. Fix and re-run until every item passes. Then save it to the
+deliverable with references/hub-output.md and give a short delivery note (see Delivery).
 
 ---
 
@@ -511,11 +516,12 @@ Rules for this table:
 
 ## SHARED WRITING RULES
 
-### 1. Meta block (top of every DOCX)
+### 1. Meta fields (saved in the hub, never in the article)
 
-Fields, in this order, in label style: Meta Title (character count), Meta Description
-(character count), Slug, Primary Keyword, Secondary Keywords. Some types add fields (for
-example hero button text, product attributes); their templates say so.
+Meta Title, Meta Description and Slug are saved in their own hub fields (meta_title,
+meta_description, url_slug). Primary Keyword, Secondary Keywords, and any fields a template adds
+(for example hero button text, product attributes) go in the team notes. Wherever a template
+says "meta block" or "label block", it means these fields and notes.
 
 Meta title:
 - Blog, cluster, pillar, comparison, glossary, FAQ hub: 50 to 55 characters, phrased as an AI search query where it reads naturally ("What Is Hydro Jetting and When Do You Need It?")
@@ -549,7 +555,7 @@ Count characters with code (for example Python len()) before finalizing. Never e
 - Numbered steps: every process uses numbered steps written as "Step 1: [name]" followed by 2 to 4 sentences, each step understandable alone.
 - Entity coverage: at least 5 contextualised named entities per 1,000 words (organisations, standards, regulations, certifications, tools, materials, locations, processes). An entity mentioned once with no context does not count.
 - Brand naming: use the exact brand, location, and service names. The brand name appears in the opening element, in every CTA block, and in any sentence making a citable claim about the business. "We" and "our" are fine elsewhere, including practitioner-voice sentences such as "In our clinic...". Full tool and platform names on first mention, abbreviations afterward.
-- Comparison tables: include one wherever a real comparison exists (options, materials, plans, methods). Never force one. Build it as a real DOCX table.
+- Comparison tables: include one wherever a real comparison exists (options, materials, plans, methods). Never force one. Write it as a Markdown pipe table.
 - Remove AI-invisible language: "as mentioned above", "as we discussed", "click here", standalone CTAs with no context, passive voice with an unclear subject, and hedging with no condition attached.
 - Specific language: no vague claims ("best", "top", "industry-leading", "our results speak for themselves") unless a verified source supports them. When no data exists, use conservative wording such as "most homeowners", "results depend on", or "typically", without a number.
 
@@ -582,7 +588,7 @@ Count characters with code (for example Python len()) before finalizing. Never e
 ### 7. Opening elements, wrap-up, Key Takeaways
 
 - Opening element: per type template, placed immediately after the H1, written answer-first, with the brand name in it.
-- TLDR (editorial types): 1 to 3 sentences in one compact block, never multiple paragraphs. The visible label is "TLDR" in bold label style, not a heading.
+- TLDR (editorial types): 1 to 3 sentences in one compact block, never multiple paragraphs. It starts with the bold lead-in **TLDR:** in the same paragraph, not a heading.
 - Wrap-up: custom question H2 that summarizes the decision and hands off to the Final CTA.
 - Key Takeaways: required for blog, cluster, pillar, comparison, and landing (as the landing template specifies). 4 to 6 bullets, each a discrete citable fact that makes sense alone, no marketing claims, no links.
 
@@ -751,36 +757,34 @@ Before and after examples (apply exactly):
 
 ### 13. Images
 
-Every DOCX for long-form types ends with an Image Recommendations block (wrapper, after the
-Entity Summary): 3 to 6 suggested images, each with placement (after which heading), a short
-brief of what the image should show (real photos of the business preferred over stock), a
-descriptive file name (lowercase-hyphenated), and alt text of up to 125 characters that
-describes the image plainly, includes the topic naturally, and never starts with "image of" or
-contains banned words. Product and collection templates add product-specific image notes.
+The hub adds photos itself, from the client's own photo library (chosen by their tags), and
+writes their placement. So the article has no images, image placeholders, image suggestions,
+file names, or alt text. Where a template asks for an image note, skip it unless the client has
+no suitable photos; then one line in the team notes says what photos would suit, so the team
+can add and tag them.
 
-### 14. Copy-paste readiness
+### 14. Publish readiness
 
 - No system labels, process notes, or rule references in the content (Rule H).
-- No markdown symbols (Rule I). No visible "H2:" or "H3:" markers.
+- Only the Markdown Rule I allows. No visible "H2:" or "H3:" markers.
 - Brackets only for verified topic link placeholders or flagged quote placeholders.
-- The meta block stays in its own labeled block at the top; nothing from it appears in the body.
+- The meta title, description and slug live in their own fields; nothing from them or the team notes appears in the article.
 - The content must read as expert, human, publish-ready copy, not as templated text.
-- Wrapper blocks (Schema Recommendations, Entity Summary, Image Recommendations, Change Summary,
-  Editor Notes) sit after the content and are removed by the editor before pasting; the Editor
-  Notes block is explicitly labeled "for the editor only, do not publish".
+- Wrapper blocks (Schema Recommendations, Entity Summary, Change Summary, Editor Notes) are
+  saved as team notes on the deliverable, never in the article; clients never see them.
 
 ---
 
 ## PRE-DELIVERY AUDIT
 
-Run every check against the actual draft. Fix and re-run until all pass. Do not build the DOCX
-before that.
+Run every check against the actual draft. Fix and re-run until all pass. Do not save to the
+hub before that.
 
 ### Mandatory phone and email scan (Rule Q)
 
-1. Before building the DOCX, save the full visible text (meta block, content, alt text,
-   captions, tables, wrapper blocks, Editor Notes) to a text file and run
-   scripts/phone_scan.py on it. If the script cannot run, apply the patterns below with any
+1. Before saving, write the full text (H1, article Markdown, meta title, meta description,
+   slug, and every team note) to a text file and run scripts/phone_scan.py on it. It skips
+   Markdown link targets and checks every tel: and mailto: anchor. If the script cannot run, apply the patterns below with any
    regex tool. Scanning by eye does not count.
    Patterns (Python regular expressions, the same ones scripts/phone_scan.py uses):
    - Phone, 7 to 15 digits with optional spaces, dots, dashes, parentheses, or a leading +:
@@ -796,9 +800,8 @@ before that.
    link on words such as "email our team". If the match is not a phone (a year range written with a
    dash, a licence, SKU, or ZIP+4 number), reword it (write year ranges with "to") or, when it must stay,
    confirm it is not a phone and list it in the Editor Notes as a checked non-phone match.
-3. After building, run scripts/phone_scan.py on the .docx itself. It scans every visible run
-   (body, tables, headers, footers) and checks that no tel: or mailto: anchor contains digits or
-   an address. Fix and rebuild until it reports 0.
+3. After saving, read the deliverable back (get_deliverable), write its saved article to a text
+   file, and run scripts/phone_scan.py on it again. Fix with save_draft until it reports 0.
 4. Record the result in the Editor Notes: "Phone scan: 0 raw numbers, 0 raw emails, 0 bad tel/mailto anchors"
    plus any checked non-phone matches.
 
@@ -828,15 +831,15 @@ Writing
 [ ] Comparison table included where a real comparison exists
 
 Banned content (scan every sentence)
-[ ] No em dashes anywhere, including the wrapper and file name
+[ ] No em dashes anywhere, including the meta fields and team notes
 [ ] No "page", "section", "form", "overview" (whole word) in content; no "FAQ" in content
 [ ] "Book" appears in CTA or anchor text only if the site has a verified booking URL, and every "book" anchor points to that URL
 [ ] CTA and action anchors use only "Book Now" style (verified booking URL), "Reserve Now" style (reservation brands), "Contact Us" or "visit us", or other brand verbs without banned words
 [ ] No raw URLs or domains anywhere
-[ ] Phone and email scan run on the draft text with scripts/phone_scan.py (or the listed regex): 0 raw phone numbers in any format (local, international, toll-free, vanity) and 0 raw email addresses anywhere, including tables, alt text, captions, the meta block, and the wrapper
+[ ] Phone and email scan run on the draft text with scripts/phone_scan.py (or the listed regex): 0 raw phone numbers in any format (local, international, toll-free, vanity) and 0 raw email addresses anywhere, including tables, the meta fields, and the team notes
 [ ] Every phone is a tel: link and every email a mailto: link, each on visible wording with no digits and no address
 [ ] Street address visible only in contact and location content
-[ ] No instructional anchors; no markdown symbols; no visible heading markers; no system labels
+[ ] No instructional anchors; only the Markdown Rule I allows (no # H1, images, HTML); no visible heading markers; no system labels
 [ ] No brackets except approved placeholders; no author byline or last-reviewed placeholders
 [ ] No labeled E-E-A-T block; no brand-banned words
 
@@ -868,50 +871,44 @@ E-E-A-T and facts
 [ ] Correct results disclaimer next to every outcome
 [ ] Every fact traces to a project file or a source opened this session; nothing invented
 
-Meta and wrapper
+Meta, saving and team notes
 [ ] Meta title and description lengths verified with code
 [ ] Slug follows the rules
 [ ] Schema Recommendations block matches the type (schema-guide.md)
 [ ] Entity Summary table present where required
-[ ] Image Recommendations block present for long-form types, alt text up to 125 characters
-[ ] Editor Notes block present with the Source Log, the E-E-A-T Evidence Used table, and the gaps, clearly marked not for publishing
-[ ] Post-build scan of the .docx reports 0, and the Editor Notes state "Phone scan: 0 raw numbers, 0 raw emails, 0 bad tel/mailto anchors"
+[ ] No images, image placeholders or alt text in the article (the hub adds photos)
+[ ] Editor Notes saved as team notes with the Source Log, the E-E-A-T Evidence Used table, and the gaps (each note under 2,000 characters)
+[ ] All five fields saved and read back; the scan of the saved article reports 0, and the Editor Notes state "Phone scan: 0 raw numbers, 0 raw emails, 0 bad tel/mailto anchors"
 
 ---
 
 ## DELIVERY
 
-Build the DOCX with references/docx-output.md. File name:
-Brand_Name_Content_Type_Primary_Keyword.docx (spaces to underscores, title case for brand and
-type, type written without the word "page", for example Galaxy_Plumbing_Service_Drain_Cleaning.docx).
+Save to the hub with references/hub-output.md: the H1, the article as Markdown, the meta
+title, the meta description and the slug on the deliverable (save_draft through the Whissel Hub
+connector, or save_article in the hub's own writer), then the wrapper as team notes. No DOCX
+and no file. If no hub tool is available, give the five fields in the chat as hub-output.md
+describes.
 
-Save and present:
-- If /mnt/user-data/outputs/ exists and a present_files tool is available (Claude.ai), save
-  there and present the file with present_files.
-- Otherwise save to an outputs/ folder in the current working directory (create it), and give
-  the user the full path.
+GBP posts are saved in the hub as post copy, button and post type (see the GMB template).
+GBP descriptions, social posts, and bulk meta updates have no hub deliverable: show them in the
+chat as plain text so they can be copied. If the user explicitly asks for another format (Google
+Doc, HTML, CSV for bulk meta), deliver that format and keep every content rule.
 
-Short-form types (GMB post, GBP description, social posts, meta-only update) are also shown
-inline in the chat as plain text so they can be copied immediately. If the user explicitly asks
-for another format (Google Doc, HTML, plain text, CSV for bulk meta), deliver that format and
-keep every content rule.
-
-Delivery note (in the chat, never in the DOCX): one short list with the structure used, word
+Delivery note (in the chat, never in the article): one short list with the structure used, word
 count, link counts (internal total with the CTA, FAQ, and body split, plus external), any placeholders and why, external sources
 used, any conflicts between files and research, cannibalization decision applied, and any item
 the user must supply or verify (quotes, prices, YMYL review), plus a one-line E-E-A-T summary
 (signals used vs the density target), and a "Still missing" request listing the gaps that remain
 after all six sources were checked (non-blocking; at most 6 concrete items).
 
-Editor Notes (last block in the DOCX, wrapper, never published): a label-styled line "Editor
-Notes: for the editor only, do not publish", then the Step 5B Source Log (each source, reached
+Editor Notes (the last team notes on the deliverable, never published): the Step 5B Source Log (each source, reached
 or not, what was found, and the reason if not reached), then "E-E-A-T Evidence Used" as a table
 with the columns Signal | Letter (E, E, A, or T) | Placed in (the heading or element) | Source,
 then the remaining gaps, each with the sources checked for it, then any source conflicts and
 any claims removed because they could not be verified, then the phone scan result line
 ("Phone scan: 0 raw numbers, 0 raw emails, 0 bad tel/mailto anchors") with any checked
 non-phone matches. The Editor Notes never write out a phone number or email address either.
-Editors delete this block before pasting the content into the CMS.
 The Editor Notes end with the "Internal Links Used" table (see "Core links and rotation" in
 section 8), after the phone scan line. The delivery note also states the core vs rotation link
 split, how many live progress-sheet URLs were checked in the live internal link audit (and any

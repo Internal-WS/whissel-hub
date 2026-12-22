@@ -1,10 +1,9 @@
 # Schema Guide
 
-The DOCX always carries a Schema Recommendations block (wrapper H2 "Schema Recommendations",
-one bullet per schema type with a short note on the key properties to fill). JSON-LD code is
-produced only when the user asks for it or a client SOP requires it, and then as a separate
-file next to the DOCX (Brand_Name_Content_Type_Primary_Keyword_schema.json or .txt), never
-inside the DOCX body, so the content stays copy-paste clean.
+Every piece gets a Schema Recommendations team note on the deliverable (titled "Schema
+Recommendations", one line per schema type with a short note on the key properties to fill).
+JSON-LD code is produced only when the user asks for it or a client SOP requires it, and then
+in the chat as a code block, never in the article or the team notes, so the content stays clean.
 
 Schema.org type names (FAQPage, WebPage, CollectionPage, AboutPage, ContactPage, ProfilePage)
 are technical identifiers and are exempt from Rule C.
@@ -42,8 +41,8 @@ Person as the author property); "SameAs" is a property (sameAs), not a type.
 ## JSON-LD rules (when requested)
 
 - Use only verified facts: name, URL, logo, address, telephone, prices, ratings must come from project files or the live site.
-- The telephone and email values appear only inside the separate JSON-LD file. In the DOCX Schema
-  Recommendations block, name the property ("telephone: the verified main number") but never write
+- The telephone and email values appear only inside the JSON-LD code. In the Schema
+  Recommendations note, name the property ("telephone: the verified main number") but never write
   the digits or the address (Rule Q).
 - Never add AggregateRating or Review unless real reviews are shown on that URL.
 - FAQPage mainEntity must match the FAQ questions and answers in the content exactly.
