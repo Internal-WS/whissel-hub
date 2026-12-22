@@ -290,8 +290,12 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
       : e.type === 'file_added' ? `Attached ${e.note ?? 'a file'}`
       : e.type === 'file_removed' ? `Removed the attachment ${e.note ?? ''}`.trim()
       : e.type === 'live_url' ? `Live URL set to ${shortUrl(e.note)}`
-      : e.type === 'workflow' ? `Moved to the ${e.note} workflow` : e.type
-    return { at: e.createdAt, text, who: using(by(e), e.via), detail: e.type === 'note' ? e.note : null, tone: e.type === 'note' ? 'note' : null }
+      : e.type === 'workflow' ? `Moved to the ${e.note} workflow`
+      : e.type === 'ai_approved' ? (e.note === 'Write anyway' ? 'Sent back to Claude to write anyway' : e.note === 'Retry' ? 'Sent back to Claude to try again' : 'Approved for Claude to write')
+      : e.type === 'ai_flagged' ? 'Claude stopped and handed it back'
+      : e.type === 'ai_failed' ? 'Claude couldn’t write it' : e.type
+    const detail = ['note', 'ai_flagged', 'ai_failed'].includes(e.type) ? e.note : null
+    return { at: e.createdAt, text, who: using(by(e), e.via), detail, tone: e.type === 'note' ? 'note' : e.type === 'ai_flagged' || e.type === 'ai_failed' ? 'bad' : null }
   })
   for (const e of log) {
     // a QA or client decision shows as its review below; one that was taken back shows here, struck out

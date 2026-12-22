@@ -37,7 +37,7 @@ export default async function SeoClientLayout({ children, params }: { children: 
         <div className="flex flex-wrap gap-2">
           {can(me, 'clients', 'edit') && <Link className="btn btn-sm" href={`/agency/clients/${slug}/settings`}>Settings</Link>}
           <Link className="btn btn-sm" href={`/portal/${slug}`}>View as client</Link>
-          {can(me, 'calendar', 'edit') && <Link className="btn btn-sm btn-primary" href={`${base}/plan`}>Plan deliverables</Link>}
+          {(can(me, 'calendar', 'edit') || can(me, 'calendar', 'signoff')) && <Link className="btn btn-sm btn-primary" href={`${base}/plan`}>Plan deliverables</Link>}
         </div>
       </div>
       <PathTabs label={client.name} items={([

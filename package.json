@@ -23,7 +23,8 @@
     "sheets:import": "tsx src/jobs/importSheets.ts",
     "docs:import": "tsx src/jobs/importDocs.ts",
     "docs:fix-headings": "tsx scripts/fix-doc-headings.ts",
-    "strategy:import": "tsx scripts/import-strategy.ts"
+    "strategy:import": "tsx scripts/import-strategy.ts",
+    "ai:skills": "tsx scripts/ai-skills.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

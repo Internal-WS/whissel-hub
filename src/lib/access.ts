@@ -12,9 +12,12 @@ export const PAGES = [
   { key: 'clients', label: 'All clients', levels: SIMPLE, hint: 'The client lists and each client’s overview. Edit: add clients, client settings, portal logins, archiving.' },
   { key: 'onboarding', label: 'Client onboarding', levels: SIMPLE, hint: 'The Onboarding list and each client’s onboarding steps. Edit: start, change and finish onboarding.' },
   { key: 'strategy', label: 'Strategy', levels: SIMPLE, hint: 'Each client’s Strategy tab. Edit: write and change sections, reply to client notes, the AI brief.' },
-  { key: 'calendar', label: 'Content calendar', levels: SIMPLE, hint: 'The deliverables calendar. Edit: plan a month.' },
+  {
+    key: 'calendar', label: 'Content calendar', levels: ['none', 'view', 'edit', 'signoff', 'edit_signoff'],
+    hint: 'The deliverables calendar. Edit: plan a month. Sign off: approve planned keywords on the Plan tab, so Claude writes them (the article is saved as the person who approved it, so they also need Edit on that kind of deliverable).',
+  },
   { key: 'content', label: 'Content editor', levels: SIMPLE, hint: 'Deliverables other than GBP posts. Edit: add and write them, send them to QA, images, files.' },
-  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: planned keywords with no article yet, and the prompts to write them in Claude. Search intent is chosen when blogs are planned; changing a deliverable needs Content editor: Edit.' },
+  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: planned keywords with no article yet, what Claude is writing, flagged or couldn’t write, and the prompts to write one by hand in Claude. Search intent is chosen when blogs are planned; changing a deliverable needs Content editor: Edit.' },
   { key: 'gbp', label: 'GBP posts', levels: SIMPLE, hint: 'Google Business Profile posts. Edit: the same as the content editor, for GBP posts.' },
   { key: 'images', label: 'Image library', levels: SIMPLE, hint: 'Each client’s photos. Edit: upload, tag and delete them.' },
   {
@@ -71,7 +74,7 @@ export function accessChanges(before: PageAccess | null | undefined, after: Page
 export const PRESETS: { key: string; label: string; who: string; access: PageAccess }[] = [
   {
     key: 'management', label: 'Management', who: 'Jaden, Mark, Bailey',
-    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit', content: 'edit', writing: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', marketing: 'edit' },
+    access: { clients: 'edit', onboarding: 'edit', strategy: 'edit', calendar: 'edit_signoff', content: 'edit', writing: 'edit', gbp: 'edit', images: 'edit', qa: 'edit_signoff', approvals: 'view', publishing: 'edit', analytics: 'edit', reports: 'edit', marketing: 'edit' },
   },
   {
     key: 'client_comms', label: 'Client communication', who: 'Darcy',
