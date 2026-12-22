@@ -6,7 +6,8 @@ page access**: it reads plans and deliverables and saves drafts, live URLs, inde
 running in Claude's and Grok's own apps, on each person's own plan. The hub uses no AI API for this and pays nothing.
 
 Everything a bot saves shows in the deliverable's History as **"Name, using Claude"** (or Grok). It still goes through QA:
-a bot can't send work to QA, pass QA, approve, publish to a website or add images.
+a bot's finished first draft gets photos from the client's library (chosen by their tags) and is sent to QA1, but a bot
+can't pass QA, approve or publish to a website, and work sent back by QA or the client waits for the person to send it on.
 
 ## Before anyone connects (super admin)
 
@@ -59,7 +60,8 @@ Paste this into each bot's instructions (the Project's instructions in Claude, t
 > list_deliverables (stage to_write) and read its keyword, brief and any QA or client feedback with get_deliverable.
 > Save with save_draft: the H1 headline (h1), the article in Markdown (## for sections, no title heading, no images),
 > plus the meta title, meta description and URL slug. Never replace an article that's already there without asking me
-> first. Don't send anything to QA: I check it in the hub and send it on.
+> first. Once everything is saved, the hub adds photos from the client's library and sends it to QA1 by itself; tell me
+> if it says it's at Needs image instead (no photo's tags matched).
 
 For bots that publish or check indexing, add:
 
@@ -74,7 +76,7 @@ For bots that publish or check indexing, add:
 | `list_deliverables` | A client's deliverables, filtered by month, type, stage (to write, in QA, with the client, approved, live) or a word |
 | `get_deliverable` | One deliverable: keyword, title, brief, the H1 and the article (Markdown), meta fields, QA and client feedback, live URL |
 | `add_deliverables` | Adds planned deliverables to a month, one per keyword; keywords the client already has are skipped |
-| `save_draft` | Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting |
+| `save_draft` | Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting. Once a first draft has every field, it gets library photos by their tags and goes to QA1 (or Needs image when no photo matches); `send_to_qa: false` keeps it with the writer |
 | `save_live_url` | Saves the live address once it's approved, and can mark it published |
 | `record_indexing` | Records whether Google has indexed the page, with a note on what was checked |
 | `add_note` | A team-only note in the deliverable's History |
@@ -82,8 +84,10 @@ For bots that publish or check indexing, add:
 - **Articles:** the bot writes ordinary Markdown with `##` for sections and `###` below them. The headline is the
   deliverable's H1 field (`h1`), shown above the article. A `#` title at the top of the article is taken off: it becomes
   the H1 when the deliverable has none yet, and otherwise the H1 stays as it is (the bot sends `h1` to change it), so
-  resending an article can't undo an H1 someone changed in the hub. Images are left out too: people add them in the
-  hub, from the client's photo library. An article that's already there is only replaced when the bot says so
+  resending an article can't undo an H1 someone changed in the hub. Images in the Markdown are left out too: photos
+  only come from the client's own library. When a first draft is complete and has no photos yet, the hub picks up to
+  three (one for GBP posts, two for other pages) whose tags match the keyword, H1 and headings, with each photo's
+  library alt text, and sends it to QA1. The QA1 rule still applies: the person whose bot wrote it can't pass it. An article that's already there is only replaced when the bot says so
   (`replace_article`), and the bot is told to ask first.
 - **Only while it's with the writer:** once a deliverable is in QA, with the client or approved, drafts can only be
   changed in the hub. QA sends work back to the writer as usual.

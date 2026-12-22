@@ -10,6 +10,7 @@ import { requireAgency, requireUser, can, itemRights, type Me } from '@/lib/perm
 import { isMkt } from '@/lib/format'
 import { ImageError, libraryUrl, saveLibraryFile } from '@/lib/library'
 import { logEvent } from '@/lib/events'
+import { attachLibraryImages } from '@/lib/imageMatch'
 
 // a tag by name for this client, made if it doesn't exist yet (names match without caring about case)
 async function tagId(clientId: string, name: string) {
@@ -68,7 +69,7 @@ export async function uploadPhoto(clientId: string, fd: FormData) {
     const [img] = await db.insert(libraryImages).values({
       clientId, ...saved, originalName: name, description: clean(fd.get('note'), 500), fromClient: !who.team, uploadedBy: who.me.id,
     }).returning({ id: libraryImages.id })
-    if (itemId) await attach(itemId, clientId, [img.id], who.me.id)
+    if (itemId) await attachLibraryImages(itemId, clientId, [img.id], who.me.id)
     return { ok: true as const, id: img.id, full: libraryUrl(clientId, saved.fileName) }
   } catch (e) {
     return fail(e instanceof ImageError ? e.message : e instanceof Error && /Body exceeded/i.test(e.message) ? 'over 25 MB' : e instanceof Error ? e.message : 'couldn’t be saved')
@@ -177,24 +178,9 @@ async function itemEditor(itemId: string) {
   if (!r.open || !(r.edit || can(me, isMkt(it.kind) ? 'marketing' : 'images', 'edit'))) throw new Error('You can’t change this deliverable’s images.')
   return { me, it }
 }
-async function attach(itemId: string, clientId: string, imageIds: string[], by: string) {
-  const ok = await db.select({ id: libraryImages.id }).from(libraryImages).where(and(inArray(libraryImages.id, imageIds), eq(libraryImages.clientId, clientId), isNull(libraryImages.archivedAt)))
-  if (!ok.length) return
-  const existing = await db.select({ imageId: contentImages.imageId, featured: contentImages.featured, sort: contentImages.sort }).from(contentImages).where(eq(contentImages.itemId, itemId))
-  let sort = Math.max(0, ...existing.map((e) => e.sort)), featured = existing.some((e) => e.featured)
-  const fresh = imageIds.filter((id) => ok.some((o) => o.id === id) && !existing.some((e) => e.imageId === id))
-  for (const imageId of fresh) {
-    const img = await db.query.libraryImages.findFirst({ where: eq(libraryImages.id, imageId), columns: { altText: true, originalName: true, description: true } })
-    // the first image added becomes the featured one
-    const added = await db.insert(contentImages).values({ itemId, imageId, altText: img?.altText ?? null, featured: !featured, sort: ++sort }).onConflictDoNothing().returning({ id: contentImages.id })
-    if (added.length) await logEvent(db, { itemId, type: 'image_added', byUser: by, note: img?.originalName || img?.description || null })
-    featured = true
-  }
-}
-
 export async function attachImages(itemId: string, imageIds: string[]) {
   const { it, me } = await itemEditor(itemId)
-  await attach(itemId, it.clientId, imageIds.slice(0, 100), me.id)
+  await attachLibraryImages(itemId, it.clientId, imageIds.slice(0, 100), me.id)
   return { ok: true as const }
 }
 

@@ -56,8 +56,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's planned SEO keywords
   with no article yet, each with the two prompts the team pastes into Claude (`/quick-content-brief`, then
   `/ai-content-creation` in the same chat). Claude saves the article on the deliverable through the connector
-  (`save_draft`); the page then lists it under "Written by Claude" for the writer to check, add images and send to QA1.
-  Search intent is `content_items.intent` (migration 0022), set there or on the deliverable's edit form.
+  (`save_draft`), which also picks library photos by their tags and sends it to QA1. One with no matching photo stays
+  on the page at Needs image (listed under "Written by Claude") for the writer to add one and send it on.
+  Search intent is `content_items.intent` (migration 0022), blogs only: chosen with the client when the keywords are
+  planned (the Plan tab's intent per new blog keyword, or `add_deliverables`), shown read-only on the writing page and
+  in the blog prompt (other types' prompts have no intent line); the blog's edit form can still correct it.
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
   sign-in. `src/lib/oauth.ts`: app registration, the Allow page's checks (`src/app/oauth/authorize`), codes and tokens
@@ -113,9 +116,13 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - CSV downloads guard against spreadsheet formulas (cells starting with `= + - @`).
 - **The connector never does more than the person could in the hub.** Every `/mcp` request goes through `callerOf`
   (token valid, login active, same `session_version`, Claude and Grok connector access), and every tool checks page
-  access and `itemRights` like the hub's own actions. Bots can't send work to QA, pass QA, approve, publish to websites
-  or add images; drafts change only while the deliverable is with the writer (`SUBMIT_FROM`); status moves still go
-  through `moveItem`. Articles from bots go through `sanitizeDoc` + `storedArticle`. Codes, tokens and app secrets are
+  access and `itemRights` like the hub's own actions. Bots can't pass QA, approve or publish to websites. A finished
+  first draft (`save_draft`: article, H1, meta title, meta description, slug; GBP: post copy) gets photos from the
+  client's own library chosen by their tags (`src/lib/imageMatch.ts`, never outside images, only when it has none) and
+  is sent to QA1 through `submitItem` as the person (`status_log.via` = `app:Claude`), with the same AI check as the
+  hub's Send button; with no matching photo it goes to Needs image instead. Work QA or the client sent back is never
+  sent on by a bot. Drafts change only while the deliverable is with the writer (`SUBMIT_FROM`); status moves still go
+  through `moveItem` / `submitItem`. Articles from bots go through `sanitizeDoc` + `storedArticle`. Codes, tokens and app secrets are
   stored only as hashes and never logged.
 
 ## Style

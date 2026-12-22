@@ -2,7 +2,7 @@
 import dynamic from 'next/dynamic'
 import { useState } from 'react'
 import type { ArticleDoc } from '@/db/schema'
-import { INTENTS } from '@/lib/seo'
+import { INTENTS, hasIntent } from '@/lib/seo'
 
 // the editor (Tiptap) is only downloaded when an edit form opens, so viewing a deliverable stays light.
 // Saving before it has loaded leaves the article as it was (the form only sends the article once it's edited).
@@ -80,7 +80,7 @@ export function ItemFields({ kind, i = {}, keywordLabel, clientId, doc = null, w
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2"><label>{keywordLabel ?? (kind === 'location' ? 'Area / neighbourhood' : kind === 'landing' ? 'Campaign / offer' : 'Target keyword')}<input name="keyword" defaultValue={v('keyword')} /></label><label>Month<input type="month" name="period" defaultValue={month} /></label></div>
-      {kind !== 'landing' && <label>Search intent<Sel name="intent" opts={[['', '—'], ...INTENTS.map(([k, l]) => [k, l] as [string, string])]} value={v('intent')} /></label>}
+      {hasIntent(kind) && <label><span>Search intent <span className="sm font-normal">chosen with the client when the keyword is planned</span></span><Sel name="intent" opts={[['', '—'], ...INTENTS.map(([k, l]) => [k, l] as [string, string])]} value={v('intent')} /></label>}
       <label>Page title<input name="title" defaultValue={v('title')} /></label>
       {kind !== 'landing' && <label><span>H1 <span className="sm font-normal">the headline at the top of the page</span></span><input name="h1" defaultValue={v('h1')} /></label>}
       {workflows && workflows.length > 1 && <label>Workflow<Sel name="workflow" opts={workflows.map((w) => [w.key, w.name])} value={workflow ?? workflows[0].key} /><span className="sm font-normal">Content refresh is for updating a page that’s already live: it skips the client’s approval.</span></label>}

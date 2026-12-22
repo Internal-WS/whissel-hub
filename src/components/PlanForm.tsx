@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useFormStatus } from 'react-dom'
-import { normKw, parsePlanLines } from '@/lib/seo'
+import { INTENTS, hasIntent, normKw, parsePlanLines } from '@/lib/seo'
 
 type Box = { kind: string; label: string; target: number; have: { id: string; name: string; status: string }[] }
 type Carry = { id: string; kind: string; name: string; note: string }
@@ -10,6 +10,7 @@ type Carry = { id: string; kind: string; name: string; note: string }
 // keywords per type, one per line, with live counts and warnings for keywords already used
 export function PlanForm({ action, hub, month, monthName, boxes, carry, used }: { action: (fd: FormData) => void; hub: 'seo' | 'marketing'; month: string; monthName: string; boxes: Box[]; carry: Carry[]; used: Record<string, string> }) {
   const [text, setText] = useState<Record<string, string>>({}), [moved, setMoved] = useState<Set<string>>(new Set())
+  const [intents, setIntents] = useState<Record<string, string>>({}) // new blog keywords' search intent, by normalised keyword
   const parsed = Object.fromEntries(boxes.map((b) => { const lines = parsePlanLines(text[b.kind] ?? ''), dupes = b.kind === 'gbp' || hub === 'marketing' ? [] : lines.filter((l) => used[normKw(l.keyword)]); return [b.kind, { lines, dupes }] }))
   const fresh = boxes.reduce((a, b) => a + parsed[b.kind].lines.length - parsed[b.kind].dupes.length, 0), dupes = boxes.reduce((a, b) => a + parsed[b.kind].dupes.length, 0)
   const total = fresh + moved.size
@@ -17,6 +18,7 @@ export function PlanForm({ action, hub, month, monthName, boxes, carry, used }: 
   return (
     <form action={action} className="grid gap-4">
       <input type="hidden" name="month" value={month} />
+      <input type="hidden" name="intents" value={JSON.stringify(intents)} />
       {carry.length > 0 && (
         <section className="panel">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="m-0">Not started yet ({carry.length})</h2>
@@ -38,6 +40,19 @@ export function PlanForm({ action, hub, month, monthName, boxes, carry, used }: 
                   placeholder={gbp ? 'Holiday gift cards | Give the gift of speed this season\nNew Year’s Eve race night' : hub === 'marketing' ? 'Winter promo | Book before Jan 31 and save 15%\nSpring open house' : 'birthday party ideas Toronto | 12 Birthday Party Ideas Kids Actually Want\ncorporate team building Ontario'} />
               </label>
               {(p.lines.length > 0 || movedHere > 0) && <p className="sm mt-2">{p.lines.length - p.dupes.length} new{movedHere ? `, ${movedHere} moved in` : ''}</p>}
+              {hub === 'seo' && hasIntent(b.kind) && p.lines.length > p.dupes.length && (
+                <div className="mt-3 grid gap-1.5">
+                  <span className="text-sm font-semibold">Search intent <span className="sm font-normal">· as agreed with the client</span></span>
+                  {p.lines.filter((l) => !used[normKw(l.keyword)]).map((l) => (
+                    <label key={normKw(l.keyword)} className="flex items-center justify-between gap-3 text-sm font-normal">
+                      <span className="truncate">{l.keyword}</span>
+                      <select value={intents[normKw(l.keyword)] ?? ''} onChange={(e) => setIntents({ ...intents, [normKw(l.keyword)]: e.target.value })} className="w-44 shrink-0">
+                        <option value="">—</option>{INTENTS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
               {p.dupes.length > 0 && <p className="mt-1 text-[13px] text-amber">Already used, will be skipped: {p.dupes.map((d) => `${d.keyword} (${used[normKw(d.keyword)]})`).join(', ')}</p>}
             </section>
           )

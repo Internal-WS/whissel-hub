@@ -3,7 +3,6 @@
 // Each action checks who is signed in first, and what their page access lets them do (src/lib/access.ts): deliverables
 // by itemRights, status changes in src/lib/workflow.ts, planning by Monthly plan, dates by Publishing, strategy by Strategy.
 import { redirect } from 'next/navigation'
-import { after } from 'next/server'
 import { withFlash } from '@/lib/flash'
 import { revalidatePath } from 'next/cache'
 import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
@@ -12,10 +11,10 @@ import { db } from '@/db'
 import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs } from '@/db/schema'
 import { requireAgency, requireSuperAdmin, requireAccess, can, homeFor, itemRights, itemPage, hubPage } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
-import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
-import { AiError, aiCheck, aiReady, itemText, lastAiReview, makeBrief, reviewHash } from '@/lib/aiReview'
+import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hasIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
+import { AiError, aiCheck, makeBrief } from '@/lib/aiReview'
 import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
-import { WorkflowError, flows, moveItem, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
+import { WorkflowError, aiCheckSoon, flows, moveItem, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
 import { flowChoices, flowOf, ownsStep, stepOf } from '@/lib/flow'
 import { changedFields, logEvent, logEvents } from '@/lib/events'
 import { strategyLocked } from '@/lib/docflow'
@@ -71,7 +70,7 @@ function readFields(fd: FormData, kind: string, scope: ImageScope) {
     content: fd.has('content') ? String(fd.get('content') ?? '').replace(/\s+$/, '') || null : undefined as string | null | undefined,
     contentJson: fd.has('content') ? null : undefined, // a plain-text script (videos) has no editor copy
     h1: fd.has('h1') ? orNull(str(fd, 'h1')) : undefined,
-    intent: fd.has('intent') ? cleanIntent(str(fd, 'intent')) : undefined,
+    intent: hasIntent(kind) && fd.has('intent') ? cleanIntent(str(fd, 'intent')) : undefined, // blogs only
     metaTitle: fd.has('metaTitle') ? orNull(str(fd, 'metaTitle')) : undefined,
     metaDescription: fd.has('metaDescription') ? orNull(str(fd, 'metaDescription')) : undefined,
     docUrl: fd.has('docUrl') ? cleanUrl(str(fd, 'docUrl')) : undefined,
@@ -163,13 +162,7 @@ export async function submitAction(id: string) {
   const me = await requireAgency()
   const back = await itemPath(id)
   const it = await step(back, () => submitItem(me, id))
-  // sent to QA: the AI checks it against the strategy brief once the page has answered (unless this exact text was already checked)
-  if (it.status === 'peer_qa' && aiReady() && itemText(it)) after(async () => {
-    try {
-      const now = await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) })
-      if (now && now.status === 'peer_qa' && (await lastAiReview(db, id))?.contentHash !== reviewHash(now)) await aiCheck(db, id, null)
-    } catch (e) { console.error('Automatic AI check failed', e) }
-  })
+  aiCheckSoon(it) // sent to QA1: the AI checks it against the strategy brief
   return done(back, it.status === 'client_review' ? 'Sent back to the client' : 'Sent to QA')
 }
 
@@ -239,6 +232,9 @@ export async function planMonth(clientId: string, hub: Hub, fd: FormData) {
   const used = new Set((await db.select({ k: contentItems.keyword }).from(contentItems).where(eq(contentItems.clientId, clientId))).map((r) => normKw(r.k)).filter(Boolean))
   const rows: (typeof contentItems.$inferInsert)[] = []
   let skipped = 0
+  // each new blog keyword's search intent, chosen with the client while planning: { normalised keyword: intent }
+  let intents: Record<string, unknown> = {}
+  try { const j = JSON.parse(String(fd.get('intents') ?? '{}')); if (j && typeof j === 'object' && !Array.isArray(j)) intents = j } catch { /* none chosen */ }
   for (const t of typesFor(c, hub)) {
     const lines = parsePlanLines(String(fd.get(`plan_${t.kind}`) ?? ''))
     let slot = t.kind === 'gbp' ? ((await db.select({ s: max(contentItems.slot) }).from(contentItems).where(and(eq(contentItems.clientId, clientId), eq(contentItems.kind, 'gbp'), eq(contentItems.period, m))))[0]?.s ?? 0) : 0
@@ -247,7 +243,8 @@ export async function planMonth(clientId: string, hub: Hub, fd: FormData) {
       used.add(normKw(l.keyword))
       rows.push(t.kind === 'gbp'
         ? { clientId, kind: 'gbp', period: m, slot: ++slot, body: l.title ? `${l.keyword}\n\n${l.title}` : l.keyword, createdBy: me.id }
-        : { clientId, kind: t.kind, period: m, keyword: l.keyword, title: l.title, createdBy: me.id })
+        : { clientId, kind: t.kind, period: m, keyword: l.keyword, title: l.title, createdBy: me.id,
+          intent: hub === 'seo' && hasIntent(t.kind) ? cleanIntent(String(intents[normKw(l.keyword)] ?? '')) : null })
     }
   }
   const carry = fd.getAll('carry').map(String).filter(isId)

@@ -58,7 +58,9 @@ export const STAFF_MOVES: Record<string, [Status, string][]> = {
 
 export const movesFor = (status: string): [Status, string][] => STAFF_MOVES[status] ?? []
 // statuses the writer sends on from (to QA, or back to the client): planned, writing, or sent back
-// search intent, for the writer's prompt on the Content writing page (content_items.intent, migration 0022)
+// search intent (content_items.intent, migration 0022): blogs only, chosen with the client when the keywords are
+// planned (the Plan tab, or add_deliverables), and given to the writer's prompt on the Content writing page
+export const hasIntent = (kind: string) => kind === 'blog'
 export const INTENTS = [['informational', 'Informational'], ['commercial', 'Commercial'], ['transactional', 'Transactional'], ['navigational', 'Navigational']] as const
 export const intentLabel = (v: string | null | undefined) => INTENTS.find(([k]) => k === v)?.[1] ?? null
 export const cleanIntent = (v: string) => (INTENTS.some(([k]) => k === v) ? v : null)

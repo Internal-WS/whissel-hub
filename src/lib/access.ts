@@ -14,7 +14,7 @@ export const PAGES = [
   { key: 'strategy', label: 'Strategy', levels: SIMPLE, hint: 'Each client’s Strategy tab. Edit: write and change sections, reply to client notes, the AI brief.' },
   { key: 'calendar', label: 'Content calendar', levels: SIMPLE, hint: 'The deliverables calendar. Edit: plan a month.' },
   { key: 'content', label: 'Content editor', levels: SIMPLE, hint: 'Deliverables other than GBP posts. Edit: add and write them, send them to QA, images, files.' },
-  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: planned keywords with no article yet, and the prompts to write them in Claude. Edit: set each keyword’s search intent. Changing the deliverable itself still needs Content editor: Edit.' },
+  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: planned keywords with no article yet, and the prompts to write them in Claude. Search intent is chosen when blogs are planned; changing a deliverable needs Content editor: Edit.' },
   { key: 'gbp', label: 'GBP posts', levels: SIMPLE, hint: 'Google Business Profile posts. Edit: the same as the content editor, for GBP posts.' },
   { key: 'images', label: 'Image library', levels: SIMPLE, hint: 'Each client’s photos. Edit: upload, tag and delete them.' },
   {

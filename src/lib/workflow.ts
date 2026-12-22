@@ -4,11 +4,13 @@
 // shows in the item's History and can be undone for 10 minutes; a database trigger keeps the item's step in line.
 import 'server-only'
 import { cache } from 'react'
+import { after } from 'next/server'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, clients, statusLog, qaReviews, approvals, comments, qaChecklists, users } from '@/db/schema'
 import type { Me } from './perm'
 import { isMkt } from './format'
+import { aiCheck, aiReady, itemText, lastAiReview, reviewHash } from './aiReview'
 import { STAFF_MOVES, SUBMIT_FROM, personName } from './seo'
 import { itemRights, canMove, PUBLISH_MOVES } from './access'
 import { loadFlows, flowOf, stepOf, follow, submitTo, ownsStep, ownerText, writerOf, workStatuses, type Flow } from './flow'
@@ -80,7 +82,8 @@ export async function moveItem(me: Me, id: string, to: string, via = 'team') {
 
 // the writer sending it on: SEO work goes where its workflow says (QA1, or back to the client after their changes);
 // marketing work goes to Diego
-export async function submitItem(me: Me, id: string) {
+// `via` is who pressed it: 'team' in the hub, 'app:Claude' (or Grok) when the connector sends a draft on
+export async function submitItem(me: Me, id: string, via = 'team') {
   if (!me.agencyRole) no('Only the team can do that.')
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
@@ -88,8 +91,20 @@ export async function submitItem(me: Me, id: string) {
     if (!itemRights(me, it.kind, it.status).edit) no('Sending it on needs Edit on this kind of deliverable. A super admin can change your access.')
     let to = 'internal_qa'
     if (!isMkt(it.kind)) to = (submitTo(await flowFor(it), it.status, await skipsClient(tx, it)) ?? no('Its workflow has no step after writing. A super admin can check Agency Hub → Workflows.')).status
-    await setStatus(tx, it, to, me, 'team')
+    await setStatus(tx, it, to, me, via)
     return { ...it, status: to }
+  })
+}
+
+// once something reaches QA1, the AI checks it against the strategy brief after the response has gone out (unless this
+// exact text was already checked). Used by the hub's Send button and by the connector.
+export function aiCheckSoon(it: typeof contentItems.$inferSelect) {
+  if (it.status !== 'peer_qa' || !aiReady() || !itemText(it)) return
+  after(async () => {
+    try {
+      const now = await db.query.contentItems.findFirst({ where: eq(contentItems.id, it.id) })
+      if (now && now.status === 'peer_qa' && (await lastAiReview(db, it.id))?.contentHash !== reviewHash(now)) await aiCheck(db, it.id, null)
+    } catch (e) { console.error('Automatic AI check failed', e) }
   })
 }
 
