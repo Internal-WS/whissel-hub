@@ -15,6 +15,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
 - `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
 - `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
+- `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload the writing skills for the Claude API writer (`docs/ai-writer.md`).
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
 - Schema change: edit `src/db/schema.ts`, then `pnpm db:generate` (writes `drizzle/NNNN_*.sql`), then `pnpm db:migrate`. Commit the migration files.
 
@@ -53,9 +54,19 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   Onboarding is for SEO clients only (template in `src/lib/onboarding.ts`, migration 0021). The portal shows two pages,
   the questionnaire then Access (`sendAccess`). A client's tick on an access step only sets `client_done_at`; the step is
   done (`done_at`) when the team ticks it after checking the connection, or goes back to the client with a `team_note`.
+- The Claude API writer (`src/lib/aiWriter.ts`, `docs/ai-writer.md`, migration 0023): planned SEO keywords (not GBP posts)
+  approved under "Write with Claude" on a client's Plan tab (`src/components/WriterPanel.tsx`, actions in
+  `src/actions/aiWriter.ts`) by someone with Content calendar: Sign off wait at `content_items.ai_status = 'queued'`. A
+  loop in the hub's own server (started from `src/instrumentation.ts` when `AI_WRITER=on`) writes one at a time with the
+  two uploaded skills (`pnpm ai:skills`), web search and the client's other deliverables for the cannibalization check,
+  as the person who approved it (`approved_by`), then `finishFirstDraft` (`src/lib/firstDraft.ts`, shared with the
+  connector): library photos by tags, QA1, the AI check. Flagged (cannibalization) or failed ones come back with
+  `ai_note` on the Plan tab and Content writing. Each run's tokens and estimated cost are in `ai_runs`; the day's
+  spend is capped by `AI_WRITER_DAILY_USD`.
 - Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's planned SEO keywords
-  with no article yet, each with the two prompts the team pastes into Claude (`/quick-content-brief`, then
-  `/ai-content-creation` in the same chat). Claude saves the article on the deliverable through the connector
+  with no article yet (minus the ones queued for the API writer; flagged and failed ones show Claude's reason), each
+  with the one prompt the team pastes into Claude (`/ai-content-creation`, which writes the full piece; the skill
+  lives in `.claude/skills`). Claude saves the article on the deliverable through the connector
   (`save_draft`), which also picks library photos by their tags and sends it to QA1. One with no matching photo stays
   on the page at Needs image (listed under "Written by Claude") for the writer to add one and send it on.
   Search intent is `content_items.intent` (migration 0022), blogs only: chosen with the client when the keywords are
@@ -124,6 +135,12 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   sent on by a bot. Drafts change only while the deliverable is with the writer (`SUBMIT_FROM`); status moves still go
   through `moveItem` / `submitItem`. Articles from bots go through `sanitizeDoc` + `storedArticle`. Codes, tokens and app secrets are
   stored only as hashes and never logged.
+- **The Claude API writer only writes what the team approved, as the person who approved it.** Approving needs Content
+  calendar: Sign off (`requireAccess('calendar', 'signoff')`) and Edit on that kind of deliverable; the writer checks
+  both again before it saves. It only writes planned or drafting SEO deliverables (not GBP posts) with no article, saves
+  only if nobody wrote it meanwhile, never touches work sent back by QA or the client, and stops (flagged) on
+  cannibalization unless the team chose "Write anyway". It runs only where `AI_WRITER=on` and stops for the day at
+  `AI_WRITER_DAILY_USD`. The skill ids and API key live only in `.env`.
 
 ## Style
 - Plain, short UI text in Canadian English. Times in America/Toronto.
@@ -150,12 +167,18 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   search terms). Each month is compared with the one before. Mark writes the overview, a note under each section and the
   next steps. AIclicks isn't used (its columns went in migration 0019), and Search Atlas's own scores are left out;
   rankings and backlinks will come from DataForSEO.
-- **Claude and Grok connector:** the team's bots stay in Claude's and Grok's own apps (no AI API, nothing for the hub to
-  pay) and save into the hub through a connector instead of the Google Sheet. Each person connects their own app and
+- **Claude and Grok connector:** the team's bots stay in Claude's and Grok's own apps and save into the hub through a
+  connector instead of the Google Sheet. (Since 22 Dec 2026 approved keywords are also written through the Claude API,
+  paid per use; see the next point. The connector stays for writing by hand.) Each person connects their own app and
   signs in on the hub's page; the bot works as them. Access is a page-access row, off except for super admins (View: read,
   Edit: save, within their other page access). SEO deliverables only. Bots write ordinary Markdown (`##` sections); the
   connector shifts headings to the hub's (`#` = H2), leaves out outside images, and takes a top `#` title off as the H1
   (only filling an empty H1; bots send `h1` to change one).
+- **Claude API writer (22 Dec 2026):** keyword/topic planning, then the team approves each keyword (Content calendar:
+  Sign off, one by one or all at once on the Plan tab); the hub writes it with the Claude API using the agency's own two
+  skills (uploaded as custom Agent Skills) soon after approval, one at a time at full price (no batch discount), and sends
+  it to QA1. The Content writing page stays as the fallback for flagged, failed or by-hand keywords. Model
+  claude-opus-5-5 at effort high, server-side refusal fallbacks on, a daily spending cap.
 - **Files:** S3-ready. The same keys on disk and in S3; `STORAGE_DRIVER=s3` switches; `pnpm storage:to-s3` copies.
 - **Articles:** written in the Tiptap editor and stored as Tiptap JSON (`content_json`) plus Markdown made from it
   (`content`), so the imports and the AI check keep working; one renderer everywhere. The page's headline is its own
@@ -177,11 +200,13 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 2. Nightly jobs: Search Console, GA4, Google Business Profile, Google Ads and Meta are done (`src/jobs`; Business Profile waits
    on Google approving API access). Still to add: TikTok, and the DataForSEO fallback (a `source` column on stored numbers, tables for keyword rankings, keyword stats and API usage/spend; ranks on deliverable pages, Analytics and the monthly report, search volume on the Plan page, the report's backlinks).
 3. Meta and Google lead-form webhooks (website forms already work).
-4. Publishing to WordPress isn't planned in the hub: someone is building a separate publishing tool (18 Dec 2026).
+4. Claude API writer: upload the two skills, set `AI_WRITER=on` and the skill ids on the server, give approvers Content
+   calendar: Sign off (`docs/ai-writer.md`). Watch the first runs' cost in `ai_runs` and tune `AI_WRITER_EFFORT`.
+5. Publishing to WordPress isn't planned in the hub: someone is building a separate publishing tool (18 Dec 2026).
    The Claude and Grok connector is built (`docs/connector.md`): turn it on per person in Page access, check Grok's
    sign-in on the public address (its return address isn't documented: `CONNECTOR_REDIRECT_HOSTS`), then turn the Sheets
    import off (`SHEETS_SYNC`) once every bot saves through it.
-5. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
+6. Connect production when the details arrive: the database (`docs/data-migration.md`), the S3 bucket and keys (then
    `pnpm storage:to-s3`), and the Sentry DSN. Until files move to S3, back up `UPLOADS_DIR` with the database.
-6. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): integrations (stage 4), the workflow builder (stage 5).
+7. The rest of the SEO SOP (`docs/SEO-SOP-SPEC.md`, section 7): integrations (stage 4), the workflow builder (stage 5).
    Still to decide: who does QA1 on deliverables by default.

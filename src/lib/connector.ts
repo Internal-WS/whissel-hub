@@ -2,7 +2,7 @@
 // (src/lib/oauth.ts), and every tool checks their page access the way the hub's own pages and actions do:
 // - the connector itself (Claude and Grok connector): View to read, Edit to save anything
 // - then the page the work belongs to: itemRights for deliverables, Content calendar to plan, Publishing for live links
-// Bots can't pass QA, approve, send work on to QA or publish to websites. What they save shows in the History as
+// Bots can't pass QA, approve or publish to websites; a finished first draft goes to QA1 (src/lib/firstDraft.ts). What they save shows in the History as
 // "Name, using Claude". SEO deliverables only: the Marketing Hub stays out for now.
 import 'server-only'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -15,9 +15,9 @@ import { can, itemPage, itemRights, type Me } from './perm'
 import { PAGES } from './access'
 import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
 import { INDEX_LABEL, INTENTS, KIND_PATH, SUBMIT_FROM, cleanIntent, hasIntent, intentLabel, itemHref, normKw, personName, qaStage, statusLabel, typesFor, words } from './seo'
-import { headingsIn, headingsOut, imageOk, markdownToDoc, sanitizeDoc, storedArticle, takeTitle, type ImageScope } from './article'
-import { WorkflowError, aiCheckSoon, moveItem, submitItem } from './workflow'
-import { IMAGES_FOR, attachLibraryImages, pickImages, type ImagePick } from './imageMatch'
+import { headingsOut, markdownToDoc, sanitizeDoc, storedArticle } from './article'
+import { WorkflowError, aiCheckSoon, moveItem } from './workflow'
+import { finishFirstDraft, toHub, type Finished } from './firstDraft'
 import { changedFields, fieldLabel, logEvent, logEvents } from './events'
 import { hubBase } from './oauth'
 
@@ -44,23 +44,11 @@ const READY = ['approved', 'scheduled', 'published', 'optimized']
 const SEES_WORK = ['clients', 'calendar', 'content', 'gbp', 'qa', 'approvals', 'publishing'] as const
 const pageLabel = (key: string) => PAGES.find((p) => p.key === key)?.label ?? key
 const link = (it: { id: string; kind: string }) => `${hubBase()}${itemHref(it)}`
-// the headings in a stored article (the hub's Markdown: # = H2), for choosing photos by their tags
-const headingsOf = (md: string | null) => (md ?? '').split('\n').filter((l) => /^#{1,6}\s/.test(l)).map((l) => l.replace(/^#+\s*/, ''))
 const month = (period: string | null) => period?.slice(0, 7) ?? null
 const isoDay = (d: Date) => d.toISOString().slice(0, 10)
 const id = z.string().max(64).describe('The deliverable’s id, from list_deliverables')
 
 type ClientRow = { id: string; slug: string; name: string; website: string | null; contentTypes: ContentType[] }
-
-// Markdown at the connector's edge. Bots write ordinary Markdown (the title as a # heading, ## sections, ### sub-sections);
-// the hub keeps the title as the H1 and stores headings one # shorter (src/lib/article.ts). Images that aren't already the
-// hub's are left out: they're added in the hub, from the client's photo library.
-function toHub(md: string, scope: ImageScope) {
-  const { title, rest } = takeTitle(md)
-  let images = 0
-  const out = headingsIn(rest).replace(/!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (all, _alt, src) => (imageOk(src, scope) ? all : (images++, '')))
-  return { md: out, images, title }
-}
 
 const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' SEO deliverables (blogs, service, location and other pages, GBP posts). You're working as the person who connected you, with their access.
 - Finding work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, brief, QA or client feedback and the current article.
@@ -312,26 +300,15 @@ export function hubServer(me: Me, app: string) {
     if (status === 'planned') { await moveItem(me, it.id, 'drafting', via); status = 'drafting' }
 
     // a finished first draft: photos from the client's library chosen by their tags (only when it has none yet), then on
-    // to QA1 as the person, logged as done through the app. Work QA or the client sent back stays for the person to send.
-    let picked: ImagePick[] = [], had = 0, sentTo: string | null = null, notSent: string | null = null
+    // to QA1 as the person, logged as done through the app (src/lib/firstDraft.ts). Work QA or the client sent back stays
+    // for the person to send.
+    let f2: Finished = { status, picked: [], had: 0, sent: null, sentTo: null, notSent: null }
     if (['drafting', 'needs_image'].includes(status) && a.send_to_qa !== false) {
-      const now = (await db.query.contentItems.findFirst({ where: eq(contentItems.id, it.id) }))!
-      had = (await db.select({ n: sql<number>`count(*)::int` }).from(contentImages).where(eq(contentImages.itemId, it.id)))[0]?.n ?? 0
-      if (!had) {
-        picked = await pickImages(it.clientId, { keyword: now.keyword, h1: now.h1, title: now.title, headings: headingsOf(now.content), body: gbp ? now.body : null }, IMAGES_FOR(it.kind))
-        if (picked.length) await attachLibraryImages(it.id, it.clientId, picked.map((x) => x.id), me.id, app)
-      }
-      const missing = gbp ? (now.body ? [] : ['the post copy'])
-        : ([['the article', now.content], ['the H1', now.h1], ['the meta title', now.metaTitle], ['the meta description', now.metaDescription], ['the URL slug', now.urlSlug]] as const).filter(([, v]) => !v?.trim()).map(([n]) => n)
-      if (missing.length) notSent = `Not sent to QA yet: it still needs ${missing.join(', ')}.`
-      else if (!had && !picked.length) {
-        if (status !== 'needs_image') { await moveItem(me, it.id, 'needs_image', via); status = 'needs_image' }
-        notSent = 'Not sent to QA: none of the photos in the client’s library have tags that match this one, so it’s at Needs image for the person to add one (or tag more photos) and send it on.'
-      } else {
-        try { const done = await submitItem(me, it.id, via); aiCheckSoon(done); status = done.status; sentTo = statusLabel(done.status, it.kind) }
-        catch (e) { if (!(e instanceof WorkflowError)) throw e; notSent = `Saved, but not sent to QA: ${e.message}` }
-      }
+      f2 = await finishFirstDraft(me, it.id, via, app)
+      if (f2.sent) aiCheckSoon(f2.sent)
+      status = f2.status
     }
+    const { picked, had, sentTo, notSent } = f2
     return {
       saved: fields, status: statusLabel(status, it.kind),
       ...(picked.length ? { images_added: picked.map((x) => ({ photo: x.name, matched_tags: x.tags, alt_text: x.alt ?? 'none yet: QA should add it' })) } : had ? { images: `It already had ${had} photo${had > 1 ? 's' : ''}, so none were added.` } : {}),

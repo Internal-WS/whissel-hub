@@ -7,6 +7,7 @@ export default async function SeoLayout({ children }: { children: React.ReactNod
   const nav: (NavItem | false)[] = [
     isSuperAdmin(me) && { href: '/seo/dashboard', label: 'Dashboard' },
     can(me, 'clients') && { href: '/seo', label: 'Clients', match: ['/seo', '/seo/clients', '/seo/items'] },
+    (can(me, 'calendar', 'edit') || can(me, 'calendar', 'signoff')) && { href: '/seo/plan', label: 'Plan' },
     can(me, 'writing') && { href: '/seo/writing', label: 'Content writing' },
     can(me, 'qa') && { href: '/seo/qa', label: 'Quality Assurance' },
     can(me, 'publishing') && { href: '/seo/publishing', label: 'Publishing' },

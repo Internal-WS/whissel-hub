@@ -9,37 +9,35 @@ import { PageHead } from '@/components/PageHead'
 import { MonthStep, StatusPill } from '@/components/seo'
 import { CopyText } from '@/components/CopyText'
 
-// Content writing: the month's planned keywords that have no article yet, with the two prompts the team pastes into
-// Claude (the brief skill, then the writing skill). Claude saves the article onto the deliverable through the hub's
-// connector (save_draft), which picks library photos by their tags and sends it to QA1. One with no matching photo
-// stays here at Needs image, under "Written by Claude", for the writer to add one and send on.
+// Content writing: the month's planned keywords that have no article yet. Approved ones are written by the Claude API
+// writer (src/lib/aiWriter.ts, approved on the Plan tab) and leave this list while they're queued; what it flagged or
+// couldn't write comes back here with its reason. For writing one by hand: the prompt the team pastes into Claude
+// (the writing skill, which writes the full piece); Claude saves the article through the hub's connector (save_draft), which
+// picks library photos by their tags and sends it to QA1. One with no matching photo stays here at Needs image, under
+// "Written by Claude", for the writer to add one and send on.
 const KINDS = SEO_KINDS.filter((k) => k !== 'gbp')
 const WRITING = ['planned', 'drafting', 'needs_image']
 
-type Row = { id: string; kind: string; status: string; keyword: string | null; title: string | null; intent: string | null; client: string; slug: string; website: string | null; contentTypes: (typeof clients.$inferSelect)['contentTypes']; size: number }
+type Row = { id: string; kind: string; status: string; keyword: string | null; title: string | null; intent: string | null; aiStatus: string | null; aiNote: string | null; client: string; slug: string; website: string | null; contentTypes: (typeof clients.$inferSelect)['contentTypes']; size: number }
 
 // blogs planned without a search intent
 const noIntent = (rows: Row[]) => rows.filter((r) => hasIntent(r.kind) && !r.intent).length
 
-function prompts(i: Row) {
+function prompt(i: Row) {
   const type = cap(typeOne(i, i.kind))
-  const one = [
-    `/quick-content-brief for this keyword:`,
+  return [
+    `/ai-content-creation write the full piece for this keyword:`,
     i.keyword || i.title || '',
     ...(hasIntent(i.kind) ? [`Intent: ${intentLabel(i.intent) ?? '[]'}`] : []), // blogs only, chosen when it was planned
     type,
     `Client: ${i.client}${i.website ? ` (${i.website})` : ''}`,
     '',
     'Note: check for cannibalization please. If cannibalization is detected, don’t proceed.',
-  ].join('\n')
-  const two = [
-    'Nice! Now using this content brief, kindly create the content using /ai-content-creation',
     '',
     'Note: Strictly follow all the instructions in the skill before delivering a final output.',
     '',
-    `When it’s done, save it to the Whissel Hub with the connector (save_draft) on deliverable ${i.id} (${i.client} · ${i.keyword || i.title}): the H1, the article, the meta title, the meta description and the URL slug. The hub then adds photos from the library and sends it to QA1: tell me which photos it added, or if it went to Needs image.`,
+    `When it’s done, save it to the Whissel Hub with the connector (save_draft) on deliverable ${i.id} (${i.client} · ${i.keyword || i.title}): the H1, the article, the meta title, the meta description and the URL slug, with the skill’s wrapper as team notes (add_note). The hub then adds photos from the library and sends it to QA1: tell me which photos it added, or if it went to Needs image.`,
   ].join('\n')
-  return { one, two }
 }
 
 export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: string } }) {
@@ -47,7 +45,7 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
   const m = toPeriod(sp.m) ?? thisMonth()
   const rows: Row[] = await db.select({
     id: contentItems.id, kind: contentItems.kind, status: contentItems.status, keyword: contentItems.keyword, title: contentItems.title, intent: contentItems.intent,
-    client: clients.name, slug: clients.slug, website: clients.website, contentTypes: clients.contentTypes,
+    aiStatus: contentItems.aiStatus, aiNote: contentItems.aiNote, client: clients.name, slug: clients.slug, website: clients.website, contentTypes: clients.contentTypes,
     size: sql<number>`length(coalesce(${contentItems.content}, ''))`.mapWith(Number),
   }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
     .where(and(eq(clients.active, true), eq(contentItems.period, m), inArray(contentItems.kind, KINDS), inArray(contentItems.status, WRITING)))
@@ -61,12 +59,14 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
   const via = new Map<string, string | null>()
   for (const e of lastEdit) if (!via.has(e.itemId)) via.set(e.itemId, e.via)
 
-  const toWrite = rows.filter((r) => r.size === 0 && r.status !== 'needs_image' && (r.keyword || r.title))
+  // queued for (or being written by) the Claude API writer: not for the team to write
+  const withClaude = rows.filter((r) => r.size === 0 && ['queued', 'writing'].includes(r.aiStatus ?? ''))
+  const toWrite = rows.filter((r) => r.size === 0 && r.status !== 'needs_image' && (r.keyword || r.title) && !withClaude.includes(r))
   const toCheck = written.filter((r) => via.get(r.id))
   const mq: Record<string, string> = m !== thisMonth() ? { m: m.slice(0, 7) } : {}
   const q = (x: Record<string, string>) => { const p = new URLSearchParams({ ...mq, ...x }); for (const [k, v] of [...p]) if (!v) p.delete(k); return `/seo/writing${p.size ? `?${p}` : ''}` }
-  const list = [...new Map([...toWrite, ...toCheck].map((r) => [r.slug, r.client])).entries()].map(([slug, client]) => ({
-    slug, client, write: toWrite.filter((r) => r.slug === slug), check: toCheck.filter((r) => r.slug === slug),
+  const list = [...new Map([...toWrite, ...toCheck, ...withClaude].map((r) => [r.slug, r.client])).entries()].map(([slug, client]) => ({
+    slug, client, write: toWrite.filter((r) => r.slug === slug), check: toCheck.filter((r) => r.slug === slug), claude: withClaude.filter((r) => r.slug === slug),
   }))
 
   // a writing session: one client, one keyword at a time (like a QA session)
@@ -76,7 +76,7 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
     const prev = items[at - 1], next = items[at + 1] ?? (at > 0 ? items[0] : undefined)
     const nextClient = list.find((x) => x.slug !== sp.c && x.write.length)
     const here = (id?: string) => q({ c: sp.c!, i: id ?? '' })
-    const p = i && prompts(i)
+    const p = i && prompt(i)
     return (
       <>
         <PageHead title={`${session?.client ?? 'Content writing'} - Content writing`}><MonthStep month={m} href={(x) => q({ c: sp.c!, ...(x === thisMonth() ? { m: '' } : { m: x.slice(0, 7) }) })} /></PageHead>
@@ -96,10 +96,17 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
               <span className="sm">{cap(typeOne(i, i.kind))}</span><StatusPill status={i.status} kind={i.kind} />
               <Link href={itemHref(i)} className="sm ml-auto text-orange-soft">Open the page →</Link>
             </div>
+            {['flagged', 'failed'].includes(i.aiStatus ?? '') && i.aiNote && (
+              <div className={`rounded-lg border border-line p-3 text-[13px] ${i.aiStatus === 'flagged' ? 'text-amber' : 'text-red'}`}>
+                <b>{i.aiStatus === 'flagged' ? 'Claude flagged this one and didn’t write it:' : 'Claude couldn’t write this one:'}</b>
+                <span className="block whitespace-pre-line">{i.aiNote}</span>
+                <span className="sm block">Write it by hand below, or send it back to Claude from the client’s <Link href={`/seo/clients/${i.slug}/plan?m=${m.slice(0, 7)}`} className="text-orange-soft">Plan tab</Link>.</span>
+              </div>
+            )}
             {hasIntent(i.kind) && (i.intent
               ? <span className="sm">Intent: {intentLabel(i.intent)} <span className="text-muted">· chosen with the client when it was planned</span></span>
-              : <span className="text-[13px] text-amber">No search intent was chosen when this was planned. Agree it with the client and set it on <Link href={itemHref(i)} className="text-orange-soft">the deliverable</Link> before copying step 1.</span>)}
-            {([['Step 1: the brief', 'Paste it in Claude, in the client’s project. Review the brief before step 2.', p.one], ['Step 2: the article', 'In the same chat, once the brief is reviewed. Claude saves the article, the hub adds photos and sends it to QA1.', p.two]] as const).map(([label, hint, text]) => (
+              : <span className="text-[13px] text-amber">No search intent was chosen when this was planned. Agree it with the client and set it on <Link href={itemHref(i)} className="text-orange-soft">the deliverable</Link> before copying the prompt.</span>)}
+            {([['The prompt', 'Paste it in Claude, in the client’s project. Claude writes the full piece and saves it, the hub adds photos and sends it to QA1.', p]] as const).map(([label, hint, text]) => (
               <div key={label} className="grid gap-2">
                 <div className="flex items-center justify-between gap-3"><div><b className="text-sm">{label}</b> <span className="sm">· {hint}</span></div><CopyText text={text} label="Copy prompt" /></div>
                 <pre className="m-0 whitespace-pre-wrap rounded-lg border border-line bg-[#141414] p-3 font-sans text-[13px] text-ink">{text}</pre>
@@ -121,17 +128,18 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
     <>
       <PageHead title="Content writing"><MonthStep month={m} href={(x) => q(x === thisMonth() ? {} : { m: x.slice(0, 7) })} /></PageHead>
       <p className="-mt-3 mb-5 max-w-3xl text-[13px] text-muted">
-        {monthLabel(m)}’s planned keywords with no article yet. Start a client to go through its keywords one at a time: paste step 1 in Claude, review the brief, then paste step 2 in the same chat.
-        Claude saves the article, the hub adds matching photos from the library and sends it to QA1. Anything without a matching photo waits below at Needs image.
+        {monthLabel(m)}’s planned keywords with no article yet. Keywords approved on a client’s Plan tab are written by Claude through the API and sent to QA1 on their own; the ones it flagged or couldn’t write come back here.
+        To write one by hand, start a client and go through its keywords one at a time: paste the prompt in Claude. Claude writes the full piece and saves it, the hub adds matching photos from the library and sends it to QA1. Anything without a matching photo waits below at Needs image.
       </p>
       {list.length === 0
         ? <div className="panel text-center text-muted">No keywords waiting to be written for {monthLabel(m)}. Plan them on a client’s Plan tab.</div>
         : <div className="panel overflow-x-auto p-0"><table className="table">
-          <thead><tr><th>Client</th><th>To write</th><th>Written by Claude, to check</th><th /></tr></thead>
+          <thead><tr><th>Client</th><th>To write</th><th>Claude is writing</th><th>Written by Claude, to check</th><th /></tr></thead>
           <tbody>{list.map((x) => (
             <tr key={x.slug}>
               <td className="font-semibold">{x.client}</td>
               <td>{x.write.length ? <span className="pill">{x.write.length}</span> : <span className="sm">—</span>}<span className="sm ml-2">{noIntent(x.write) ? `${noIntent(x.write)} blog${noIntent(x.write) > 1 ? 's' : ''} without intent` : ''}</span></td>
+              <td>{x.claude.length ? <span className="pill pill-blue">{x.claude.length}</span> : <span className="sm">—</span>}</td>
               <td>{x.check.length ? <span className="pill pill-orange">{x.check.length}</span> : <span className="sm">—</span>}</td>
               <td className="text-right"><Link href={q({ c: x.slug })} className={`btn btn-sm ${x.write.length ? 'btn-primary' : ''}`}>{x.write.length ? `▶ Start (${x.write.length})` : 'Open'}</Link></td>
             </tr>

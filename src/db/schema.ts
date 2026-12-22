@@ -191,13 +191,39 @@ export const contentItems = pgTable('content_items', {
   workflowId: uuid('workflow_id').references(() => workflows.id, { onDelete: 'set null' }),
   workflowVersion: integer('workflow_version'),
   stepId: uuid('step_id').references(() => workflowSteps.id, { onDelete: 'set null' }),
+  // the Claude API writer (src/lib/aiWriter.ts): a planned keyword the team approved for writing, and how far it got
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }), // the article is saved as this person
+  aiStatus: text('ai_status'), // null (not approved) | queued | writing | written | flagged | failed
+  aiNote: text('ai_note'), // why it was flagged or failed, for the team
+  aiForce: boolean('ai_force').notNull().default(false), // "Write anyway": the team overrode a cannibalization flag
   importKey: text('import_key'), // where the Google Sheets import found it, so a re-run updates instead of duplicating
   importedAt: timestamp('imported_at', { withTimezone: true }), // last time the sheets sync wrote it; updatedAt after this = edited in the hub
   createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('content_items_client').on(t.clientId, t.status), index('content_items_status').on(t.status), index('content_items_period').on(t.clientId, t.period),
-  uniqueIndex('content_items_import').on(t.clientId, t.importKey).where(sql`${t.importKey} is not null`)])
+  uniqueIndex('content_items_import').on(t.clientId, t.importKey).where(sql`${t.importKey} is not null`),
+  index('content_items_ai').on(t.aiStatus).where(sql`${t.aiStatus} is not null`)])
+
+// each time the Claude API writer worked on a keyword: what it used and cost, for the daily spending cap (AI_WRITER_DAILY_USD)
+export const aiRuns = pgTable('ai_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  itemId: uuid('item_id').notNull().references(() => contentItems.id, { onDelete: 'cascade' }),
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }), // who approved it
+  outcome: text('outcome').notNull().default('running'), // running | written | flagged | failed
+  model: text('model'),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+  cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+  webSearches: integer('web_searches').notNull().default(0),
+  costUsd: numeric('cost_usd', { precision: 10, scale: 4 }).notNull().default('0'),
+  note: text('note'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+}, (t) => [index('ai_runs_started').on(t.startedAt), index('ai_runs_item').on(t.itemId)])
 
 // what each QA reviewer ticks, per content type and QA step: 'qa1', 'qa2' (SEO), 'marketing' (Diego). Every box must be
 // ticked to pass. Super admins edit them in Agency Hub → Workflows.
@@ -269,9 +295,10 @@ export const itemEvents = pgTable('item_events', {
   id: uuid('id').primaryKey().defaultRandom(),
   itemId: uuid('item_id').notNull().references(() => contentItems.id, { onDelete: 'cascade' }),
   type: text('type').notNull(), // created | edited | note | image_added | image_removed | file_added | file_removed | live_url | workflow
+  // | ai_approved | ai_flagged | ai_failed (the Claude API writer, src/lib/aiWriter.ts)
   byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
   byName: text('by_name'), // when no person did it: 'Google Sheets import', 'Google Docs import'
-  via: text('via'), // the app someone used, through the hub's connector ('Claude', 'Grok'); null = in the hub itself
+  via: text('via'), // the app someone used: the hub's connector ('Claude', 'Grok') or the API writer ('Claude API'); null = in the hub itself
   fields: text('fields').array(), // edited: the fields that changed, by their labels
   note: text('note'), // a team note, or the detail (a file name, an address, a date)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
