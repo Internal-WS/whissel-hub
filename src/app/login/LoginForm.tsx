@@ -13,7 +13,7 @@ export function LoginForm({ next }: { next?: string | null }) {
       <label>Username or email<input name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={state.username} autoFocus maxLength={254} /></label>
       <label>Password<input name="password" type="password" required autoComplete="current-password" maxLength={800} /></label>
       <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
-      <p className="sm">Forgot your password? Ask a Whissel super admin to reset it.</p>
+      <p className="sm">Forgot your password? Please ask a Whissel super admin to reset it.</p>
     </form>
   )
 }
