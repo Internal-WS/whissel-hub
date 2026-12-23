@@ -24,8 +24,8 @@ import { markdownToDoc, sanitizeDoc, storedArticle } from './article'
 import { aiCheck, aiModel, aiReady } from './aiReview'
 import { changedFields, logEvent, logEvents } from './events'
 import { finishFirstDraft, toHub } from './firstDraft'
-import { apiKey, writerMissing, writingSkill } from './writerEnv'
-export { writerMissing }
+import { anthropicOptions, writerMissing } from './writerEnv'
+import { writingSkillRef } from './skills'
 
 // what the writer takes: SEO pages and blogs (GBP posts stay with the team), planned or started with no article yet
 export const WRITER_KINDS = SEO_KINDS.filter((k) => k !== 'gbp')
@@ -33,7 +33,9 @@ export const WRITER_FROM = ['planned', 'drafting']
 export const APP = 'Claude API'
 const VIA = `app:${APP}`
 
-export const writerReady = () => aiReady() && !!writingSkill()
+export const writerReady = async () => aiReady() && !!(await writingSkillRef())
+// what still stops the writer, for the Plan pages and the log (empty when it can run)
+export const writerProblems = async () => writerMissing(!!(await writingSkillRef()))
 export const dailyCap = () => { const n = Number(process.env.AI_WRITER_DAILY_USD); return Number.isFinite(n) && n > 0 ? n : 25 }
 const EVERY_MIN = () => { const n = Number(process.env.AI_WRITER_EVERY_MIN); return Number.isFinite(n) && n >= 1 ? n : 3 }
 const EFFORT = () => (['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.AI_WRITER_EFFORT ?? '') ? process.env.AI_WRITER_EFFORT : 'high') as 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -43,7 +45,7 @@ const MAX_RUNS = 3 // tries per keyword when the API itself is busy or down
 class Stop extends Error { constructor(msg: string, readonly outcome: 'flagged' | 'failed' = 'failed') { super(msg) } }
 
 let anthropic: Anthropic | null = null
-const api = () => (anthropic ??= new Anthropic({ apiKey: apiKey() }))
+const api = () => (anthropic ??= new Anthropic(anthropicOptions()))
 
 // ───────────────────────────── cost (an estimate from the usage the API reports; the Console has the real bill)
 // $ per million tokens. Anything else (a fallback model) is priced like Claude Opus 5, which costs more, so the cap holds.
@@ -144,17 +146,15 @@ const TOOLS: BetaToolUnion[] = [
   },
 ]
 
-type Chat = { messages: BetaMessageParam[]; container: string | null; tally: Tally }
-const skills = () => [
-  { type: 'custom' as const, skill_id: writingSkill(), version: 'latest' },
-]
+type Skill = { type: 'custom'; skill_id: string; version: string }
+type Chat = { messages: BetaMessageParam[]; container: string | null; tally: Tally; skill: Skill }
 
 // one turn: send, and keep resending while the API pauses a long turn (server tools); returns the last response
 async function turn(chat: Chat): Promise<BetaMessage> {
   for (let i = 0; i < 10; i++) {
     const res = await api().beta.messages.stream({
       model: aiModel(), max_tokens: 64000, system: SYSTEM, messages: chat.messages, tools: TOOLS,
-      container: chat.container ? { id: chat.container, skills: skills() } : { skills: skills() },
+      container: chat.container ? { id: chat.container, skills: [chat.skill] } : { skills: [chat.skill] },
       output_config: { effort: EFFORT() },
       cache_control: { type: 'ephemeral' }, // the history is resent on every step, so it's read from the cache
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', // if the model declines, the API tries another
@@ -225,7 +225,9 @@ async function prompt(it: Item, c: Client) {
 }
 
 async function writeOne(it: Item, me: Me, c: Client, tally: Tally): Promise<{ outcome: 'written' | 'flagged'; note: string | null }> {
-  const chat: Chat = { messages: [{ role: 'user', content: await prompt(it, c) }], container: null, tally }
+  const ref = await writingSkillRef()
+  if (!ref) throw new Stop('No writing skill is chosen. A super admin picks one in Agency Hub → Claude skills.')
+  const chat: Chat = { messages: [{ role: 'user', content: await prompt(it, c) }], container: null, tally, skill: { type: 'custom', skill_id: ref.skill_id, version: ref.version } }
   // the whole piece in one go (or a flag)
   let done = await settle(chat, await turn(chat))
   if (!done) {
@@ -279,6 +281,12 @@ async function tidy() {
     .where(and(eq(contentItems.aiStatus, 'queued'), or(sql`${contentItems.status} not in ('planned', 'drafting')`, sql`length(coalesce(${contentItems.content}, '')) > 0`)))
 }
 
+// the API's own reason, for the team (it never holds the key): ": This API key is not scoped to a workspace…"
+const apiReason = (e: InstanceType<typeof Anthropic.APIError>) => {
+  const m = (e.error as { error?: { message?: unknown } } | undefined)?.error?.message
+  return typeof m === 'string' && m.trim() ? `: ${m.trim().slice(0, 300)}` : ''
+}
+
 // take the next queued keyword, so no other run picks it up
 async function claim(): Promise<Item | null> {
   const next = db.select({ id: contentItems.id }).from(contentItems)
@@ -290,7 +298,7 @@ async function claim(): Promise<Item | null> {
 
 // write the next queued keyword, if there's one and today's spending allows it. Returns what happened, for the log.
 export async function writeNext(): Promise<string> {
-  if (!writerReady()) return 'not set up'
+  if (!(await writerReady())) return 'not set up'
   await tidy()
   const spent = await spentToday()
   if (spent >= dailyCap()) return `daily cap reached ($${spent.toFixed(2)} of $${dailyCap()})`
@@ -312,7 +320,7 @@ export async function writeNext(): Promise<string> {
     } else {
       console.error('[writer] writing failed', e)
       Sentry.captureException(e)
-      note = e instanceof Anthropic.APIError ? `The Claude API refused the request (${e.status ?? 'no status'}). A super admin can check the server log.` : 'Something went wrong while writing it. A super admin can check the server log.'
+      note = e instanceof Anthropic.APIError ? `The Claude API refused the request (${e.status ?? 'no status'})${apiReason(e)}. A super admin can check the server log.` : 'Something went wrong while writing it. A super admin can check the server log.'
     }
   }
   await db.update(aiRuns).set({
@@ -343,7 +351,8 @@ export function startWriter() {
       await db.update(contentItems).set({ aiStatus: 'failed', aiNote: 'Stopped part way: the hub restarted while Claude was writing it. Retry it.' }).where(eq(contentItems.aiStatus, 'writing'))
       await db.update(aiRuns).set({ outcome: 'failed', note: 'The hub restarted', finishedAt: new Date() }).where(eq(aiRuns.outcome, 'running'))
     } catch (e) { console.error('[writer] could not tidy up', e) }
-    console.log(`[writer] on: every ${EVERY_MIN()} min, up to $${dailyCap()} a day${writerReady() ? '' : ` (not set up, missing in .env: ${writerMissing().join(', ')})`}`)
+    const missing = await writerProblems().catch(() => ['(could not read the writing skill)'])
+    console.log(`[writer] on: every ${EVERY_MIN()} min, up to $${dailyCap()} a day${missing.length ? ` (not set up, still needed: ${missing.join(', ')})` : ''}`)
     setTimeout(tick, 30_000)
     setInterval(tick, EVERY_MIN() * 60_000)
   })()

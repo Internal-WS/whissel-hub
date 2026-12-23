@@ -6,7 +6,7 @@ import { clients, contentItems } from '@/db/schema'
 import { addMonths, cap, hasIntent, intentLabel, itemHref, monthLabel, statusLabel, thisMonth, toPeriod, typeOne } from '@/lib/seo'
 import { requirePage, can, homeFor } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
-import { WRITER_KINDS, dailyCap, spentToday, writerMissing, writerReady } from '@/lib/aiWriter'
+import { WRITER_KINDS, dailyCap, spentToday, writerProblems, writerReady } from '@/lib/aiWriter'
 import { approveAcross, cancelWriting, retryWriting } from '@/actions/aiWriter'
 import { IntentSelect } from '@/components/IntentSelect'
 import { PageHead } from '@/components/PageHead'
@@ -48,7 +48,7 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
   // a blog's intent can be changed here until Claude starts on it (the action checks Edit on blogs)
   const intentOpen = (r: Row) => hasIntent(r.kind) && !['writing', 'written'].includes(r.aiStatus ?? '')
   const boxes = [...new Set(rows.map((r) => r.clientId))].map((id) => ({ id, rows: rows.filter((r) => r.clientId === id) }))
-  const [spent, ready, missing] = [await spentToday(), writerReady(), writerMissing()]
+  const [spent, ready, missing] = [await spentToday(), await writerReady(), await writerProblems()]
 
   const href = (x: { m?: string; c?: string; s?: string }) => {
     const v = { m: m === addMonths(thisMonth(), 1) ? '' : m.slice(0, 7), c: sp.c ?? '', s: show === 'all' ? '' : show, ...x }
@@ -76,7 +76,7 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
         Every keyword planned for {monthLabel(m)}, client by client. Review them against the client’s strategy, tick the ones that are right and send them to Claude: it writes each one in full and sends it to QA1, saved as the person who sent it.
         Keywords are added on each client’s Plan tab. {ready ? `Today: about $${spent.toFixed(2)} of $${dailyCap()}.` : ''}
       </p>
-      {missing.length > 0 && <p className="mb-4 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so keywords sent to Claude wait in the queue. Missing in .env: {missing.join(', ')} (then restart the hub).</p>}
+      {missing.length > 0 && <p className="mb-4 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so keywords sent to Claude wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav className="chips" aria-label="Show">{SHOW.map(([k, label]) => (

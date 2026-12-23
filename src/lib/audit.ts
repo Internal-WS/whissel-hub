@@ -22,4 +22,6 @@ export const AUDIT_LABEL: Record<string, string> = {
   'user.delete': 'Deleted', 'user.access_add': 'Given portal access', 'user.access_role': 'Portal access changed', 'user.access_remove': 'Portal access removed', 'user.page_access': 'Page access changed',
   'workflow.owner': 'Changed who does a QA check', 'workflow.checklist': 'Changed a QA checklist',
   'app.connect': 'Connected an app', 'app.disconnect': 'Disconnected an app',
+  'skill.upload': 'Uploaded a Claude skill', 'skill.resend': 'Sent a Claude skill again', 'skill.version': 'Changed a Claude skill’s version',
+  'skill.use': 'Changed the writing skill', 'skill.link': 'Linked a Claude skill', 'skill.remove': 'Removed a Claude skill',
 }

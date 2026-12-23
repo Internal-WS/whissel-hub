@@ -169,6 +169,13 @@
       "when": 1797952451014,
       "tag": "0023_ai_writer",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798055737909,
+      "tag": "0024_ai_skills",
+      "breakpoints": true
     }
   ]
 }

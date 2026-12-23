@@ -225,6 +225,36 @@ export const aiRuns = pgTable('ai_runs', {
   finishedAt: timestamp('finished_at', { withTimezone: true }),
 }, (t) => [index('ai_runs_started').on(t.startedAt), index('ai_runs_item').on(t.itemId)])
 
+// The agency's Claude skills, kept in the hub (Agency Hub → Claude skills, super admins only) and sent to the Claude API
+// account the hub uses, which needs its own copy to run them. `use` = what the hub uses it for ('writing': the Claude API
+// writer, src/lib/aiWriter.ts); one skill per use. `currentVersionId` = the version the hub uses (going back = an older one).
+export const aiSkills = pgTable('ai_skills', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  anthropicId: text('anthropic_id').unique(), // skill_… once it's on the Claude API
+  use: text('use').unique(),
+  currentVersionId: uuid('current_version_id'),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export type SkillFile = { path: string; size: number; b64: string }
+// each upload of a skill's folder. `files` is null for a version that only exists on the Claude API (linked from the Console).
+export const aiSkillVersions = pgTable('ai_skill_versions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  skillId: uuid('skill_id').notNull().references(() => aiSkills.id, { onDelete: 'cascade' }),
+  number: integer('number').notNull(),
+  description: text('description'), // from SKILL.md's frontmatter
+  files: jsonb('files').$type<SkillFile[]>(),
+  fileCount: integer('file_count').notNull().default(0),
+  bytes: integer('bytes').notNull().default(0),
+  sha256: text('sha256'),
+  anthropicVersion: text('anthropic_version'), // the Claude API's id for this version, once sent
+  syncError: text('sync_error'), // why sending it to the Claude API failed (the API's own message)
+  uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('ai_skill_versions_number').on(t.skillId, t.number)])
+
 // what each QA reviewer ticks, per content type and QA step: 'qa1', 'qa2' (SEO), 'marketing' (Diego). Every box must be
 // ticked to pass. Super admins edit them in Agency Hub → Workflows.
 export const qaChecklists = pgTable('qa_checklists', {

@@ -29,25 +29,26 @@ GBP posts aren't written this way. Work QA or the client sent back is never touc
 ## Setting it up on the server
 
 1. In the Claude Console (platform.claude.com), make sure the account behind `ANTHROPIC_API_KEY` has billing set up.
-2. Upload the writing skill, which lives in this repo. On the server (or anywhere with the same `.env` key):
+2. In `.env` on the server:
    ```
-   pnpm ai:skills upload .claude/skills/ai-content-creation
-   ```
-   It prints an id. To update it later: `pnpm ai:skills upload .claude/skills/ai-content-creation --skill=<its id>`
-   (the writer always uses the latest version). `pnpm ai:skills list` shows what's uploaded.
-3. In `.env` on the server:
-   ```
+   ANTHROPIC_API_KEY=sk-ant-...
+   ANTHROPIC_WORKSPACE_ID=wrkspc_...   # only for a key made for the whole organization, not inside a workspace
    AI_WRITER=on
-   AI_SKILL_WRITING=<the writing skill's id>
-   AI_WRITER_DAILY_USD=25     # the most it may spend a day, Toronto time
+   AI_WRITER_DAILY_USD=25              # the most it may spend a day, Toronto time
    ```
    Optional: `AI_WRITER_EVERY_MIN` (default 3), `AI_WRITER_EFFORT` (default high), `AI_MODEL` (default claude-opus-5-5).
-   The values are read forgivingly (`src/lib/writerEnv.ts`): spaces and quotes are ignored, `AI_WRITER` takes on, true,
-   yes or 1, and the skill id is also found as `AI_SKILL_WRITER`. Until everything is there, the Plan pages name what's
-   missing in `.env`.
-4. `pnpm db:migrate` (migration 0023), then restart the hub. The log says `[writer] on: …`
-   (`journalctl -u whissel-hub -n 100`), and one line per keyword it writes.
+   The values are read forgivingly (`src/lib/writerEnv.ts`): spaces and quotes are ignored and `AI_WRITER` takes on,
+   true, yes or 1. Without the workspace id, an organization-wide key gets 400 "not scoped to a workspace".
+3. `pnpm db:migrate` (migrations 0023 and 0024), then restart the hub. The log says `[writer] on: …`.
+4. In **Agency Hub → Claude skills** (super admins): Test connection, then upload the skill's folder or .zip (the one
+   in this repo, `.claude/skills/ai-content-creation`, which saves to the hub; not the DOCX version) and click
+   **Use for writing**. Each upload is a new version, stored in the hub (`ai_skill_versions`) and sent to the Claude API
+   (`src/lib/skills.ts`); the writer uses the version in use ("latest", or an older one pinned with Use this version).
+   A skill already made in the Console can be linked by its `skill_…` id instead. Until a skill is chosen here, the
+   writer falls back to `AI_SKILL_WRITING` in `.env`. Skills belong to the workspace the key reaches.
+   `pnpm ai:skills list|upload` still works from the command line, but uploads made there aren't tracked on the page.
 5. Give the people who approve keywords Content calendar: Sign off (Agency Hub → Users → Page access).
+   Until everything is in place, the Plan pages say what's still needed.
 
 Leave `AI_WRITER` off on laptops: only the server that should spend runs it.
 

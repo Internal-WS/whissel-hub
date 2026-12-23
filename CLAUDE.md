@@ -15,7 +15,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
 - `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
 - `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
-- `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload the writing skills for the Claude API writer (`docs/ai-writer.md`).
+- `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload a skill from the command line (normally done in **Agency Hub → Claude skills**, `docs/ai-writer.md`).
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
 - Schema change: edit `src/db/schema.ts`, then `pnpm db:generate` (writes `drizzle/NNNN_*.sql`), then `pnpm db:migrate`. Commit the migration files.
 
@@ -58,7 +58,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   approved under "Write with Claude" on a client's Plan tab (`src/components/WriterPanel.tsx`, actions in
   `src/actions/aiWriter.ts`) by someone with Content calendar: Sign off wait at `content_items.ai_status = 'queued'`. A
   loop in the hub's own server (started from `src/instrumentation.ts` when `AI_WRITER=on`) writes one at a time with the
-  two uploaded skills (`pnpm ai:skills`), web search and the client's other deliverables for the cannibalization check,
+  writing skill chosen in **Agency Hub → Claude skills** (`src/app/agency/skills`, `src/lib/skills.ts`, migration 0024:
+  super admins upload a skill's folder or .zip, each upload a version stored in `ai_skill_versions` and sent to the Claude
+  API, choose the one for writing and its version; falls back to `AI_SKILL_WRITING`), web search and the client's other deliverables for the cannibalization check,
   as the person who approved it (`approved_by`), then `finishFirstDraft` (`src/lib/firstDraft.ts`, shared with the
   connector): library photos by tags, QA1, the AI check. Flagged (cannibalization) or failed ones come back with
   `ai_note` on the Plan tab and Content writing. Each run's tokens and estimated cost are in `ai_runs`; the day's
@@ -140,7 +142,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   both again before it saves. It only writes planned or drafting SEO deliverables (not GBP posts) with no article, saves
   only if nobody wrote it meanwhile, never touches work sent back by QA or the client, and stops (flagged) on
   cannibalization unless the team chose "Write anyway". It runs only where `AI_WRITER=on` and stops for the day at
-  `AI_WRITER_DAILY_USD`. The skill ids and API key live only in `.env`.
+  `AI_WRITER_DAILY_USD`. The API key (and workspace id) live only in `.env`; only super admins change the skills (Agency Hub → Claude skills, logged in `audit_log`).
 
 ## Style
 - Plain, short UI text in Canadian English. Times in America/Toronto.
