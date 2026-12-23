@@ -42,6 +42,9 @@ GBP posts aren't written this way. Work QA or the client sent back is never touc
    AI_WRITER_DAILY_USD=25     # the most it may spend a day, Toronto time
    ```
    Optional: `AI_WRITER_EVERY_MIN` (default 3), `AI_WRITER_EFFORT` (default high), `AI_MODEL` (default claude-opus-5-5).
+   The values are read forgivingly (`src/lib/writerEnv.ts`): spaces and quotes are ignored, `AI_WRITER` takes on, true,
+   yes or 1, and the skill id is also found as `AI_SKILL_WRITER`. Until everything is there, the Plan pages name what's
+   missing in `.env`.
 4. `pnpm db:migrate` (migration 0023), then restart the hub. The log says `[writer] on: …`
    (`journalctl -u whissel-hub -n 100`), and one line per keyword it writes.
 5. Give the people who approve keywords Content calendar: Sign off (Agency Hub → Users → Page access).

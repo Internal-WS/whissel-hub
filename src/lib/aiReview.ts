@@ -13,17 +13,18 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import * as schema from '../db/schema'
 import { aiReviews, clients, contentItems, strategyBriefs, strategySections } from '../db/schema'
 import { KIND_LABEL } from './format'
+import { apiKey } from './writerEnv'
 
 type Db = PostgresJsDatabase<typeof schema>
 type Item = typeof contentItems.$inferSelect
 
 export const aiModel = () => process.env.AI_MODEL || 'claude-opus-5-5'
-export const aiReady = () => !!process.env.ANTHROPIC_API_KEY
+export const aiReady = () => !!apiKey()
 // a problem worth showing as is (anything else is an API error, logged and shown as a short message)
 export class AiError extends Error {}
 
 let anthropic: Anthropic | null = null
-const api = () => (anthropic ??= new Anthropic())
+const api = () => (anthropic ??= new Anthropic({ apiKey: apiKey() }))
 // if the model declines, the API retries on a fallback model in the same call
 const fallback = () => ({ betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const })
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')

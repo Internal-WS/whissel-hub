@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, type clients } from '@/db/schema'
-import { WRITER_KINDS, dailyCap, spentToday, writerReady } from '@/lib/aiWriter'
+import { WRITER_KINDS, dailyCap, spentToday, writerMissing } from '@/lib/aiWriter'
 import { cap, hasIntent, intentLabel, itemHref, monthLabel, statusLabel, typeOne } from '@/lib/seo'
 import { approveForWriting, cancelWriting, retryWriting } from '@/actions/aiWriter'
 
@@ -17,7 +17,7 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
     .orderBy(contentItems.kind, contentItems.keyword))
     .filter((r) => (r.keyword || r.title) && (!(r.content ?? '').trim() || r.aiStatus))
   if (!rows.length) return null
-  const [spent, ready] = [await spentToday(), writerReady()]
+  const [spent, missing] = [await spentToday(), writerMissing()]
   const waiting = rows.filter((r) => !r.aiStatus && !(r.content ?? '').trim() && !(hasIntent(r.kind) && !r.intent))
   const at = [client.id, client.slug, month] as const
 
@@ -43,7 +43,7 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
         Approve each keyword once it’s agreed. Claude writes them one at a time in full with the agency’s writing skill, adds photos from the library and sends each to QA1, saved as the person who approved it.
         If it finds cannibalization it stops and the reason shows here. To write one yourself instead, use <Link href="/seo/writing" className="text-orange-soft">Content writing</Link>.
       </p>
-      {!ready && <p className="m-0 text-[13px] text-amber">The Claude API writer isn’t set up on this server yet, so approved keywords wait in the queue.</p>}
+      {missing.length > 0 && <p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Missing in .env: {missing.join(', ')} (then restart the hub).</p>}
       <form action={approveForWriting.bind(null, ...at)} className="grid gap-3">
         <div className="overflow-x-auto"><table className="table">
           <thead><tr>{canApprove && <th className="w-8" />}<th>Keyword</th><th>Type</th><th>State</th><th /></tr></thead>

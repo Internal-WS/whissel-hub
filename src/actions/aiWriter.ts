@@ -12,7 +12,7 @@ import { requireAccess, requireAgency, itemRights } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { PLAN_OPEN, cleanIntent, hasIntent, toPeriod } from '@/lib/seo'
 import { changedFields, logEvents } from '@/lib/events'
-import { APP, WRITER_FROM, WRITER_KINDS, writerReady } from '@/lib/aiWriter'
+import { APP, WRITER_FROM, WRITER_KINDS, writerMissing } from '@/lib/aiWriter'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const isId = (v: unknown): v is string => typeof v === 'string' && z.uuid().safeParse(v).success
@@ -46,7 +46,7 @@ export async function approveForWriting(clientId: string, slug: string, month: s
     noRights.length && `${plural(noRights.length, 'keyword')} need${noRights.length === 1 ? 's' : ''} Edit on that kind of deliverable, because the article is saved as you`,
   ].filter(Boolean).join('; ')
   if (!ok.length) go(to, 'err', left || 'Nothing to approve: those keywords are already queued, written or moved on.')
-  go(to, 'ok', `${plural(ok.length, 'keyword')} approved: Claude writes ${ok.length === 1 ? 'it' : 'them'} one at a time and sends ${ok.length === 1 ? 'it' : 'each'} to QA1.${left ? ` Not approved: ${left}.` : ''}${writerReady() ? '' : ' The Claude API writer isn’t set up on this server yet, so they wait in the queue.'}`)
+  go(to, 'ok', `${plural(ok.length, 'keyword')} approved: Claude writes ${ok.length === 1 ? 'it' : 'them'} one at a time and sends ${ok.length === 1 ? 'it' : 'each'} to QA1.${left ? ` Not approved: ${left}.` : ''}${writerMissing().length === 0 ? '' : ` The Claude API writer isn’t running on this server yet, so they wait in the queue (missing in .env: ${writerMissing().join(', ')}).`}`)
 }
 
 // take a queued keyword back before Claude starts on it
@@ -103,7 +103,7 @@ export async function approveAcross(month: string, from: string, fd: FormData) {
     noRights.length && `${plural(noRights.length, 'keyword')} need${noRights.length === 1 ? 's' : ''} Edit on that kind of deliverable, because the article is saved as you`,
   ].filter(Boolean).join('; ')
   if (!ok.length) go(to, 'err', left || 'Nothing to send: those keywords are already with Claude, written or moved on.')
-  go(to, 'ok', `${plural(ok.length, 'keyword')} sent to Claude: it writes them one at a time and sends each to QA1.${left ? ` Not sent: ${left}.` : ''}${writerReady() ? '' : ' The Claude API writer isn’t set up on this server yet, so they wait in the queue.'}`)
+  go(to, 'ok', `${plural(ok.length, 'keyword')} sent to Claude: it writes them one at a time and sends each to QA1.${left ? ` Not sent: ${left}.` : ''}${writerMissing().length === 0 ? '' : ` The Claude API writer isn’t running on this server yet, so they wait in the queue (missing in .env: ${writerMissing().join(', ')}).`}`)
 }
 
 // the Plan page in the header: a blog's search intent, from the dropdown on its row (Edit on blogs). Not while Claude is

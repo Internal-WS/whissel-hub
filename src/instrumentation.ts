@@ -5,7 +5,7 @@ import * as Sentry from '@sentry/nextjs'
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     await import('./sentry.server.config')
-    if (process.env.AI_WRITER === 'on') (await import('./lib/aiWriter')).startWriter()
+    if ((await import('./lib/writerEnv')).writerOn()) (await import('./lib/aiWriter')).startWriter()
   }
   if (process.env.NEXT_RUNTIME === 'edge') await import('./sentry.edge.config')
 }

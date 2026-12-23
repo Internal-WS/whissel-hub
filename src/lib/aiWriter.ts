@@ -24,6 +24,8 @@ import { markdownToDoc, sanitizeDoc, storedArticle } from './article'
 import { aiCheck, aiModel, aiReady } from './aiReview'
 import { changedFields, logEvent, logEvents } from './events'
 import { finishFirstDraft, toHub } from './firstDraft'
+import { apiKey, writerMissing, writingSkill } from './writerEnv'
+export { writerMissing }
 
 // what the writer takes: SEO pages and blogs (GBP posts stay with the team), planned or started with no article yet
 export const WRITER_KINDS = SEO_KINDS.filter((k) => k !== 'gbp')
@@ -31,7 +33,7 @@ export const WRITER_FROM = ['planned', 'drafting']
 export const APP = 'Claude API'
 const VIA = `app:${APP}`
 
-export const writerReady = () => aiReady() && !!process.env.AI_SKILL_WRITING
+export const writerReady = () => aiReady() && !!writingSkill()
 export const dailyCap = () => { const n = Number(process.env.AI_WRITER_DAILY_USD); return Number.isFinite(n) && n > 0 ? n : 25 }
 const EVERY_MIN = () => { const n = Number(process.env.AI_WRITER_EVERY_MIN); return Number.isFinite(n) && n >= 1 ? n : 3 }
 const EFFORT = () => (['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.AI_WRITER_EFFORT ?? '') ? process.env.AI_WRITER_EFFORT : 'high') as 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -41,7 +43,7 @@ const MAX_RUNS = 3 // tries per keyword when the API itself is busy or down
 class Stop extends Error { constructor(msg: string, readonly outcome: 'flagged' | 'failed' = 'failed') { super(msg) } }
 
 let anthropic: Anthropic | null = null
-const api = () => (anthropic ??= new Anthropic())
+const api = () => (anthropic ??= new Anthropic({ apiKey: apiKey() }))
 
 // ───────────────────────────── cost (an estimate from the usage the API reports; the Console has the real bill)
 // $ per million tokens. Anything else (a fallback model) is priced like Claude Opus 5, which costs more, so the cap holds.
@@ -144,7 +146,7 @@ const TOOLS: BetaToolUnion[] = [
 
 type Chat = { messages: BetaMessageParam[]; container: string | null; tally: Tally }
 const skills = () => [
-  { type: 'custom' as const, skill_id: process.env.AI_SKILL_WRITING!, version: 'latest' },
+  { type: 'custom' as const, skill_id: writingSkill(), version: 'latest' },
 ]
 
 // one turn: send, and keep resending while the API pauses a long turn (server tools); returns the last response
@@ -341,7 +343,7 @@ export function startWriter() {
       await db.update(contentItems).set({ aiStatus: 'failed', aiNote: 'Stopped part way: the hub restarted while Claude was writing it. Retry it.' }).where(eq(contentItems.aiStatus, 'writing'))
       await db.update(aiRuns).set({ outcome: 'failed', note: 'The hub restarted', finishedAt: new Date() }).where(eq(aiRuns.outcome, 'running'))
     } catch (e) { console.error('[writer] could not tidy up', e) }
-    console.log(`[writer] on: every ${EVERY_MIN()} min, up to $${dailyCap()} a day${writerReady() ? '' : ' (not set up: ANTHROPIC_API_KEY and AI_SKILL_WRITING are needed)'}`)
+    console.log(`[writer] on: every ${EVERY_MIN()} min, up to $${dailyCap()} a day${writerReady() ? '' : ` (not set up, missing in .env: ${writerMissing().join(', ')})`}`)
     setTimeout(tick, 30_000)
     setInterval(tick, EVERY_MIN() * 60_000)
   })()

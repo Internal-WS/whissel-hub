@@ -9,6 +9,7 @@ import 'dotenv/config'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import Anthropic, { toFile } from '@anthropic-ai/sdk'
+import { apiKey } from '../src/lib/writerEnv'
 
 const [cmd, folder] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
@@ -26,8 +27,8 @@ async function filesIn(dir: string, rel = ''): Promise<string[]> {
 }
 
 async function main() {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY isn’t in .env.')
-  const api = new Anthropic()
+  if (!apiKey()) throw new Error('ANTHROPIC_API_KEY isn’t in .env.')
+  const api = new Anthropic({ apiKey: apiKey() })
   if (cmd === 'list') {
     for await (const s of api.skills.list({ source: 'custom' })) console.log(`${s.id}  ${s.display_name ?? ''}  (latest version ${s.latest_version_id})`)
     return
