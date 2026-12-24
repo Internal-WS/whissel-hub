@@ -13,9 +13,10 @@ import { withFlash } from '@/lib/flash'
 import { PLAN_OPEN, cleanIntent, hasIntent, toPeriod } from '@/lib/seo'
 import { changedFields, logEvents } from '@/lib/events'
 import { APP, WRITER_FROM, WRITER_KINDS, writerProblems } from '@/lib/aiWriter'
+import { writerOn } from '@/lib/writerEnv'
 
 // added to the message when the writer can't run yet
-const waitNote = async () => { const m = await writerProblems(); return m.length ? ` The Claude API writer isn’t running on this server yet, so they wait in the queue (still needed: ${m.join(', ')}).` : '' }
+const waitNote = async () => { if (!writerOn()) return ' Claude picks them up from the writing queue through the connector.'; const m = await writerProblems(); return m.length ? ` The Claude API writer isn’t running on this server yet, so they wait in the queue (still needed: ${m.join(', ')}).` : '' }
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const isId = (v: unknown): v is string => typeof v === 'string' && z.uuid().safeParse(v).success

@@ -7,6 +7,7 @@ import { addMonths, cap, hasIntent, intentLabel, itemHref, monthLabel, statusLab
 import { requirePage, can, homeFor } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { WRITER_KINDS, dailyCap, spentToday, writerProblems, writerReady } from '@/lib/aiWriter'
+import { writerOn } from '@/lib/writerEnv'
 import { approveAcross, cancelWriting, retryWriting } from '@/actions/aiWriter'
 import { IntentSelect } from '@/components/IntentSelect'
 import { PageHead } from '@/components/PageHead'
@@ -76,7 +77,8 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
         Every keyword planned for {monthLabel(m)}, client by client. Review them against the client’s strategy, tick the ones that are right and send them to Claude: it writes each one in full and sends it to QA1, saved as the person who sent it.
         Keywords are added on each client’s Plan tab. {ready ? `Today: about $${spent.toFixed(2)} of $${dailyCap()}.` : ''}
       </p>
-      {missing.length > 0 && <p className="mb-4 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so keywords sent to Claude wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>}
+      {!writerOn() ? <p className="mb-4 text-[13px] text-muted">Approved keywords wait in the writing queue. Claude picks them up through the hub’s connector (list_queue), writes them with the agency’s skill and sends each to QA1; the Claude API writer is off on this server.</p>
+        : missing.length > 0 && (<p className="mb-4 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so keywords sent to Claude wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav className="chips" aria-label="Show">{SHOW.map(([k, label]) => (

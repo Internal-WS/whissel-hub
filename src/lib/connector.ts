@@ -10,7 +10,7 @@ import * as Sentry from '@sentry/nextjs'
 import { z } from 'zod'
 import { and, asc, desc, eq, ilike, inArray, max, or, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
-import { approvals, clients, contentImages, contentItems, qaReviews, type ContentType } from '@/db/schema'
+import { approvals, clients, contentImages, contentItems, qaReviews, users, type ContentType } from '@/db/schema'
 import { can, itemPage, itemRights, type Me } from './perm'
 import { PAGES } from './access'
 import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
@@ -20,6 +20,7 @@ import { WorkflowError, aiCheckSoon, moveItem } from './workflow'
 import { finishFirstDraft, toHub, type Finished } from './firstDraft'
 import { changedFields, fieldLabel, logEvent, logEvents } from './events'
 import { hubBase } from './oauth'
+import { WRITER_FROM, WRITER_KINDS } from './aiWriter'
 
 class Refused extends Error {}
 function no(msg: string): never { throw new Refused(msg) }
@@ -51,7 +52,8 @@ const id = z.string().max(64).describe('The deliverable’s id, from list_delive
 type ClientRow = { id: string; slug: string; name: string; website: string | null; contentTypes: ContentType[] }
 
 const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' SEO deliverables (blogs, service, location and other pages, GBP posts). You're working as the person who connected you, with their access.
-- Finding work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, brief, QA or client feedback and the current article.
+- The writing queue: list_queue gives every keyword the team approved for writing, across clients, oldest first. Write those in that order; if one has cannibalization or can't be written, call flag_keyword with the reason instead (it goes back to the team). Saving one with save_draft takes it out of the queue.
+- Finding other work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, brief, QA or client feedback and the current article.
 - Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Once a first draft has all of those, the hub adds photos from the client's own library (chosen by their tags) and sends it to QA1; if no photo matches, it goes to Needs image for the person. Work sent back by QA or the client isn't sent on: the person does that.
 - After it's live: save_live_url, and record_indexing once you've checked Google.
 - add_note leaves a team-only note in the deliverable's History; add_deliverables adds planned work to a month.
@@ -156,6 +158,63 @@ export function hubServer(me: Me, app: string) {
     }
   }))
 
+  server.registerTool('list_queue', {
+    title: 'List the writing queue',
+    description: 'Every keyword the team approved for writing (on a client’s Plan tab), across all clients, oldest approval first: id, client, website, type, month, keyword, search intent (blogs), working title, the team’s notes, who approved it, and whether the team said to write it anyway after a cannibalization flag. Only the ones you may write. Write each with the agency’s skill and save it with save_draft (that sends it to QA1 and takes it out of the queue), or call flag_keyword when it shouldn’t be written.',
+    inputSchema: {
+      client: z.string().max(100).optional().describe('Only this client (slug or name)'),
+      limit: z.number().int().min(1).max(100).optional().describe('How many, default 25'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('view')
+    const where: SQL[] = [eq(contentItems.aiStatus, 'queued'), inArray(contentItems.status, WRITER_FROM), inArray(contentItems.kind, WRITER_KINDS), eq(clients.active, true)]
+    if (a.client) where.push(eq(contentItems.clientId, (await clientBy(a.client)).id))
+    const rows = (await db.select({
+      it: { id: contentItems.id, kind: contentItems.kind, status: contentItems.status, period: contentItems.period, keyword: contentItems.keyword, title: contentItems.title,
+        intent: contentItems.intent, category: contentItems.category, body: contentItems.body, content: contentItems.content, approvedAt: contentItems.approvedAt, aiForce: contentItems.aiForce, aiNote: contentItems.aiNote },
+      client: { id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes },
+      by: { name: users.name, email: users.email },
+    }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId)).leftJoin(users, eq(users.id, contentItems.approvedBy))
+      .where(and(...where)).orderBy(asc(contentItems.approvedAt)).limit(500))
+      .filter((r) => !(r.it.content ?? '').trim() && itemRights(me, r.it.kind, r.it.status).edit)
+    const n = a.limit ?? 25
+    return {
+      count: rows.length, ...(rows.length > n ? { showing: n, more: 'Ask again after these are written, or narrow it by client.' } : {}),
+      can_save: can(me, 'connector', 'edit'),
+      queue: rows.slice(0, n).map(({ it, client, by }) => ({
+        id: it.id, client: client.name, client_slug: client.slug, website: client.website, type: typeName(client, it.kind), month: month(it.period),
+        keyword: it.keyword, ...(hasIntent(it.kind) ? { intent: intentLabel(it.intent) } : {}), ...(it.title && it.keyword ? { working_title: it.title } : {}),
+        ...(it.category ? { category: it.category } : {}), ...(it.body?.trim() ? { team_notes: it.body.trim() } : {}),
+        approved_by: personName(by?.email ? { name: by.name, email: by.email } : null) || null, approved_on: it.approvedAt ? isoDay(it.approvedAt) : null,
+        ...(it.aiForce ? { write_anyway: `The team wants it written despite a cannibalization flag${it.aiNote ? ` (“${it.aiNote}”)` : ''}: take a different angle, don’t flag it again.` } : {}),
+        link: link(it),
+      })),
+    }
+  }))
+
+  server.registerTool('flag_keyword', {
+    title: 'Hand a queued keyword back to the team',
+    description: 'For a keyword in the writing queue that shouldn’t be written as planned: cannibalization with the client’s existing pages or other deliverables, a keyword that doesn’t fit the client, or something the writing needs that can’t be found. Takes it out of the queue with your reason, which the team sees on the Plan tab and Content writing. Nothing else changes.',
+    inputSchema: {
+      id,
+      reason: z.string().min(3).max(4000).describe('What the problem is, in a few plain sentences, for the team'),
+      pages: z.array(z.string().max(500)).max(50).optional().describe('The overlapping pages or deliverables: URLs or keywords'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('edit')
+    const { it, client, rights } = await item(a.id)
+    if (!rights.edit) no(`Changing a ${typeName(client, it.kind).toLowerCase()} deliverable needs ${editNeed(it.kind)}. A super admin can change your Page access.`)
+    if (it.aiStatus !== 'queued') no('It isn’t in the writing queue (list_queue shows the ones that are).')
+    const note = [a.reason.trim(), ...(a.pages?.length ? [`Overlaps with: ${a.pages.join(', ')}`] : [])].join('\n').slice(0, 4500)
+    const [ok] = await db.update(contentItems).set({ aiStatus: 'flagged', aiNote: note, aiForce: false, updatedAt: new Date() })
+      .where(and(eq(contentItems.id, it.id), eq(contentItems.aiStatus, 'queued'))).returning({ id: contentItems.id })
+    if (!ok) no('It just left the queue, so nothing changed.')
+    await logEvent(db, { itemId: it.id, type: 'ai_flagged', byUser: me.id, via: app, note })
+    return { flagged: true, next: 'It’s back with the team, with your reason on the Plan tab. They can change the keyword or choose Write anyway, which puts it back in the queue.', link: link(it) }
+  }))
+
   server.registerTool('get_deliverable', {
     title: 'Get a deliverable',
     description: 'One deliverable in full: client, type, keyword, search intent (blogs), title, brief, the H1 and the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
@@ -173,6 +232,7 @@ export function hubServer(me: Me, app: string) {
     return {
       id: it.id, client: { name: client.name, slug: client.slug, website: client.website }, type: typeName(client, it.kind), month: month(it.period),
       status: statusLabel(it.status, it.kind), with_the_writer: writing,
+      ...(it.aiStatus === 'queued' ? { in_writing_queue: true, ...(it.aiForce ? { write_anyway: `The team checked it against the client’s other pages and wants it written anyway${it.aiNote ? ` (flagged before: “${it.aiNote}”)` : ''}: take an angle that doesn’t compete with them, and don’t flag it for cannibalization again.` } : {}) } : {}),
       ...(gbp ? { post_copy: it.body, button: it.cta, post_type: it.category } : {
         keyword: it.keyword, ...(hasIntent(it.kind) ? { intent: intentLabel(it.intent) } : {}), title: it.title, category: it.category, brief: it.body, h1: it.h1,
         article_markdown: it.content && headingsOut(it.content), article_words: words(it.content), meta_title: it.metaTitle, meta_description: it.metaDescription, url_slug: it.urlSlug,
@@ -296,6 +356,8 @@ export function hubServer(me: Me, app: string) {
     const [ok] = await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(and(eq(contentItems.id, it.id), inArray(contentItems.status, SUBMIT_FROM))).returning({ id: contentItems.id })
     if (!ok) no('It just moved on from the writer, so nothing was saved. Check it in the hub.')
     await logEvent(db, { itemId: it.id, type: 'edited', byUser: me.id, via: app, fields })
+    // an article saved on a keyword in the writing queue (or flagged or failed there) takes it out of the queue
+    if (f.content) await db.update(contentItems).set({ aiStatus: 'written', aiNote: null }).where(and(eq(contentItems.id, it.id), inArray(contentItems.aiStatus, ['queued', 'flagged', 'failed'])))
     let status = it.status
     if (status === 'planned') { await moveItem(me, it.id, 'drafting', via); status = 'drafting' }
 

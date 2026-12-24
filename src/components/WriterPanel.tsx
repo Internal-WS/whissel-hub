@@ -6,6 +6,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, type clients } from '@/db/schema'
 import { WRITER_KINDS, dailyCap, spentToday, writerProblems } from '@/lib/aiWriter'
+import { writerOn } from '@/lib/writerEnv'
 import { cap, hasIntent, intentLabel, itemHref, monthLabel, statusLabel, typeOne } from '@/lib/seo'
 import { approveForWriting, cancelWriting, retryWriting } from '@/actions/aiWriter'
 
@@ -43,7 +44,8 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
         Approve each keyword once it’s agreed. Claude writes them one at a time in full with the agency’s writing skill, adds photos from the library and sends each to QA1, saved as the person who approved it.
         If it finds cannibalization it stops and the reason shows here. To write one yourself instead, use <Link href="/seo/writing" className="text-orange-soft">Content writing</Link>.
       </p>
-      {missing.length > 0 && <p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>}
+      {!writerOn() ? <p className="m-0 text-[13px] text-muted">Approved keywords wait in the writing queue. Claude picks them up through the hub’s connector (list_queue), writes them with the agency’s skill and sends each to QA1; the Claude API writer is off on this server.</p>
+        : missing.length > 0 && (<p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
       <form action={approveForWriting.bind(null, ...at)} className="grid gap-3">
         <div className="overflow-x-auto"><table className="table">
           <thead><tr>{canApprove && <th className="w-8" />}<th>Keyword</th><th>Type</th><th>State</th><th /></tr></thead>

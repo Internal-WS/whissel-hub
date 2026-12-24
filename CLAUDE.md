@@ -81,6 +81,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   which turns a token into the person (`meById` in `perm.ts`). `src/lib/connector.ts`: the tools. What a bot saves is
   logged with `item_events.via` = the app and `status_log.via` = `app:Claude`, shown as "Name, using Claude". People
   disconnect on Your account; super admins on the person's Users page.
+  The writing queue (keywords approved on the Plan tab, `ai_status = 'queued'`) is open to the connector too:
+  `list_queue` lists it across clients, `flag_keyword` hands one back with a reason, and `save_draft` takes a saved one
+  out of it, so an agent on someone's Claude plan can work through it instead of the paid API writer.
 - `src/lib/access.ts`: page access. The pages, levels (none, view, edit, sign off, edit + sign off), presets, and
   `itemRights` (what someone may do to one deliverable). Plain module (no server-only), also used by scripts and the seed.
   Super admins set it in **Agency Hub → Users → Page access** (`users.page_access`).

@@ -63,6 +63,19 @@ Paste this into each bot's instructions (the Project's instructions in Claude, t
 > first. Once everything is saved, the hub adds photos from the client's library and sends it to QA1 by itself; tell me
 > if it says it's at Needs image instead (no photo's tags matched).
 
+For an agent that works through the writing queue on its own (the keywords approved on each client's Plan tab), use
+this instead, with the agency's ai-content-creation skill installed. Turn the Claude API writer off on the server
+(`AI_WRITER` unset) so the two don't race for the same keywords:
+
+> Work through the Whissel Hub writing queue with the Whissel Hub connector. Call list_queue and take the keywords
+> oldest first, one at a time. For each: read it with get_deliverable, then write it with /ai-content-creation,
+> strictly following the skill. If you find cannibalization with the client's site or the other deliverables, or the
+> keyword can't be written as planned, call flag_keyword with the reason and the overlapping pages, and move on. If it
+> says write_anyway, take an angle that doesn't compete and don't flag it again. Otherwise save it with save_draft:
+> h1, article_markdown (## sections, no title heading, no images), meta_title, meta_description and url_slug. The
+> hub adds library photos and sends it to QA1. The skill's wrapper (keywords, schema, entity summary, editor notes)
+> goes in add_note, never in the article. When list_queue is empty, stop.
+
 For bots that publish or check indexing, add:
 
 > Once it's live, save the address with save_live_url. After checking Google, record it with record_indexing.
@@ -74,9 +87,11 @@ For bots that publish or check indexing, add:
 |---|---|
 | `list_clients` | The active clients and their deliverable types; also says who it's signed in as and whether it can save |
 | `list_deliverables` | A client's deliverables, filtered by month, type, stage (to write, in QA, with the client, approved, live) or a word |
+| `list_queue` | The writing queue: every keyword approved for writing, across clients, oldest first, with the client, type, intent, the team's notes and any "write anyway" note. Only the ones the person may write |
+| `flag_keyword` | Hands a queued keyword back to the team with a reason (cannibalization, doesn't fit): it leaves the queue and the reason shows on the Plan tab |
 | `get_deliverable` | One deliverable: keyword, title, brief, the H1 and the article (Markdown), meta fields, QA and client feedback, live URL |
 | `add_deliverables` | Adds planned deliverables to a month, one per keyword; keywords the client already has are skipped |
-| `save_draft` | Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting. Once a first draft has every field, it gets library photos by their tags and goes to QA1 (or Needs image when no photo matches); `send_to_qa: false` keeps it with the writer |
+| `save_draft` | Saving an article on a queued keyword takes it out of the queue. Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting. Once a first draft has every field, it gets library photos by their tags and goes to QA1 (or Needs image when no photo matches); `send_to_qa: false` keeps it with the writer |
 | `save_live_url` | Saves the live address once it's approved, and can mark it published |
 | `record_indexing` | Records whether Google has indexed the page, with a note on what was checked |
 | `add_note` | A team-only note in the deliverable's History |
