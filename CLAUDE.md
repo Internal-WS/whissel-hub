@@ -66,7 +66,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   `ai_note` on the Plan tab and Content writing. Each run's tokens and estimated cost are in `ai_runs`; the day's
   spend is capped by `AI_WRITER_DAILY_USD`.
 - Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's planned SEO keywords
-  with no article yet (minus the ones queued for the API writer; flagged and failed ones show Claude's reason), each
+  with no article yet (minus the ones queued for the API writer while `AI_WRITER=on`; with it off, every keyword is here and the Plan pages have no Send to Claude; flagged and failed ones show Claude's reason), each
   with the one prompt the team pastes into Claude (`/ai-content-creation`, which writes the full piece; the skill
   lives in `.claude/skills`). Claude saves the article on the deliverable through the connector
   (`save_draft`), which also picks library photos by their tags and sends it to QA1. One with no matching photo stays

@@ -8,10 +8,11 @@ import { requirePage } from '@/lib/perm'
 import { PageHead } from '@/components/PageHead'
 import { MonthStep, StatusPill } from '@/components/seo'
 import { CopyText } from '@/components/CopyText'
+import { writerOn } from '@/lib/writerEnv'
 
-// Content writing: the month's planned keywords that have no article yet. Approved ones are written by the Claude API
-// writer (src/lib/aiWriter.ts, approved on the Plan tab) and leave this list while they're queued; what it flagged or
-// couldn't write comes back here with its reason. For writing one by hand: the prompt the team pastes into Claude
+// Content writing: the month's planned keywords that have no article yet. While the Claude API writer is on
+// (AI_WRITER=on), approved ones are written by it (src/lib/aiWriter.ts, approved on the Plan tab) and leave this list while
+// they're queued; what it flagged or couldn't write comes back here with its reason. With it off, every keyword is here. For writing one by hand: the prompt the team pastes into Claude
 // (the writing skill, which writes the full piece); Claude saves the article through the hub's connector (save_draft), which
 // picks library photos by their tags and sends it to QA1. One with no matching photo stays here at Needs image, under
 // "Written by Claude", for the writer to add one and send on.
@@ -59,8 +60,9 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
   const via = new Map<string, string | null>()
   for (const e of lastEdit) if (!via.has(e.itemId)) via.set(e.itemId, e.via)
 
-  // queued for (or being written by) the Claude API writer: not for the team to write
-  const withClaude = rows.filter((r) => r.size === 0 && ['queued', 'writing'].includes(r.aiStatus ?? ''))
+  // queued for (or being written by) the Claude API writer: not for the team to write. With the writer off, they're written here.
+  const api = writerOn()
+  const withClaude = api ? rows.filter((r) => r.size === 0 && ['queued', 'writing'].includes(r.aiStatus ?? '')) : []
   const toWrite = rows.filter((r) => r.size === 0 && r.status !== 'needs_image' && (r.keyword || r.title) && !withClaude.includes(r))
   const toCheck = written.filter((r) => via.get(r.id))
   const mq: Record<string, string> = m !== thisMonth() ? { m: m.slice(0, 7) } : {}
@@ -128,18 +130,18 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
     <>
       <PageHead title="Content writing"><MonthStep month={m} href={(x) => q(x === thisMonth() ? {} : { m: x.slice(0, 7) })} /></PageHead>
       <p className="-mt-3 mb-5 max-w-3xl text-[13px] text-muted">
-        {monthLabel(m)}’s planned keywords with no article yet. Keywords approved on a client’s Plan tab are written by Claude through the API and sent to QA1 on their own; the ones it flagged or couldn’t write come back here.
-        To write one by hand, start a client and go through its keywords one at a time: paste the prompt in Claude. Claude writes the full piece and saves it, the hub adds matching photos from the library and sends it to QA1. Anything without a matching photo waits below at Needs image.
+        {monthLabel(m)}’s planned keywords with no article yet.{api ? ' Keywords approved on a client’s Plan tab are written by Claude through the API and sent to QA1 on their own; the ones it flagged or couldn’t write come back here.' : ''}
+        Start a client and go through its keywords one at a time: copy the prompt and paste it in Claude. Claude writes the full piece and saves it, the hub adds matching photos from the library and sends it to QA1. Anything without a matching photo waits below at Needs image.
       </p>
       {list.length === 0
         ? <div className="panel text-center text-muted">No keywords waiting to be written for {monthLabel(m)}. Plan them on a client’s Plan tab.</div>
         : <div className="panel overflow-x-auto p-0"><table className="table">
-          <thead><tr><th>Client</th><th>To write</th><th>Claude is writing</th><th>Written by Claude, to check</th><th /></tr></thead>
+          <thead><tr><th>Client</th><th>To write</th>{api && <th>Claude is writing</th>}<th>Written by Claude, to check</th><th /></tr></thead>
           <tbody>{list.map((x) => (
             <tr key={x.slug}>
               <td className="font-semibold">{x.client}</td>
               <td>{x.write.length ? <span className="pill">{x.write.length}</span> : <span className="sm">—</span>}<span className="sm ml-2">{noIntent(x.write) ? `${noIntent(x.write)} blog${noIntent(x.write) > 1 ? 's' : ''} without intent` : ''}</span></td>
-              <td>{x.claude.length ? <span className="pill pill-blue">{x.claude.length}</span> : <span className="sm">—</span>}</td>
+              {api && <td>{x.claude.length ? <span className="pill pill-blue">{x.claude.length}</span> : <span className="sm">—</span>}</td>}
               <td>{x.check.length ? <span className="pill pill-orange">{x.check.length}</span> : <span className="sm">—</span>}</td>
               <td className="text-right"><Link href={q({ c: x.slug })} className={`btn btn-sm ${x.write.length ? 'btn-primary' : ''}`}>{x.write.length ? `▶ Start (${x.write.length})` : 'Open'}</Link></td>
             </tr>

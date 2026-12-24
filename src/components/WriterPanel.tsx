@@ -13,6 +13,8 @@ import { approveForWriting, cancelWriting, retryWriting } from '@/actions/aiWrit
 type Client = Pick<typeof clients.$inferSelect, 'id' | 'slug' | 'contentTypes'>
 
 export async function WriterPanel({ client, month, canApprove }: { client: Client; month: string; canApprove: boolean }) {
+  // with the Claude API writer off, keywords are written from Content writing (copy the prompt into Claude)
+  if (!writerOn()) return null
   const rows = (await db.select().from(contentItems).where(and(eq(contentItems.clientId, client.id), eq(contentItems.period, month),
     inArray(contentItems.kind, WRITER_KINDS), inArray(contentItems.status, ['planned', 'drafting', 'needs_image'])))
     .orderBy(contentItems.kind, contentItems.keyword))
@@ -44,8 +46,7 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
         Approve each keyword once it’s agreed. Claude writes them one at a time in full with the agency’s writing skill, adds photos from the library and sends each to QA1, saved as the person who approved it.
         If it finds cannibalization it stops and the reason shows here. To write one yourself instead, use <Link href="/seo/writing" className="text-orange-soft">Content writing</Link>.
       </p>
-      {!writerOn() ? <p className="m-0 text-[13px] text-muted">Approved keywords wait in the writing queue. Claude picks them up through the hub’s connector (list_queue), writes them with the agency’s skill and sends each to QA1; the Claude API writer is off on this server.</p>
-        : missing.length > 0 && (<p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
+      {missing.length > 0 && (<p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
       <form action={approveForWriting.bind(null, ...at)} className="grid gap-3">
         <div className="overflow-x-auto"><table className="table">
           <thead><tr>{canApprove && <th className="w-8" />}<th>Keyword</th><th>Type</th><th>State</th><th /></tr></thead>

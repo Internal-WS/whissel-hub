@@ -19,6 +19,7 @@ import { AutoSubmit } from '@/components/Buttons'
 // Claude API writer (Content calendar: Sign off). Keywords are added on each client's Plan tab (src/views/Plan.tsx);
 // what Claude flags or can't write shows here with its reason, and on Content writing.
 const SHOW = [['all', 'All'], ['waiting', 'Waiting for review'], ['claude', 'With Claude'], ['written', 'Written'], ['stuck', 'Flagged or couldn’t write']] as const
+const SHOW_OFF = ['all', 'waiting', 'written'] // with the API writer off
 type Show = (typeof SHOW)[number][0]
 
 export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: string } }) {
@@ -26,6 +27,7 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
   const approves = can(me, 'calendar', 'signoff')
   if (!approves && !can(me, 'calendar', 'edit')) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
   const m = toPeriod(sp.m) ?? addMonths(thisMonth(), 1)
+  const api = writerOn()
   const show: Show = SHOW.some(([k]) => k === sp.s) ? (sp.s as Show) : 'all'
 
   const all = (await db.select({
@@ -39,7 +41,7 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
 
   const empty = (r: Row) => !(r.content ?? '').trim()
   const noIntent = (r: Row) => hasIntent(r.kind) && !r.intent
-  const group = (r: Row): Show => (['queued', 'writing'].includes(r.aiStatus ?? '') ? 'claude' : r.aiStatus === 'written' ? 'written' : ['flagged', 'failed'].includes(r.aiStatus ?? '') ? 'stuck' : 'waiting')
+  const group = (r: Row): Show => (!api && r.aiStatus === 'queued' ? 'waiting' : ['queued', 'writing'].includes(r.aiStatus ?? '') ? 'claude' : r.aiStatus === 'written' ? 'written' : ['flagged', 'failed'].includes(r.aiStatus ?? '') ? 'stuck' : 'waiting')
   const clientList = [...new Map(all.map((r) => [r.slug, r.client])).entries()]
   const shownCount = (slug: string) => all.filter((r) => r.slug === slug && (show === 'all' || group(r) === show)).length
   const inClient = all.filter((r) => !sp.c || r.slug === sp.c)
@@ -50,6 +52,8 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
   const intentOpen = (r: Row) => hasIntent(r.kind) && !['writing', 'written'].includes(r.aiStatus ?? '')
   const boxes = [...new Set(rows.map((r) => r.clientId))].map((id) => ({ id, rows: rows.filter((r) => r.clientId === id) }))
   const [spent, ready, missing] = [await spentToday(), await writerReady(), await writerProblems()]
+  // with the Claude API writer off there's nothing to send: the keywords are written from Content writing
+  const sends = approves && api
 
   const href = (x: { m?: string; c?: string; s?: string }) => {
     const v = { m: m === addMonths(thisMonth(), 1) ? '' : m.slice(0, 7), c: sp.c ?? '', s: show === 'all' ? '' : show, ...x }
@@ -61,7 +65,7 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
   const state = (r: Row) => {
     const note = r.aiNote && <span className="sm block whitespace-pre-line">{r.aiNote}</span>
     switch (r.aiStatus) {
-      case 'queued': return <span className="pill pill-blue">Queued</span>
+      case 'queued': return api ? <span className="pill pill-blue">Queued</span> : <Link href={`/seo/writing?c=${r.slug}`} className="sm text-orange-soft">On Content writing</Link>
       case 'writing': return <span className="pill pill-orange">Claude is writing it</span>
       case 'written': return <span className="grid gap-1"><span className="pill pill-green w-fit">Written · {statusLabel(r.status, r.kind)}</span>{note}</span>
       case 'flagged': return <span className="grid gap-1"><span className="pill pill-amber w-fit">Flagged by Claude</span>{note}</span>
@@ -74,14 +78,15 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
     <>
       <PageHead title="Plan"><MonthStep month={m} href={(x) => href({ m: x === addMonths(thisMonth(), 1) ? '' : x.slice(0, 7) })} /></PageHead>
       <p className="-mt-3 mb-4 max-w-3xl text-[13px] text-muted">
-        Every keyword planned for {monthLabel(m)}, client by client. Review them against the client’s strategy, tick the ones that are right and send them to Claude: it writes each one in full and sends it to QA1, saved as the person who sent it.
-        Keywords are added on each client’s Plan tab. {ready ? `Today: about $${spent.toFixed(2)} of $${dailyCap()}.` : ''}
+        Every keyword planned for {monthLabel(m)}, client by client. {api
+          ? <>Review them against the client’s strategy, tick the ones that are right and send them to Claude: it writes each one in full and sends it to QA1, saved as the person who sent it.</>
+          : <>Review them against the client’s strategy and set each blog’s search intent, then write them on <Link href="/seo/writing" className="text-orange-soft">Content writing</Link>: copy each keyword’s prompt into Claude.</>}
+        {' '}Keywords are added on each client’s Plan tab. {api && ready ? `Today: about $${spent.toFixed(2)} of $${dailyCap()}.` : ''}
       </p>
-      {!writerOn() ? <p className="mb-4 text-[13px] text-muted">Approved keywords wait in the writing queue. Claude picks them up through the hub’s connector (list_queue), writes them with the agency’s skill and sends each to QA1; the Claude API writer is off on this server.</p>
-        : missing.length > 0 && (<p className="mb-4 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so keywords sent to Claude wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
+      {api && missing.length > 0 && (<p className="mb-4 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so keywords sent to Claude wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <nav className="chips" aria-label="Show">{SHOW.map(([k, label]) => (
+        <nav className="chips" aria-label="Show">{SHOW.filter(([k]) => api || SHOW_OFF.includes(k)).map(([k, label]) => (
           <Link key={k} href={href({ s: k === 'all' ? '' : k })} aria-current={show === k ? 'page' : undefined}>{label}<b>{k === 'all' ? inClient.length : inClient.filter((r) => group(r) === k).length}</b></Link>
         ))}</nav>
         {clientList.length > 1 && (
@@ -111,24 +116,24 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
                     <ClientLogo client={{ name: c.client, logoUrl: c.logoUrl, website: c.website }} size={30} />
                     <b className="font-display text-[22px] font-normal">{c.client}</b><span className="pill">{box.rows.length}</span>
                     <span className="ml-auto flex flex-wrap items-center gap-2">
-                      {approves && open.length > 0 && <button name="all" value={box.id} className="btn btn-sm">Send all {open.length} waiting to Claude</button>}
+                      {sends && open.length > 0 && <button name="all" value={box.id} className="btn btn-sm">Send all {open.length} waiting to Claude</button>}
                       <Link href={`/seo/clients/${c.slug}/plan?m=${m.slice(0, 7)}`} className="btn btn-sm btn-ghost">Open plan</Link>
                     </span>
                   </div>
                   <div className="overflow-x-auto p-1.5"><table className="table min-w-[900px] table-fixed text-[13px]">
                     {/* the same fixed widths in every client's box, so the columns line up down the page; Keyword takes the rest */}
-                    <colgroup>{approves && <col className="w-11" />}<col /><col className="w-[110px]" /><col className="w-[190px]" /><col className="w-[220px]" /><col className="w-[200px]" /></colgroup>
-                    <thead><tr>{approves && <th />}<th>Keyword</th><th>Type</th><th>Search intent</th><th>State</th><th /></tr></thead>
+                    <colgroup>{sends && <col className="w-11" />}<col /><col className="w-[110px]" /><col className="w-[190px]" /><col className="w-[220px]" /><col className="w-[200px]" /></colgroup>
+                    <thead><tr>{sends && <th />}<th>Keyword</th><th>Type</th><th>Search intent</th><th>State</th><th /></tr></thead>
                     <tbody>{box.rows.map((r) => {
                       const at = [r.clientId, r.slug, m] as const
                       return (
                         <tr key={r.id}>
-                          {approves && <td>{isWaiting(r) && <input type="checkbox" name="ids" value={r.id} aria-label={`Send ${r.keyword || r.title} to Claude`} />}</td>}
+                          {sends && <td>{isWaiting(r) && <input type="checkbox" name="ids" value={r.id} aria-label={`Send ${r.keyword || r.title} to Claude`} />}</td>}
                           <td className="break-words"><Link href={itemHref(r)} className="font-semibold">{r.keyword || r.title}</Link></td>
                           <td className="sm">{cap(typeOne(r, r.kind))}</td>
                           <td className="sm">{!hasIntent(r.kind) ? '—' : intentOpen(r) ? <IntentSelect id={r.id} value={r.intent} label={r.keyword || r.title || ''} /> : intentLabel(r.intent) ?? '—'}</td>
                           <td className="break-words">{state(r)}</td>
-                          <td className="text-right whitespace-nowrap">{approves && (
+                          <td className="text-right whitespace-nowrap">{sends && (
                             r.aiStatus === 'queued' ? <button formAction={cancelWriting.bind(null, ...at, r.id, here)} className="btn btn-sm btn-ghost">Take back</button>
                             : r.aiStatus === 'flagged' ? <><button formAction={retryWriting.bind(null, ...at, r.id, true, here)} className="btn btn-sm">Write anyway</button> <button formAction={retryWriting.bind(null, ...at, r.id, false, here)} className="btn btn-sm btn-ghost">Check again</button></>
                             : r.aiStatus === 'failed' ? <button formAction={retryWriting.bind(null, ...at, r.id, false, here)} className="btn btn-sm">Retry</button> : null
@@ -139,13 +144,13 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
                   </table></div>
                 </section>
               ) })}
-            {approves && waiting.length > 0 && (
+            {sends && waiting.length > 0 && (
               <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap gap-2 bg-bg px-1 py-3">
                 <button className="btn btn-primary btn-sm">Send the ticked ones to Claude</button>
                 <button name="all" value="1" className="btn btn-sm">Send all {waiting.length} waiting to Claude</button>
               </div>
             )}
-            {!approves && <p className="sm m-0">Sending keywords to Claude needs Content calendar: Sign off. A super admin can change your Page access.</p>}
+            {api && !approves && <p className="sm m-0">Sending keywords to Claude needs Content calendar: Sign off. A super admin can change your Page access.</p>}
           </form>
         )}
     </>
