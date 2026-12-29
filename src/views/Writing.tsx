@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, contentItems, itemEvents } from '@/db/schema'
 import { SEO_KINDS } from '@/lib/format'
-import { cap, hasIntent, intentLabel, itemHref, monthLabel, thisMonth, toPeriod, typeOne } from '@/lib/seo'
+import { STATUSES, STATUS_PILL, cap, hasIntent, intentLabel, itemHref, monthLabel, statusLabel, thisMonth, toPeriod, typeOne } from '@/lib/seo'
 import { requirePage } from '@/lib/perm'
 import { PageHead } from '@/components/PageHead'
 import { MonthStep, StatusPill } from '@/components/seo'
@@ -151,25 +151,30 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
       : r.aiStatus === 'writing' ? <span className="pill pill-orange">Claude is writing it</span>
       : r.aiStatus === 'flagged' ? <span className="pill pill-amber">Flagged by Claude</span>
       : r.aiStatus === 'failed' ? <span className="pill pill-red">Couldn’t write it</span>
-      : r.status === 'planned' ? <span className="sm">In review</span> : null
+      : r.aiStatus === 'written' ? <span className="sm">Written by Claude</span>
+      : r.status === 'planned' ? <span className="sm">In review</span> : <span className="sm">—</span>
     return (
       <>
         {head}
         {byClient.length === 0
           ? <div className="panel text-center text-muted">Nothing planned for {monthLabel(m)} yet.</div>
           : <div className="grid gap-3">{byClient.map((x) => {
-            const sent = x.rows.filter((r) => ['queued', 'writing'].includes(r.aiStatus ?? '')).length
-            const stuck = x.rows.filter((r) => ['flagged', 'failed'].includes(r.aiStatus ?? '')).length
-            const done = x.rows.filter((r) => !WRITING.includes(r.status)).length
+            // where the client's month stands: before writing (review, sent, Claude), then each workflow status that has work in it
+            const pre = (r: (typeof items)[number]) => r.status === 'planned' ? (r.aiStatus === 'queued' ? 'sent' : r.aiStatus === 'writing' ? 'claude' : ['flagged', 'failed'].includes(r.aiStatus ?? '') ? 'stuck' : 'review') : null
+            const tally: [string, string, number][] = [
+              ['In review', '', x.rows.filter((r) => pre(r) === 'review').length],
+              ['Sent for writing', 'pill-blue', x.rows.filter((r) => pre(r) === 'sent').length],
+              ['Claude is writing', 'pill-orange', x.rows.filter((r) => pre(r) === 'claude').length],
+              ['Flagged or failed', 'pill-amber', x.rows.filter((r) => pre(r) === 'stuck').length],
+              ...STATUSES.filter((st) => st !== 'planned').map((st): [string, string, number] => [statusLabel(st), STATUS_PILL[st] ?? '', x.rows.filter((r) => r.status === st).length]),
+            ]
             return (
               <details key={x.slug} className="panel p-0">
                 <summary className="flex cursor-pointer flex-wrap items-center gap-3 px-5 py-3">
                   <b className="font-display text-[20px] font-normal">{x.client}</b>
                   <span className="pill">{x.rows.length}</span>
-                  <span className="sm ml-auto flex flex-wrap gap-3">
-                    {sent > 0 && <span>{sent} sent for writing</span>}
-                    {stuck > 0 && <span className="text-amber">{stuck} flagged or failed</span>}
-                    <span>{done} past writing</span>
+                  <span className="ml-auto flex flex-wrap justify-end gap-1.5">
+                    {tally.filter(([, , n]) => n > 0).map(([label, cls, n]) => <span key={label} className={`pill ${cls}`}>{label} · {n}</span>)}
                   </span>
                 </summary>
                 <div className="overflow-x-auto border-t border-line p-1.5"><table className="table text-[13px]">

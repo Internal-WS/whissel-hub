@@ -9,9 +9,9 @@ export function IntentSelect({ id, value, label }: { id: string; value: string |
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [pending, start] = useTransition()
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="grid justify-items-start gap-0.5">
       <select value={v} disabled={pending} aria-label={`Search intent for ${label}`}
-        className={`w-auto min-h-0 py-1 text-[13px] ${v ? '' : 'border-amber text-amber'}`}
+        className={`w-full max-w-[170px] min-h-0 py-1 text-[13px] ${v ? '' : 'border-amber text-amber'}`}
         onChange={(e) => {
           const before = v, next = e.target.value
           setV(next); setMsg(null)

@@ -120,16 +120,16 @@ export async function PlanOverview({ sp }: { sp: { m?: string; c?: string; s?: s
                   </div>
                   <div className="overflow-x-auto p-1.5"><table className="table min-w-[900px] table-fixed text-[13px]">
                     {/* the same fixed widths in every client's box, so the columns line up down the page; Keyword takes the rest */}
-                    <colgroup>{sends && <col className="w-11" />}<col /><col className="w-[110px]" /><col className="w-[190px]" /><col className="w-[220px]" /><col className="w-[200px]" /></colgroup>
-                    <thead><tr>{sends && <th />}<th>Keyword</th><th>Type</th><th>Search intent</th><th>State</th><th /></tr></thead>
+                    <colgroup>{sends && <col className="w-12" />}<col /><col className="w-[130px]" /><col className="w-[200px]" /><col className="w-[180px]" /><col className="w-[200px]" /></colgroup>
+                    <thead><tr>{sends && <th className="text-center" />}<th>Keyword</th><th>Type</th><th>Search intent</th><th>State</th><th /></tr></thead>
                     <tbody>{box.rows.map((r) => {
                       const at = [r.clientId, r.slug, m] as const
                       return (
                         <tr key={r.id}>
-                          {sends && <td>{isWaiting(r) && <input type="checkbox" name="ids" value={r.id} aria-label={`Send ${r.keyword || r.title} for writing`} />}</td>}
+                          {sends && <td className="text-center">{isWaiting(r) && <input type="checkbox" name="ids" value={r.id} aria-label={`Send ${r.keyword || r.title} for writing`} />}</td>}
                           <td className="break-words">{kwOpen(r) ? <KeywordInput id={r.id} value={r.keyword || r.title || ''} /> : <Link href={itemHref(r)} className="font-semibold">{r.keyword || r.title}</Link>}</td>
                           <td className="sm">{cap(typeOne(r, r.kind))}</td>
-                          <td className="sm">{!hasIntent(r.kind) ? '—' : intentOpen(r) ? <IntentSelect id={r.id} value={r.intent} label={r.keyword || r.title || ''} /> : intentLabel(r.intent) ?? '—'}</td>
+                          <td className="sm whitespace-normal">{!hasIntent(r.kind) ? '—' : intentOpen(r) ? <IntentSelect id={r.id} value={r.intent} label={r.keyword || r.title || ''} /> : intentLabel(r.intent) ?? '—'}</td>
                           <td className="break-words">{state(r)}</td>
                           <td className="text-right whitespace-nowrap">{sends && (
                             r.aiStatus === 'queued' ? <button formAction={cancelWriting.bind(null, ...at, r.id, here)} className="btn btn-sm btn-ghost">Take back</button>

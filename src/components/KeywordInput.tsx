@@ -21,10 +21,10 @@ export function KeywordInput({ id, value }: { id: string; value: string }) {
   return (
     <span className="grid gap-0.5">
       <input value={v} disabled={pending} aria-label="Keyword" maxLength={200}
-        className="min-h-0 w-full border-transparent bg-transparent px-1.5 py-1 font-semibold hover:border-line focus:border-line"
+        className="-mx-2 min-h-0 w-[calc(100%+1rem)] border-transparent bg-transparent px-2 py-1 font-semibold hover:border-line focus:border-line"
         onChange={(e) => setV(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setV(saved); e.currentTarget.blur() } }} />
-      {pending ? <span className="sm px-1.5">Saving…</span> : msg && <span className={`px-1.5 text-xs ${msg.ok ? 'text-green' : 'text-red'}`}>{msg.text}</span>}
+      {pending ? <span className="sm">Saving…</span> : msg && <span className={`text-xs ${msg.ok ? 'text-green' : 'text-red'}`}>{msg.text}</span>}
     </span>
   )
 }
