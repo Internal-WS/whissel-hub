@@ -68,7 +68,8 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's planned SEO keywords
   with no article yet (minus the ones queued for the API writer while `AI_WRITER=on`; with it off, only the ones sent for writing from the Plan page, where keywords are reviewed, typed over in their row (`saveKeyword`, before writing starts) and moved back to review in one go (`backToReview`); flagged and failed ones show Claude's reason), each
   with the one prompt the team pastes into Claude (`/ai-content-creation`, which writes the full piece; the skill
-  lives in `.claude/skills`). Claude saves the article on the deliverable through the connector
+  lives in `.claude/skills`). The prompt is built when the page loads by `writingPrompt` (`src/lib/writingPrompt.ts`, plain
+  module), which the connector's `get_deliverable` also uses for `writing_prompt` (`list_queue` only says `has_writing_prompt`). Claude saves the article on the deliverable through the connector
   (`save_draft`), which also picks library photos by their tags and sends it to QA1. One with no matching photo stays
   on the page at Needs image (listed under "Written by Claude") for the writer to add one and send it on.
   Search intent is `content_items.intent` (migration 0022), blogs only: chosen with the client when the keywords are

@@ -68,8 +68,8 @@ this instead, with the agency's ai-content-creation skill installed. Turn the Cl
 (`AI_WRITER` unset) so the two don't race for the same keywords:
 
 > Work through the Whissel Hub writing queue with the Whissel Hub connector. Call list_queue and take the keywords
-> oldest first, one at a time. For each: read it with get_deliverable, then write it with /ai-content-creation,
-> strictly following the skill. If you find cannibalization with the client's site or the other deliverables, or the
+> oldest first, one at a time. For each: read it with get_deliverable and follow its writing_prompt (if it's null, say
+> so in a note on the item with add_note), writing it with /ai-content-creation, strictly following the skill. If you find cannibalization with the client's site or the other deliverables, or the
 > keyword can't be written as planned, call flag_keyword with the reason and the overlapping pages, and move on. If it
 > says write_anyway, take an angle that doesn't compete and don't flag it again. Otherwise save it with save_draft:
 > h1, article_markdown (## sections, no title heading, no images), meta_title, meta_description and url_slug. The
@@ -87,9 +87,9 @@ For bots that publish or check indexing, add:
 |---|---|
 | `list_clients` | The active clients and their deliverable types; also says who it's signed in as and whether it can save |
 | `list_deliverables` | A client's deliverables, filtered by month, type, stage (to write, in QA, with the client, approved, live) or a word |
-| `list_queue` | The writing queue: every keyword approved for writing, across clients, oldest first, with the client, type, intent, the team's notes and any "write anyway" note. Only the ones the person may write |
+| `list_queue` | The writing queue: every keyword approved for writing, across clients, oldest first, with the client, type, intent, the team's notes, any "write anyway" note and `has_writing_prompt`. Only the ones the person may write |
 | `flag_keyword` | Hands a queued keyword back to the team with a reason (cannibalization, doesn't fit): it leaves the queue and the reason shows on the Plan tab |
-| `get_deliverable` | One deliverable: keyword, title, brief, the H1 and the article (Markdown), meta fields, QA and client feedback, live URL |
+| `get_deliverable` | One deliverable: keyword, title, `writing_prompt` (the Content writing page's prompt, filled in, from the same function, `src/lib/writingPrompt.ts`; null with `writing_prompt_note` when there's none, as for GBP posts), brief, the H1 and the article (Markdown), meta fields, QA and client feedback, live URL |
 | `add_deliverables` | Adds planned deliverables to a month, one per keyword; keywords the client already has are skipped |
 | `save_draft` | Saving an article on a queued keyword takes it out of the queue. Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting. Once a first draft has every field, it gets library photos by their tags and goes to QA1 (or Needs image when no photo matches); `send_to_qa: false` keeps it with the writer |
 | `save_live_url` | Saves the live address once it's approved, and can mark it published |

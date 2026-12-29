@@ -9,10 +9,11 @@ import { PageHead } from '@/components/PageHead'
 import { MonthStep, StatusPill } from '@/components/seo'
 import { CopyText } from '@/components/CopyText'
 import { writerOn } from '@/lib/writerEnv'
+import { writingPrompt } from '@/lib/writingPrompt'
 
 // Content writing: the month's planned keywords that have no article yet. While the Claude API writer is on
 // (AI_WRITER=on), approved ones are written by it (src/lib/aiWriter.ts, approved on the Plan tab) and leave this list while
-// they're queued; what it flagged or couldn't write comes back here with its reason. With it off, only keywords sent for writing from the Plan page are here (they're in the connector's queue too). For writing one by hand: the prompt the team pastes into Claude
+// they're queued; what it flagged or couldn't write comes back here with its reason. With it off, only keywords sent for writing from the Plan page are here (they're in the connector's queue too). For writing one by hand: the prompt the team pastes into Claude (writingPrompt, src/lib/writingPrompt.ts, shared with the connector)
 // (the writing skill, which writes the full piece); Claude saves the article through the hub's connector (save_draft), which
 // picks library photos by their tags and sends it to QA1. One with no matching photo stays here at Needs image, under
 // "Written by Claude", for the writer to add one and send on.
@@ -23,23 +24,6 @@ type Row = { id: string; kind: string; status: string; keyword: string | null; t
 
 // blogs planned without a search intent
 const noIntent = (rows: Row[]) => rows.filter((r) => hasIntent(r.kind) && !r.intent).length
-
-function prompt(i: Row) {
-  const type = cap(typeOne(i, i.kind))
-  return [
-    `/ai-content-creation write the full piece for this keyword:`,
-    i.keyword || i.title || '',
-    ...(hasIntent(i.kind) ? [`Intent: ${intentLabel(i.intent) ?? '[]'}`] : []), // blogs only, chosen when it was planned
-    type,
-    `Client: ${i.client}${i.website ? ` (${i.website})` : ''}`,
-    '',
-    'Note: check for cannibalization please. If cannibalization is detected, don’t proceed.',
-    '',
-    'Note: Strictly follow all the instructions in the skill before delivering a final output.',
-    '',
-    `When it’s done, save it to the Whissel Hub with the connector (save_draft) on deliverable ${i.id} (${i.client} · ${i.keyword || i.title}): the H1, the article, the meta title, the meta description and the URL slug, with the skill’s wrapper as team notes (add_note). The hub then adds photos from the library and sends it to QA1: tell me which photos it added, or if it went to Needs image.`,
-  ].join('\n')
-}
 
 export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: string; v?: string } }) {
   await requirePage('writing')
@@ -80,7 +64,7 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
     const prev = items[at - 1], next = items[at + 1] ?? (at > 0 ? items[0] : undefined)
     const nextClient = list.find((x) => x.slug !== sp.c && x.write.length)
     const here = (id?: string) => q({ c: sp.c!, i: id ?? '' })
-    const p = i && prompt(i)
+    const p = i && writingPrompt(i).prompt  // the same text the connector gives as writing_prompt
     return (
       <>
         <PageHead title={`${session?.client ?? 'Content writing'} - Content writing`}><MonthStep month={m} href={(x) => q({ c: sp.c!, ...(x === thisMonth() ? { m: '' } : { m: x.slice(0, 7) }) })} /></PageHead>

@@ -21,6 +21,7 @@ import { finishFirstDraft, toHub, type Finished } from './firstDraft'
 import { changedFields, fieldLabel, logEvent, logEvents } from './events'
 import { hubBase } from './oauth'
 import { WRITER_FROM, WRITER_KINDS } from './aiWriter'
+import { writingPrompt, type PromptItem } from './writingPrompt'
 
 class Refused extends Error {}
 function no(msg: string): never { throw new Refused(msg) }
@@ -50,10 +51,13 @@ const isoDay = (d: Date) => d.toISOString().slice(0, 10)
 const id = z.string().max(64).describe('The deliverable’s id, from list_deliverables')
 
 type ClientRow = { id: string; slug: string; name: string; website: string | null; contentTypes: ContentType[] }
+// the Content writing page's prompt for a deliverable (src/lib/writingPrompt.ts: the same function the page uses)
+const promptFor = (it: Omit<PromptItem, 'client' | 'website' | 'contentTypes'>, c: Pick<ClientRow, 'name' | 'website' | 'contentTypes'>) =>
+  writingPrompt({ id: it.id, kind: it.kind, keyword: it.keyword, title: it.title, intent: it.intent, client: c.name, website: c.website, contentTypes: c.contentTypes })
 
 const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' SEO deliverables (blogs, service, location and other pages, GBP posts). You're working as the person who connected you, with their access.
-- The writing queue: list_queue gives every keyword the team approved for writing, across clients, oldest first. Write those in that order; if one has cannibalization or can't be written, call flag_keyword with the reason instead (it goes back to the team). Saving one with save_draft takes it out of the queue.
-- Finding other work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, brief, QA or client feedback and the current article.
+- The writing queue: list_queue gives every keyword the team approved for writing, across clients, oldest first. Write those in that order. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item. If one has cannibalization or can't be written, call flag_keyword with the reason instead (it goes back to the team). Saving one with save_draft takes it out of the queue.
+- Finding other work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, the writing prompt, brief, QA or client feedback and the current article.
 - Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Once a first draft has all of those, the hub adds photos from the client's own library (chosen by their tags) and sends it to QA1; if no photo matches, it goes to Needs image for the person. Work sent back by QA or the client isn't sent on: the person does that.
 - After it's live: save_live_url, and record_indexing once you've checked Google.
 - add_note leaves a team-only note in the deliverable's History; add_deliverables adds planned work to a month.
@@ -160,7 +164,7 @@ export function hubServer(me: Me, app: string) {
 
   server.registerTool('list_queue', {
     title: 'List the writing queue',
-    description: 'Every keyword the team approved for writing (on a client’s Plan tab), across all clients, oldest approval first: id, client, website, type, month, keyword, search intent (blogs), working title, the team’s notes, who approved it, and whether the team said to write it anyway after a cannibalization flag. Only the ones you may write. Write each with the agency’s skill and save it with save_draft (that sends it to QA1 and takes it out of the queue), or call flag_keyword when it shouldn’t be written.',
+    description: 'Every keyword the team approved for writing (on a client’s Plan tab), across all clients, oldest approval first: id, client, website, type, month, keyword, search intent (blogs), working title, the team’s notes, who approved it, and whether the team said to write it anyway after a cannibalization flag. Only the ones you may write; has_writing_prompt says whether get_deliverable has a writing prompt for it. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item. Write each with the agency’s skill and save it with save_draft (that sends it to QA1 and takes it out of the queue), or call flag_keyword when it shouldn’t be written.',
     inputSchema: {
       client: z.string().max(100).optional().describe('Only this client (slug or name)'),
       limit: z.number().int().min(1).max(100).optional().describe('How many, default 25'),
@@ -188,6 +192,7 @@ export function hubServer(me: Me, app: string) {
         ...(it.category ? { category: it.category } : {}), ...(it.body?.trim() ? { team_notes: it.body.trim() } : {}),
         approved_by: personName(by?.email ? { name: by.name, email: by.email } : null) || null, approved_on: it.approvedAt ? isoDay(it.approvedAt) : null,
         ...(it.aiForce ? { write_anyway: `The team wants it written despite a cannibalization flag${it.aiNote ? ` (“${it.aiNote}”)` : ''}: take a different angle, don’t flag it again.` } : {}),
+        has_writing_prompt: promptFor(it, client).prompt !== null,
         link: link(it),
       })),
     }
@@ -217,7 +222,7 @@ export function hubServer(me: Me, app: string) {
 
   server.registerTool('get_deliverable', {
     title: 'Get a deliverable',
-    description: 'One deliverable in full: client, type, keyword, search intent (blogs), title, brief, the H1 and the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it.',
+    description: 'One deliverable in full: client, type, keyword, search intent (blogs), title, writing_prompt (the prompt the Content writing page shows for it, filled in; null with writing_prompt_note saying why when it has none), brief (the team’s notes), the H1 and the current article as Markdown (## sections) with its meta title, meta description and URL slug (GBP posts: the post copy), status, QA and client feedback when it was sent back, live URL, and what you can save on it. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item.',
     inputSchema: { id },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, (a) => run(async () => {
@@ -229,10 +234,12 @@ export function hubServer(me: Me, app: string) {
       db.select({ n: sql<number>`count(*)::int` }).from(contentImages).where(eq(contentImages.itemId, it.id)),
     ])
     const gbp = it.kind === 'gbp', saves = can(me, 'connector', 'edit'), writing = SUBMIT_FROM.includes(it.status)
+    const wp = promptFor(it, client)
     return {
       id: it.id, client: { name: client.name, slug: client.slug, website: client.website }, type: typeName(client, it.kind), month: month(it.period),
       status: statusLabel(it.status, it.kind), with_the_writer: writing,
       ...(it.aiStatus === 'queued' ? { in_writing_queue: true, ...(it.aiForce ? { write_anyway: `The team checked it against the client’s other pages and wants it written anyway${it.aiNote ? ` (flagged before: “${it.aiNote}”)` : ''}: take an angle that doesn’t compete with them, and don’t flag it for cannibalization again.` } : {}) } : {}),
+      writing_prompt: wp.prompt, writing_prompt_note: wp.note,
       ...(gbp ? { post_copy: it.body, button: it.cta, post_type: it.category } : {
         keyword: it.keyword, ...(hasIntent(it.kind) ? { intent: intentLabel(it.intent) } : {}), title: it.title, category: it.category, brief: it.body, h1: it.h1,
         article_markdown: it.content && headingsOut(it.content), article_words: words(it.content), meta_title: it.metaTitle, meta_description: it.metaDescription, url_slug: it.urlSlug,
