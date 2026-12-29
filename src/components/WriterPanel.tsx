@@ -13,8 +13,6 @@ import { approveForWriting, cancelWriting, retryWriting } from '@/actions/aiWrit
 type Client = Pick<typeof clients.$inferSelect, 'id' | 'slug' | 'contentTypes'>
 
 export async function WriterPanel({ client, month, canApprove }: { client: Client; month: string; canApprove: boolean }) {
-  // with the Claude API writer off, keywords are written from Content writing (copy the prompt into Claude)
-  if (!writerOn()) return null
   const rows = (await db.select().from(contentItems).where(and(eq(contentItems.clientId, client.id), eq(contentItems.period, month),
     inArray(contentItems.kind, WRITER_KINDS), inArray(contentItems.status, ['planned', 'drafting', 'needs_image'])))
     .orderBy(contentItems.kind, contentItems.keyword))
@@ -27,7 +25,7 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
   const state = (r: (typeof rows)[number]) => {
     const note = r.aiNote && <span className="sm block whitespace-pre-line">{r.aiNote}</span>
     switch (r.aiStatus) {
-      case 'queued': return <span className="pill pill-blue">Queued</span>
+      case 'queued': return <span className="pill pill-blue">Sent for writing</span>
       case 'writing': return <span className="pill pill-orange">Claude is writing it</span>
       case 'written': return <span className="grid gap-1"><span className="pill pill-green w-fit">Written · {statusLabel(r.status, r.kind)}</span>{note}</span>
       case 'flagged': return <span className="grid gap-1"><span className="pill pill-amber w-fit">Flagged by Claude</span>{note}</span>
@@ -39,14 +37,10 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
   return (
     <section className="panel mt-8 grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="m-0 text-[22px]">Write with Claude <span className="sm">· {monthLabel(month)}</span></h3>
-        <span className="sm">Today: about ${spent.toFixed(2)} of ${dailyCap()}</span>
+        <h3 className="m-0 text-[22px]">Send for writing <span className="sm">· {monthLabel(month)}</span></h3>
+        {writerOn() && <span className="sm">Today: about ${spent.toFixed(2)} of ${dailyCap()}</span>}
       </div>
-      <p className="sm m-0 max-w-3xl">
-        Approve each keyword once it’s agreed. Claude writes them one at a time in full with the agency’s writing skill, adds photos from the library and sends each to QA1, saved as the person who approved it.
-        If it finds cannibalization it stops and the reason shows here. To write one yourself instead, use <Link href="/seo/writing" className="text-orange-soft">Content writing</Link>.
-      </p>
-      {missing.length > 0 && (<p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
+      {writerOn() && missing.length > 0 && (<p className="m-0 text-[13px] text-amber">The Claude API writer isn’t running on this server yet, so approved keywords wait in the queue. Still needed: {missing.join(', ')}. Settings in .env need a restart of the hub.</p>)}
       <form action={approveForWriting.bind(null, ...at)} className="grid gap-3">
         <div className="overflow-x-auto"><table className="table">
           <thead><tr>{canApprove && <th className="w-8" />}<th>Keyword</th><th>Type</th><th>State</th><th /></tr></thead>
@@ -54,7 +48,7 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
             const open = canApprove && !r.aiStatus && !(r.content ?? '').trim() && !(hasIntent(r.kind) && !r.intent)
             return (
               <tr key={r.id}>
-                {canApprove && <td>{open && <input type="checkbox" name="ids" value={r.id} aria-label={`Approve ${r.keyword || r.title}`} />}</td>}
+                {canApprove && <td>{open && <input type="checkbox" name="ids" value={r.id} aria-label={`Send for writing: ${r.keyword || r.title}`} />}</td>}
                 <td><Link href={itemHref(r)} className="font-semibold">{r.keyword || r.title}</Link>{hasIntent(r.kind) && r.intent && <span className="sm block">{intentLabel(r.intent)}</span>}</td>
                 <td className="sm">{cap(typeOne(client, r.kind))}</td>
                 <td className="max-w-md">{state(r)}</td>
@@ -69,11 +63,11 @@ export async function WriterPanel({ client, month, canApprove }: { client: Clien
         </table></div>
         {canApprove && waiting.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary btn-sm">Approve the ticked ones</button>
-            <button name="all" value="1" className="btn btn-sm">Approve all {waiting.length} waiting</button>
+            <button className="btn btn-primary btn-sm">Send the ticked ones for writing</button>
+            <button name="all" value="1" className="btn btn-sm">Send all {waiting.length} for writing</button>
           </div>
         )}
-        {!canApprove && <p className="sm m-0">Approving keywords needs Content calendar: Sign off. A super admin can change your Page access.</p>}
+        {!canApprove && <p className="sm m-0">Sending keywords for writing needs Content calendar: Sign off. A super admin can change your Page access.</p>}
       </form>
     </section>
   )

@@ -351,6 +351,7 @@ export function hubServer(me: Me, app: string) {
     if (a.post_copy !== undefined) f.body = text(a.post_copy)
     if (a.button !== undefined) f.cta = text(a.button)
     if (!gbp && !(f.keyword !== undefined ? f.keyword : it.keyword) && !(f.title !== undefined ? f.title : it.title)) no('It needs a keyword or a title.')
+    if (it.status === 'planned' && hasIntent(it.kind) && !it.intent) no('This blog has no search intent yet, and a blog can’t leave planning without one. Ask the team to choose it in the hub (the Plan page), then save again.')
     const fields = changedFields(it.kind, it, f)
     if (!fields.length) return { saved: [], note: 'Nothing changed.', link: link(it) }
     const [ok] = await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(and(eq(contentItems.id, it.id), inArray(contentItems.status, SUBMIT_FROM))).returning({ id: contentItems.id })

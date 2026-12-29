@@ -10,6 +10,7 @@ import { db } from '@/db'
 import { contentItems, clients, statusLog, qaReviews, approvals, comments, qaChecklists, users } from '@/db/schema'
 import type { Me } from './perm'
 import { isMkt } from './format'
+import { hasIntent } from './seo'
 import { aiCheck, aiReady, itemText, lastAiReview, reviewHash } from './aiReview'
 import { STAFF_MOVES, SUBMIT_FROM, personName } from './seo'
 import { itemRights, canMove, PUBLISH_MOVES } from './access'
@@ -65,12 +66,18 @@ export async function writersOf(itemIds: string[], all: Flow[]) {
   return out
 }
 
+// a blog leaves planning only once its search intent is chosen (it's agreed with the client when it's planned)
+const needsIntent = (it: { status: string; kind: string; intent: string | null }) => {
+  if (it.status === 'planned' && hasIntent(it.kind) && !it.intent) no('Choose its search intent first: a blog can’t leave planning without one.')
+}
+
 // a team member moving an item by hand (start drafting, needs an image, pull back, mark published…).
 // `via` is 'app:Claude' (or another app) when it comes through the connector, so the History says so.
 export async function moveItem(me: Me, id: string, to: string, via = 'team') {
   if (!me.agencyRole) no('Only the team can do that.')
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
+    if (to !== 'planned') needsIntent(it)
     if (!STAFF_MOVES[it.status]?.some(([s]) => s === to)) no(`It can’t go from “${it.status.replace('_', ' ')}” to “${to.replace('_', ' ')}” by hand.`)
     // page access: publishing moves need Publishing: Edit, every other move Edit on the deliverable's page
     if (!canMove(itemRights(me, it.kind, it.status), to)) no(PUBLISH_MOVES.includes(to) ? 'That step needs Publishing: Edit. A super admin can change your access.' : 'Moving it needs Edit on this kind of deliverable. A super admin can change your access.')
@@ -88,6 +95,7 @@ export async function submitItem(me: Me, id: string, via = 'team') {
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
     if (!SUBMIT_FROM.includes(it.status)) no('It’s already past writing.')
+    needsIntent(it)
     if (!itemRights(me, it.kind, it.status).edit) no('Sending it on needs Edit on this kind of deliverable. A super admin can change your access.')
     let to = 'internal_qa'
     if (!isMkt(it.kind)) to = (submitTo(await flowFor(it), it.status, await skipsClient(tx, it)) ?? no('Its workflow has no step after writing. A super admin can check Agency Hub → Workflows.')).status

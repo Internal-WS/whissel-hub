@@ -12,7 +12,7 @@ import { writerOn } from '@/lib/writerEnv'
 
 // Content writing: the month's planned keywords that have no article yet. While the Claude API writer is on
 // (AI_WRITER=on), approved ones are written by it (src/lib/aiWriter.ts, approved on the Plan tab) and leave this list while
-// they're queued; what it flagged or couldn't write comes back here with its reason. With it off, every keyword is here. For writing one by hand: the prompt the team pastes into Claude
+// they're queued; what it flagged or couldn't write comes back here with its reason. With it off, only keywords sent for writing from the Plan page are here (they're in the connector's queue too). For writing one by hand: the prompt the team pastes into Claude
 // (the writing skill, which writes the full piece); Claude saves the article through the hub's connector (save_draft), which
 // picks library photos by their tags and sends it to QA1. One with no matching photo stays here at Needs image, under
 // "Written by Claude", for the writer to add one and send on.
@@ -41,7 +41,7 @@ function prompt(i: Row) {
   ].join('\n')
 }
 
-export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: string } }) {
+export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: string; v?: string } }) {
   await requirePage('writing')
   const m = toPeriod(sp.m) ?? thisMonth()
   const rows: Row[] = await db.select({
@@ -63,7 +63,9 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
   // queued for (or being written by) the Claude API writer: not for the team to write. With the writer off, they're written here.
   const api = writerOn()
   const withClaude = api ? rows.filter((r) => r.size === 0 && ['queued', 'writing'].includes(r.aiStatus ?? '')) : []
-  const toWrite = rows.filter((r) => r.size === 0 && r.status !== 'needs_image' && (r.keyword || r.title) && !withClaude.includes(r))
+  // with the writer off, only keywords sent for writing from the Plan page (and ones Claude flagged or couldn't write)
+  const sentOn = (r: Row) => api || ['queued', 'flagged', 'failed'].includes(r.aiStatus ?? '')
+  const toWrite = rows.filter((r) => r.size === 0 && r.status !== 'needs_image' && (r.keyword || r.title) && !withClaude.includes(r) && sentOn(r))
   const toCheck = written.filter((r) => via.get(r.id))
   const mq: Record<string, string> = m !== thisMonth() ? { m: m.slice(0, 7) } : {}
   const q = (x: Record<string, string>) => { const p = new URLSearchParams({ ...mq, ...x }); for (const [k, v] of [...p]) if (!v) p.delete(k); return `/seo/writing${p.size ? `?${p}` : ''}` }
@@ -126,15 +128,74 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
     )
   }
 
+  // Auto / Manual: Auto shows each client's whole month of content and where each piece is, for when Claude writes from
+  // the queue on its own; Manual is writing them one by one with the prompt
+  const auto = sp.v === 'auto'
+  const modes = (
+    <nav className="chips" aria-label="Mode">
+      <Link href={q({})} aria-current={!auto ? 'page' : undefined}>Manual</Link>
+      <Link href={q({ v: 'auto' })} aria-current={auto ? 'page' : undefined}>Auto</Link>
+    </nav>
+  )
+  const head = <PageHead title="Content writing"><span className="flex flex-wrap items-center gap-3">{modes}<MonthStep month={m} href={(x) => q({ ...(auto ? { v: 'auto' } : {}), ...(x === thisMonth() ? {} : { m: x.slice(0, 7) }) })} /></span></PageHead>
+
+  if (auto) {
+    const items = await db.select({
+      id: contentItems.id, kind: contentItems.kind, status: contentItems.status, keyword: contentItems.keyword, title: contentItems.title, intent: contentItems.intent,
+      aiStatus: contentItems.aiStatus, client: clients.name, slug: clients.slug, contentTypes: clients.contentTypes,
+    }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+      .where(and(eq(clients.active, true), eq(contentItems.period, m), inArray(contentItems.kind, KINDS)))
+      .orderBy(clients.name, contentItems.kind, contentItems.keyword)
+    const byClient = [...new Map(items.map((r) => [r.slug, r.client])).entries()].map(([slug, client]) => ({ slug, client, rows: items.filter((r) => r.slug === slug) }))
+    const writing = (r: (typeof items)[number]) => r.aiStatus === 'queued' ? <span className="pill pill-blue">Sent for writing</span>
+      : r.aiStatus === 'writing' ? <span className="pill pill-orange">Claude is writing it</span>
+      : r.aiStatus === 'flagged' ? <span className="pill pill-amber">Flagged by Claude</span>
+      : r.aiStatus === 'failed' ? <span className="pill pill-red">Couldn’t write it</span>
+      : r.status === 'planned' ? <span className="sm">In review</span> : null
+    return (
+      <>
+        {head}
+        {byClient.length === 0
+          ? <div className="panel text-center text-muted">Nothing planned for {monthLabel(m)} yet.</div>
+          : <div className="grid gap-3">{byClient.map((x) => {
+            const sent = x.rows.filter((r) => ['queued', 'writing'].includes(r.aiStatus ?? '')).length
+            const stuck = x.rows.filter((r) => ['flagged', 'failed'].includes(r.aiStatus ?? '')).length
+            const done = x.rows.filter((r) => !WRITING.includes(r.status)).length
+            return (
+              <details key={x.slug} className="panel p-0">
+                <summary className="flex cursor-pointer flex-wrap items-center gap-3 px-5 py-3">
+                  <b className="font-display text-[20px] font-normal">{x.client}</b>
+                  <span className="pill">{x.rows.length}</span>
+                  <span className="sm ml-auto flex flex-wrap gap-3">
+                    {sent > 0 && <span>{sent} sent for writing</span>}
+                    {stuck > 0 && <span className="text-amber">{stuck} flagged or failed</span>}
+                    <span>{done} past writing</span>
+                  </span>
+                </summary>
+                <div className="overflow-x-auto border-t border-line p-1.5"><table className="table text-[13px]">
+                  <thead><tr><th>Content</th><th>Type</th><th>Intent</th><th>Status</th><th>Writing</th></tr></thead>
+                  <tbody>{x.rows.map((r) => (
+                    <tr key={r.id}>
+                      <td><Link href={itemHref({ ...r })} className="font-semibold">{r.keyword || r.title}</Link></td>
+                      <td className="sm">{cap(typeOne(r, r.kind))}</td>
+                      <td className="sm">{hasIntent(r.kind) ? (intentLabel(r.intent) ?? <span className="text-amber">Needs one</span>) : '—'}</td>
+                      <td><StatusPill status={r.status} kind={r.kind} /></td>
+                      <td>{writing(r)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table></div>
+              </details>
+            )
+          })}</div>}
+      </>
+    )
+  }
+
   return (
     <>
-      <PageHead title="Content writing"><MonthStep month={m} href={(x) => q(x === thisMonth() ? {} : { m: x.slice(0, 7) })} /></PageHead>
-      <p className="-mt-3 mb-5 max-w-3xl text-[13px] text-muted">
-        {monthLabel(m)}’s planned keywords with no article yet.{api ? ' Keywords approved on a client’s Plan tab are written by Claude through the API and sent to QA1 on their own; the ones it flagged or couldn’t write come back here.' : ''}
-        Start a client and go through its keywords one at a time: copy the prompt and paste it in Claude. Claude writes the full piece and saves it, the hub adds matching photos from the library and sends it to QA1. Anything without a matching photo waits below at Needs image.
-      </p>
+      {head}
       {list.length === 0
-        ? <div className="panel text-center text-muted">No keywords waiting to be written for {monthLabel(m)}. Plan them on a client’s Plan tab.</div>
+        ? <div className="panel text-center text-muted">No keywords waiting to be written for {monthLabel(m)}. Send them for writing from the <Link href="/seo/plan" className="text-orange-soft">Plan</Link> page.</div>
         : <div className="panel overflow-x-auto p-0"><table className="table">
           <thead><tr><th>Client</th><th>To write</th>{api && <th>Claude is writing</th>}<th>Written by Claude, to check</th><th /></tr></thead>
           <tbody>{list.map((x) => (

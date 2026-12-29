@@ -7,16 +7,16 @@ import { revalidatePath } from 'next/cache'
 import { and, eq, inArray, or, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
-import { contentItems } from '@/db/schema'
+import { clients, contentItems } from '@/db/schema'
 import { requireAccess, requireAgency, itemRights } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
-import { PLAN_OPEN, cleanIntent, hasIntent, toPeriod } from '@/lib/seo'
+import { PLAN_OPEN, cleanIntent, hasIntent, normKw, toPeriod } from '@/lib/seo'
 import { changedFields, logEvents } from '@/lib/events'
 import { APP, WRITER_FROM, WRITER_KINDS, writerProblems } from '@/lib/aiWriter'
 import { writerOn } from '@/lib/writerEnv'
 
 // added to the message when the writer can't run yet
-const waitNote = async () => { if (!writerOn()) return ' Claude picks them up from the writing queue through the connector.'; const m = await writerProblems(); return m.length ? ` The Claude API writer isn’t running on this server yet, so they wait in the queue (still needed: ${m.join(', ')}).` : '' }
+const waitNote = async () => { if (!writerOn()) return ' They’re on Content writing now, and in the writing queue for Claude.'; const m = await writerProblems(); return m.length ? ` The Claude API writer isn’t running on this server yet, so they wait in the queue (still needed: ${m.join(', ')}).` : '' }
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const isId = (v: unknown): v is string => typeof v === 'string' && z.uuid().safeParse(v).success
@@ -50,7 +50,7 @@ export async function approveForWriting(clientId: string, slug: string, month: s
     noRights.length && `${plural(noRights.length, 'keyword')} need${noRights.length === 1 ? 's' : ''} Edit on that kind of deliverable, because the article is saved as you`,
   ].filter(Boolean).join('; ')
   if (!ok.length) go(to, 'err', left || 'Nothing to approve: those keywords are already queued, written or moved on.')
-  go(to, 'ok', `${plural(ok.length, 'keyword')} approved: Claude writes ${ok.length === 1 ? 'it' : 'them'} one at a time and sends ${ok.length === 1 ? 'it' : 'each'} to QA1.${left ? ` Not approved: ${left}.` : ''}${await waitNote()}`)
+  go(to, 'ok', `${plural(ok.length, 'keyword')} sent for writing${writerOn() ? `: Claude writes ${ok.length === 1 ? 'it' : 'them'} one at a time and sends ${ok.length === 1 ? 'it' : 'each'} to QA1` : ''}.${left ? ` Not sent: ${left}.` : ''}${await waitNote()}`)
 }
 
 // take a queued keyword back before Claude starts on it
@@ -62,7 +62,7 @@ export async function cancelWriting(clientId: string, slug: string, month: strin
     .where(and(eq(contentItems.id, itemId), eq(contentItems.clientId, clientId), eq(contentItems.aiStatus, 'queued'))).returning({ id: contentItems.id })
   if (!r) go(to, 'err', 'Claude has already started on it (or it was taken back).')
   await logEvents(db, [{ itemId, type: 'note', byUser: me.id, note: `Taken back from the ${APP} writer before it started.` }])
-  go(to, 'ok', 'Taken back. It stays planned, to approve again or write by hand.')
+  go(to, 'ok', 'Taken back to review.')
 }
 
 // try a failed one again; "Write anyway" on one Claude flagged tells it the team checked the overlap
@@ -107,7 +107,7 @@ export async function approveAcross(month: string, from: string, fd: FormData) {
     noRights.length && `${plural(noRights.length, 'keyword')} need${noRights.length === 1 ? 's' : ''} Edit on that kind of deliverable, because the article is saved as you`,
   ].filter(Boolean).join('; ')
   if (!ok.length) go(to, 'err', left || 'Nothing to send: those keywords are already with Claude, written or moved on.')
-  go(to, 'ok', `${plural(ok.length, 'keyword')} sent to Claude: it writes them one at a time and sends each to QA1.${left ? ` Not sent: ${left}.` : ''}${await waitNote()}`)
+  go(to, 'ok', `${plural(ok.length, 'keyword')} sent for writing${writerOn() ? ': Claude writes them one at a time and sends each to QA1' : ''}.${left ? ` Not sent: ${left}.` : ''}${await waitNote()}`)
 }
 
 // the Plan page in the header: a blog's search intent, from the dropdown on its row (Edit on blogs). Not while Claude is
@@ -126,4 +126,42 @@ export async function saveIntent(itemId: string, value: string): Promise<{ ok: t
   await logEvents(db, [{ itemId, type: 'edited', byUser: me.id, fields }])
   revalidatePath('/seo/plan')
   return { ok: true }
+}
+
+// the Plan page in the header: a keyword typed straight into its row (Edit on that kind of deliverable). Only while
+// nobody has started writing it: no article yet, and not being written or written by Claude. Returns the result instead
+// of redirecting, so the page doesn't reload. A keyword the client already has is refused, like when planning.
+export async function saveKeyword(itemId: string, value: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const me = await requireAgency()
+  if (!isId(itemId)) return { ok: false, error: 'That keyword no longer exists.' }
+  const [it] = await db.select().from(contentItems).where(eq(contentItems.id, itemId))
+  if (!it || !WRITER_KINDS.includes(it.kind)) return { ok: false, error: 'That keyword no longer exists.' }
+  if (!itemRights(me, it.kind, it.status).edit) return { ok: false, error: 'Needs Edit on that kind of deliverable.' }
+  if (!PLAN_OPEN.includes(it.status) || (it.content ?? '').trim() || ['writing', 'written'].includes(it.aiStatus ?? '')) return { ok: false, error: 'It’s already being written, so the keyword can’t change here.' }
+  const keyword = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (!keyword) return { ok: false, error: 'Type a keyword.' }
+  if (normKw(keyword) === normKw(it.keyword)) return { ok: true }
+  const same = await db.select({ k: contentItems.keyword }).from(contentItems).where(and(eq(contentItems.clientId, it.clientId), inArray(contentItems.kind, WRITER_KINDS)))
+  if (same.some((r) => normKw(r.k) === normKw(keyword))) return { ok: false, error: 'This client already has that keyword.' }
+  const f = { keyword }, fields = changedFields(it.kind, it, f)
+  await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(eq(contentItems.id, itemId))
+  await logEvents(db, [{ itemId, type: 'edited', byUser: me.id, fields }])
+  revalidatePath('/seo/plan')
+  return { ok: true }
+}
+
+// the Plan page in the header: every keyword sent for writing (and every one Claude flagged or couldn't write) goes back
+// to review, in every month, for active clients. Claude hasn't started on them; ones being written stay.
+export async function backToReview(from: string) {
+  const me = await requireAccess('calendar', 'signoff')
+  const to = safeBack('/seo/plan', from)
+  const rows = await db.select({ id: contentItems.id, kind: contentItems.kind, status: contentItems.status, content: contentItems.content })
+    .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+    .where(and(eq(clients.active, true), inArray(contentItems.aiStatus, ['queued', 'flagged', 'failed']), inArray(contentItems.kind, WRITER_KINDS)))
+  const ok = rows.filter((r) => itemRights(me, r.kind, r.status).edit && !(r.content ?? '').trim())
+  if (!ok.length) go(to, 'err', 'Nothing to move back: no keywords are waiting to be written.')
+  await db.update(contentItems).set({ aiStatus: null, aiNote: null, aiForce: false, approvedAt: null, approvedBy: null })
+    .where(and(inArray(contentItems.id, ok.map((r) => r.id)), inArray(contentItems.aiStatus, ['queued', 'flagged', 'failed'])))
+  await logEvents(db, ok.map((r) => ({ itemId: r.id, type: 'note', byUser: me.id, note: 'Moved back to review before anyone wrote it.' })))
+  go(to, 'ok', `${plural(ok.length, 'keyword')} moved back to review. Tick the ones you want and send them for writing.`)
 }
