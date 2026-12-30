@@ -15,7 +15,8 @@ if (!id || !secret) {
   process.exit(1)
 }
 const SCOPES = ['https://www.googleapis.com/auth/webmasters.readonly', 'https://www.googleapis.com/auth/analytics.readonly', 'https://www.googleapis.com/auth/adwords',
-  'https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/documents.readonly', 'https://www.googleapis.com/auth/business.manage']
+  'https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/documents.readonly', 'https://www.googleapis.com/auth/business.manage',
+  'https://www.googleapis.com/auth/drive.readonly'] // Drive: Import from Google Drive on the Images tab
 const port = 8765, redirect = `http://127.0.0.1:${port}`, state = randomBytes(16).toString('hex')
 const url = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
   client_id: id, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', state,

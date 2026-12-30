@@ -79,6 +79,16 @@ pnpm gbp:locations --link   # links the matched profiles to clients that have no
 Or enter the locations by hand on the client's **Connections** page (`accounts/123/locations/456`, one per line).
 A service account can't be used for Business Profile.
 
+## 3b. Google Drive (Import from Google Drive on the Images tab)
+
+Super admins can copy a Drive folder's photos into a client's image library from the client's **Images** tab. It uses
+the same Google sign-in, which needs Drive read-only access:
+
+1. **APIs & Services → Library**: turn on **Google Drive API** for the Cloud project from step 1.
+2. Run `pnpm google:token --save` again and tick every permission (it now asks for Drive too). Put the new
+   `GOOGLE_REFRESH_TOKEN` on the server.
+3. Share each client's photo folder with the agency Google account (Viewer is enough).
+
 ## 4. Meta Ads
 
 1. In **Business Manager** (business.facebook.com) → Business settings → **Users → System users → Add**.

@@ -732,8 +732,10 @@ export const libraryImages = pgTable('library_images', {
   fromClient: boolean('from_client').notNull().default(false), // a client uploaded it in the portal
   uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
   archivedAt: timestamp('archived_at', { withTimezone: true }), // deleted (the file is kept)
+  sourceRef: text('source_ref'), // where an imported photo came from ('drive:<md5 or file id>'), so it's imported once (src/lib/driveImport.ts)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index('library_images_client').on(t.clientId, t.createdAt)])
+}, (t) => [index('library_images_client').on(t.clientId, t.createdAt),
+  uniqueIndex('library_images_source').on(t.clientId, t.sourceRef).where(sql`${t.sourceRef} is not null`)])
 
 export const imageTags = pgTable('image_tags', {
   id: uuid('id').primaryKey().defaultRandom(),

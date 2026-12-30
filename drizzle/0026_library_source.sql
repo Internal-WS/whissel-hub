@@ -1,0 +1,2 @@
+ALTER TABLE "library_images" ADD COLUMN "source_ref" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "library_images_source" ON "library_images" USING btree ("client_id","source_ref") WHERE "library_images"."source_ref" is not null;

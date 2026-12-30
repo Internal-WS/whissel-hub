@@ -5,23 +5,15 @@
 // for client uploads and edits, portal membership.
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { contentImages, contentItems, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
-import { requireAgency, requireUser, can, itemRights, type Me } from '@/lib/perm'
+import { clients, contentImages, contentItems, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
+import { requireAgency, requireSuperAdmin, requireUser, can, itemRights, type Me } from '@/lib/perm'
 import { isMkt } from '@/lib/format'
-import { ImageError, libraryUrl, saveLibraryFile } from '@/lib/library'
+import { ImageError, libraryTagId, libraryUrl, saveLibraryFile } from '@/lib/library'
 import { logEvent } from '@/lib/events'
 import { attachLibraryImages } from '@/lib/imageMatch'
+import { driveRun, folderIdOf, startDriveImport } from '@/lib/driveImport'
 
-// a tag by name for this client, made if it doesn't exist yet (names match without caring about case)
-async function tagId(clientId: string, name: string) {
-  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 60)
-  const find = () => db.select({ id: imageTags.id }).from(imageTags).where(and(eq(imageTags.clientId, clientId), sql`lower(${imageTags.name}) = lower(${clean})`))
-  const have = await find()
-  if (have[0]) return have[0].id
-  const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${imageTags.sort}), 0) + 1` }).from(imageTags).where(eq(imageTags.clientId, clientId))
-  const [row] = await db.insert(imageTags).values({ clientId, name: clean, sort: n }).onConflictDoNothing().returning({ id: imageTags.id })
-  return row?.id ?? (await find())[0].id
-}
+const tagId = (clientId: string, name: string) => libraryTagId(db, clientId, name)
 
 type Who = { me: Awaited<ReturnType<typeof requireUser>>; team: boolean }
 const fail = (why: string) => ({ ok: false as const, why })
@@ -232,4 +224,19 @@ export async function pickerLibraryFor(clientId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(clientId)) throw new Error('bad client')
   const { loadLibrary } = await import('@/lib/libraryData')
   return loadLibrary(clientId, { team: true, meId: me.id })
+}
+
+// "Import from Google Drive" (super admins): copies a Drive folder's photos into the client's library in the background
+// (src/lib/driveImport.ts); the page follows it with driveImportStatus
+export async function importFromDrive(clientId: string, link: string) {
+  const me = await requireSuperAdmin()
+  const folder = folderIdOf(String(link ?? '').slice(0, 500))
+  if (!folder) return fail('That isn’t a Google Drive folder link.')
+  if (!(await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { id: true } }))) return fail('That client no longer exists.')
+  if (!startDriveImport(clientId, folder, me.id)) return fail('An import is already running for this client.')
+  return { ok: true as const }
+}
+export async function driveImportStatus(clientId: string) {
+  await requireSuperAdmin()
+  return driveRun(clientId)
 }

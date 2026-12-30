@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { isItemId } from './media'
+import { and, eq, max, sql } from 'drizzle-orm'
+import { imageTags } from '../db/schema'
 import { putFile, type Db } from './files'
 
 export const MAX_BYTES = 25 * 1024 * 1024
@@ -57,4 +59,15 @@ export async function saveLibraryFile(db: Db, clientId: string, input: Buffer, m
   const fileId = await putFile(db, { key: libraryKey(clientId, fileName), body: out, contentType: LIBRARY_TYPES[ext], purpose: 'library', originalName: meta.originalName ?? null, ...owner })
   const previewFileId = await putFile(db, { key: libraryKey(clientId, previewName), body: preview, contentType: 'image/jpeg', purpose: 'library_preview', ...owner })
   return { fileName, previewName, width, height, sizeBytes: out.length, fileId, previewFileId }
+}
+
+// a tag by name for this client, made if it doesn't exist yet (names match without caring about case)
+export async function libraryTagId(db: Db, clientId: string, name: string) {
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 60)
+  const find = () => db.select({ id: imageTags.id }).from(imageTags).where(and(eq(imageTags.clientId, clientId), sql`lower(${imageTags.name}) = lower(${clean})`))
+  const have = await find()
+  if (have[0]) return have[0].id
+  const [{ n }] = await db.select({ n: max(imageTags.sort) }).from(imageTags).where(eq(imageTags.clientId, clientId))
+  const [row] = await db.insert(imageTags).values({ clientId, name: clean, sort: (n ?? 0) + 1 }).onConflictDoNothing().returning({ id: imageTags.id })
+  return row?.id ?? (await find())[0].id
 }
