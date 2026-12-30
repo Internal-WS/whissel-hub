@@ -5,8 +5,9 @@ import { contentItems, seoReports, tasks } from '@/db/schema'
 import { requireSuperAdminPage } from '@/lib/perm'
 import { queue, seoClients } from '@/lib/seoData'
 import { docsAt } from '@/lib/docflow'
+import { lastNightly, nightlyOn } from '@/lib/nightly'
 import { SEO_KINDS } from '@/lib/format'
-import { DRAFT, LIVE, REVIEW, SCHEDULED, addMonths, mParam, monthLabel, seoTypes, thisMonth, torontoDay } from '@/lib/seo'
+import { DRAFT, LIVE, REVIEW, SCHEDULED, addMonths, mParam, monthLabel, seoTypes, thisMonth, torontoDay, when } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
 import { ClientLogo } from '@/components/ClientLogo'
 import { DeliveryBar } from '@/components/seo'
@@ -15,7 +16,7 @@ import { DeliveryBar } from '@/components/seo'
 export default async function SeoDashboard() {
   await requireSuperAdminPage()
   const month = thisMonth(), lastMonth = addMonths(month, -1), today = torontoDay()
-  const [{ clients }, items, qa, docs, pub, reports, allTasks, unindexed] = await Promise.all([
+  const [{ clients }, items, qa, docs, pub, reports, allTasks, unindexed, nightly] = await Promise.all([
     seoClients(),
     db.select({ clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status }).from(contentItems)
       .where(and(eq(contentItems.period, month), inArray(contentItems.kind, SEO_KINDS))),
@@ -26,6 +27,7 @@ export default async function SeoDashboard() {
     db.select({ status: tasks.status, due: tasks.due, clientId: tasks.clientId }).from(tasks),
     db.select({ clientId: contentItems.clientId }).from(contentItems)
       .where(and(inArray(contentItems.status, LIVE), inArray(contentItems.kind, SEO_KINDS), inArray(contentItems.indexStatus, ['not_indexed', 'quota_exceeded']))),
+    lastNightly(),
   ])
 
   // Clients: this month's deliverables against what each client's plan calls for
@@ -94,6 +96,11 @@ export default async function SeoDashboard() {
               <span className="grid min-w-0"><b className="truncate text-[13px]">{e.c.name}</b><span className="truncate text-xs text-red">{e.what}</span><span className="truncate text-[11px] text-muted">{e.why}</span></span>
             </Link></li>))}</ul>
             : <p className="m-0 text-sm text-muted">No errors. Every data pull worked and every live page is indexed.</p>}
+          <p className={`m-0 border-t border-line pt-2 text-xs ${nightly?.ok === false ? 'text-red' : 'text-muted'}`} title={nightly?.note ?? undefined}>
+            {!nightlyOn() ? 'Nightly data pull: off on this server (set NIGHTLY=on). Numbers only update with Sync.'
+              : !nightly ? 'Nightly data pull: on, hasn’t run yet.'
+              : `Nightly data pull: ${nightly.ok === null ? `running since ${when(nightly.startedAt)}` : `last run ${when(nightly.startedAt)}${nightly.ok ? '' : ' · finished with errors'}`}${nightly.note && nightly.ok !== null ? ` · ${nightly.note.split('\n').at(-1)}` : ''}`}
+          </p>
         </section>
         </div>
         <div className="grid gap-4">

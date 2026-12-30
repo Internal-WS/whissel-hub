@@ -816,3 +816,15 @@ export const appConnections = pgTable('app_connections', {
 }, (t) => [uniqueIndex('app_connections_access').on(t.accessHash), uniqueIndex('app_connections_refresh').on(t.refreshHash),
   index('app_connections_prev').on(t.prevRefreshHash), index('app_connections_user').on(t.userId)])
 
+
+// the nightly data pull the hub starts itself (src/lib/nightly.ts, NIGHTLY=on): one row per night. The unique day means
+// only one copy of the hub runs it, even while two are up during a redeploy, and a restart doesn't run it twice.
+export const jobRuns = pgTable('job_runs', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  job: text('job').notNull(), // 'nightly'
+  day: date('day').notNull(), // the night it's for (Toronto date)
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  ok: boolean('ok'), // null while it runs
+  note: text('note'), // the job's last lines: how many clients, how many with errors
+}, (t) => [uniqueIndex('job_runs_job_day').on(t.job, t.day)])

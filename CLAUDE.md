@@ -25,7 +25,10 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `src/actions`: server actions (`work.ts` deliverables/QA/tasks/strategy, `leads.ts`, `portal.ts`). Agency actions live next to their pages.
 - `src/lib/aiReview.ts`: the AI check (the "AI checker" button on the Strategy tab makes a short brief; each deliverable is checked against it when it's sent to Mark, or with "Check with AI"). Needs `ANTHROPIC_API_KEY`.
 - `src/jobs`: the nightly pull (Search Console, GA4, Google Business Profile, Google Ads, Meta). Business Profile (`gbp.ts`)
-  goes straight to Google with the hub's own sign-in, never through a third-party tool; `pnpm gbp:locations` lists the profiles it can reach. Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. Scheduled by `deploy/whissel-jobs.timer`. `seoMonth.ts` saves each month's numbers for the monthly SEO report
+  goes straight to Google with the hub's own sign-in, never through a third-party tool; `pnpm gbp:locations` lists the profiles it can reach. Runs outside Next.js with its own DB connection, so it must not import `server-only` modules. On the Docker server the
+  hub starts it each night itself when `NIGHTLY=on` (`src/lib/nightly.ts`, after `NIGHTLY_AT`, default 04:30 Toronto; one
+  `job_runs` row per night, migration 0025, so it never runs twice; the SEO dashboard shows the last run).
+  `deploy/whissel-jobs.timer` is only for a server without Docker (never both). `seoMonth.ts` saves each month's numbers for the monthly SEO report
   (`seo_monthly`; `--months=N` fills in past months).
 - Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, stored under `library/<clientId>/`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
 - Files: `src/lib/storage.ts` (one API for disk or S3, `STORAGE_DRIVER`; the same keys either way: `library/…`, `images/<item>/…` for Docs images, `files/<client>/…` for attachments), `src/lib/files.ts` (every stored file gets a `files` row; types checked by their bytes), `src/lib/serveFile.ts` (serving: nosniff, sandbox CSP, signed S3 links). Attachments on deliverables: `src/components/ItemFiles.tsx`, `src/actions/files.ts`, downloads through `src/app/files/[id]`.
@@ -82,6 +85,8 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   which turns a token into the person (`meById` in `perm.ts`). `src/lib/connector.ts`: the tools. What a bot saves is
   logged with `item_events.via` = the app and `status_log.via` = `app:Claude`, shown as "Name, using Claude". People
   disconnect on Your account; super admins on the person's Users page.
+  `get_client_strategy` reads a client's strategy (Strategy: View) through `teamStrategy` in `src/lib/docflow.ts`, the same
+  function the Strategy tab uses.
   The writing queue (keywords approved on the Plan tab, `ai_status = 'queued'`) is open to the connector too:
   `list_queue` lists it across clients, `flag_keyword` hands one back with a reason, and `save_draft` takes a saved one
   out of it, so an agent on someone's Claude plan can work through it instead of the paid API writer.

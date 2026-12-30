@@ -176,6 +176,13 @@
       "when": 1798055737909,
       "tag": "0024_ai_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798656193314,
+      "tag": "0025_job_runs",
+      "breakpoints": true
     }
   ]
 }

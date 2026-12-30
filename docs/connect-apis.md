@@ -109,7 +109,12 @@ numbers for the monthly SEO report (`seo_monthly`, `src/jobs/seoMonth.ts`): this
 history chart is full (Search Console keeps 16 months). Business Profile search terms come in once a month is over. If something fails, the error shows on the client's **Connections** page
 and the other clients still run.
 
-**Every night:** copy `deploy/whissel-jobs.service` and `deploy/whissel-jobs.timer` to `/etc/systemd/system/`,
+**Every night, on the Docker server (Dokploy):** add `NIGHTLY=on` to the hub's environment and redeploy. The hub runs
+the pull itself each night after 04:30 Toronto time (`NIGHTLY_AT` to change it), catches up a missed night when it's back,
+and never runs it twice (one `job_runs` row per night). The SEO **Dashboard** shows the last run under Errors, and the
+container log has `[nightly]` lines.
+
+**Every night, on a server without Docker:** copy `deploy/whissel-jobs.service` and `deploy/whissel-jobs.timer` to `/etc/systemd/system/`,
 set `User` and `WorkingDirectory` to match the app's own service, then:
 
 ```bash

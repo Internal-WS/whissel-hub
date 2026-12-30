@@ -47,6 +47,17 @@ export async function strategyState(clientId: string) {
   const flow = await docFlow('strategy', round), step = flow && round ? stepOf(flow, round.status) : null
   return { round, flow, step, editable: !round || step?.stepType === 'work' }
 }
+// the strategy as the team's Strategy tab shows it: the live sections while it's with the writer (or before any version
+// was sent), else the copy that was sent on. The page and the connector's get_client_strategy both read it here.
+export async function teamStrategy(clientId: string) {
+  const [live, state] = await Promise.all([
+    db.select().from(strategySections).where(eq(strategySections.clientId, clientId)).orderBy(asc(strategySections.position)),
+    strategyState(clientId),
+  ])
+  const { round, editable } = state
+  const sections = editable || !round ? live : round.sections.map((s) => ({ ...s, updatedAt: null, updatedBy: null }))
+  return { ...state, sections, fromLive: editable || !round }
+}
 // for the section actions: why the strategy can't be changed now, or null
 export async function strategyLocked(clientId: string) {
   const s = await strategyState(clientId)

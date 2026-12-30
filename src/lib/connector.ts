@@ -22,6 +22,7 @@ import { changedFields, fieldLabel, logEvent, logEvents } from './events'
 import { hubBase } from './oauth'
 import { WRITER_FROM, WRITER_KINDS } from './aiWriter'
 import { writingPrompt, type PromptItem } from './writingPrompt'
+import { teamStrategy } from './docflow'
 
 class Refused extends Error {}
 function no(msg: string): never { throw new Refused(msg) }
@@ -57,6 +58,7 @@ const promptFor = (it: Omit<PromptItem, 'client' | 'website' | 'contentTypes'>, 
 
 const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' SEO deliverables (blogs, service, location and other pages, GBP posts). You're working as the person who connected you, with their access.
 - The writing queue: list_queue gives every keyword the team approved for writing, across clients, oldest first. Write those in that order. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item. If one has cannibalization or can't be written, call flag_keyword with the reason instead (it goes back to the team). Saving one with save_draft takes it out of the queue.
+- Before writing for a client, read their strategy and follow it. If a keyword conflicts with it, flag the keyword with the reason. get_client_strategy reads it (all of it, or one section).
 - Finding other work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, the writing prompt, brief, QA or client feedback and the current article.
 - Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Once a first draft has all of those, the hub adds photos from the client's own library (chosen by their tags) and sends it to QA1; if no photo matches, it goes to Needs image for the person. Work sent back by QA or the client isn't sent on: the person does that.
 - After it's live: save_live_url, and record_indexing once you've checked Google.
@@ -256,6 +258,40 @@ export function hubServer(me: Me, app: string) {
         add_note: saves && rights.comment,
       },
       link: link(it),
+    }
+  }))
+
+  server.registerTool('get_client_strategy', {
+    title: 'Read a client’s strategy',
+    description: 'A client’s SEO strategy as the team’s Strategy tab shows it, as Markdown (each section a # heading): the version and where it is (with the writer, in QA, with the client, approved), when it was last updated, its sections and a link to it in the hub. Give section to read one part instead of the whole strategy (a section title, or part of one). Null with a note when the client has no strategy yet. Read only. Before writing for a client, read their strategy and follow it. If a keyword conflicts with it, flag the keyword with the reason.',
+    inputSchema: {
+      client: z.string().min(1).max(100).describe('The client’s slug or name'),
+      section: z.string().max(200).optional().describe('One section’s title, or part of it. Leave it out for the whole strategy'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    needs('view')
+    if (!can(me, 'strategy')) no('Reading strategies needs Strategy: View. A super admin can change your Page access.')
+    const c = await clientBy(a.client)
+    const url = `${hubBase()}/seo/clients/${c.slug}/strategy`
+    const { round, step, sections, fromLive } = await teamStrategy(c.id)
+    if (!sections.length) return { client: c.name, client_slug: c.slug, strategy_markdown: null, note: `${c.name} has no strategy in the hub yet.`, link: url }
+    let picked: (typeof sections)[number][] = sections
+    if (a.section?.trim()) {
+      const q = a.section.trim().toLowerCase()
+      const exact = sections.filter((s) => s.title.trim().toLowerCase() === q)
+      picked = exact.length ? exact : sections.filter((s) => s.title.toLowerCase().includes(q))
+      if (picked.length !== 1) no(`${picked.length ? `More than one section matches “${a.section}”` : `No section matches “${a.section}”`}. The sections for ${c.name}: ${sections.map((s) => `“${s.title}”`).join(', ')}.`)
+    }
+    // the live sections carry their own dates; a copy that was sent on is as of when it was sent
+    const updated = fromLive ? sections.reduce<Date | null>((m, s) => (s.updatedAt && (!m || s.updatedAt > m) ? s.updatedAt : m), null) : round?.submittedAt ?? round?.updatedAt ?? null
+    const where = !round ? 'With the writer (not sent to QA yet)' : round.status === 'approved' ? 'Approved by the client (locked)' : step?.label ?? statusLabel(round.status)
+    return {
+      client: c.name, client_slug: c.slug, version: round?.round ?? 1, status: where, last_updated: updated?.toISOString() ?? null,
+      sections: sections.map((s) => ({ title: s.title, ...(s.clientVisible ? {} : { team_only: true }) })),
+      ...(a.section?.trim() ? { section: picked[0].title } : {}),
+      strategy_markdown: picked.map((s) => `# ${s.title}\n\n${s.clientVisible ? '' : '_Team only: the client doesn’t see this section._\n\n'}${s.body.trim()}`).join('\n\n'),
+      link: url,
     }
   }))
 

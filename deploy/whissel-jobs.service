@@ -1,4 +1,6 @@
 # The nightly pull (Search Console, GA4, Google Ads, Meta). Started by whissel-jobs.timer.
+# Only for a server without Docker. In Docker (Dokploy) set NIGHTLY=on instead: the hub runs it itself (src/lib/nightly.ts).
+# Never both.
 # Copy both files to /etc/systemd/system/, change User and WorkingDirectory to match the app's own service, then:
 #   sudo systemctl daemon-reload && sudo systemctl enable --now whissel-jobs.timer
 # Run it now:      sudo systemctl start whissel-jobs.service

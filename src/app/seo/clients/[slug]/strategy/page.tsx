@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
-import { strategySections, strategyComments, strategyRevisions, strategyBriefs, strategyRounds, users, qaChecklists, workflowLog } from '@/db/schema'
+import { strategyComments, strategyRevisions, strategyBriefs, strategyRounds, users, qaChecklists, workflowLog } from '@/db/schema'
 import { seoClient } from '@/lib/seoData'
 import { personName, when } from '@/lib/seo'
 import { Markdown } from '@/components/Markdown'
@@ -11,7 +11,7 @@ import { aiReady, strategyHash } from '@/lib/aiReview'
 import { addSection, saveSection, aiBriefAction, saveAiBrief, moveSection, deleteSection, addStrategyComment, resolveStrategyComment } from '@/actions/work'
 import { submitStrategyAction, newStrategyRoundAction, reviewStrategyAction, recordStrategyDecision } from '@/actions/docs'
 import { requirePage, can } from '@/lib/perm'
-import { strategyState } from '@/lib/docflow'
+import { teamStrategy } from '@/lib/docflow'
 import { DocStatus, docEntries, lastSentBack } from '@/components/DocFlow'
 import { History } from '@/components/History'
 
@@ -21,14 +21,11 @@ export default async function Strategy({ params, searchParams }: { params: Promi
   const me = await requirePage('strategy'), w = can(me, 'strategy', 'edit')
   const { slug } = await params
   const client = await seoClient(slug)
-  const [live, state, rounds] = await Promise.all([
-    db.select().from(strategySections).where(eq(strategySections.clientId, client.id)).orderBy(asc(strategySections.position)),
-    strategyState(client.id),
+  const [state, rounds] = await Promise.all([
+    teamStrategy(client.id), // with QA, the client, or locked: everyone reads the copy that was sent (shared with the connector)
     db.select({ id: strategyRounds.id }).from(strategyRounds).where(eq(strategyRounds.clientId, client.id)),
   ])
-  const { round, flow, step, editable } = state, we = w && editable, edit = we ? (await searchParams).edit : undefined
-  // with QA, the client, or locked: everyone reads the copy that was sent
-  const sections = editable || !round ? live : round.sections.map((s) => ({ ...s, updatedAt: null, updatedBy: null }))
+  const { round, flow, step, editable, sections } = state, we = w && editable, edit = we ? (await searchParams).edit : undefined
   const ids = sections.map((s) => s.id)
   const [log, list] = await Promise.all([
     rounds.length ? db.select().from(workflowLog).where(and(eq(workflowLog.subject, 'strategy'), inArray(workflowLog.subjectId, rounds.map((r) => r.id)))).orderBy(asc(workflowLog.id)) : [],
