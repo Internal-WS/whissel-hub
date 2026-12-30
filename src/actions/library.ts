@@ -3,14 +3,14 @@
 // Every action checks who's asking first: for the team, page access (the library needs Image library: Edit, or the
 // Marketing Hub, whose Images tab is the same library; a deliverable's images need Edit on the deliverable or the library);
 // for client uploads and edits, portal membership.
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, contentImages, contentItems, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
 import { requireAgency, requireSuperAdmin, requireUser, can, itemRights, type Me } from '@/lib/perm'
 import { isMkt } from '@/lib/format'
 import { ImageError, libraryTagId, libraryUrl, saveLibraryFile } from '@/lib/library'
 import { logEvent } from '@/lib/events'
-import { attachLibraryImages } from '@/lib/imageMatch'
+import { archiveLibraryImage, attachLibraryImages, promoteFeatured } from '@/lib/imageMatch'
 import { driveRun, folderIdOf, startDriveImport } from '@/lib/driveImport'
 
 const tagId = (clientId: string, name: string) => libraryTagId(db, clientId, name)
@@ -77,12 +77,7 @@ export async function updatePhoto(id: string, field: 'description' | 'altText', 
 // deleted from the hub (the file stays on disk)
 export async function deletePhoto(id: string) {
   await canEdit(id)
-  await db.transaction(async (tx) => {
-    const uses = await tx.select({ itemId: contentImages.itemId, featured: contentImages.featured }).from(contentImages).where(eq(contentImages.imageId, id))
-    await tx.delete(contentImages).where(eq(contentImages.imageId, id))
-    for (const u of uses.filter((x) => x.featured)) await promoteFeatured(tx, u.itemId)
-    await tx.update(libraryImages).set({ archivedAt: new Date() }).where(eq(libraryImages.id, id))
-  })
+  await archiveLibraryImage(id)
   return { ok: true as const }
 }
 
@@ -156,11 +151,6 @@ export async function mergeTags(ids: string[], into: string) {
 }
 
 // ── a deliverable's images (team only)
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
-async function promoteFeatured(tx: Tx | typeof db, itemId: string) {
-  const [first] = await tx.select({ id: contentImages.id }).from(contentImages).where(eq(contentImages.itemId, itemId)).orderBy(asc(contentImages.sort), asc(contentImages.createdAt)).limit(1)
-  if (first) await tx.update(contentImages).set({ featured: true }).where(eq(contentImages.id, first.id))
-}
 // a deliverable's images: whoever may edit the deliverable, or the library (Image library: Edit; Marketing Hub for marketing)
 async function itemEditor(itemId: string) {
   const me = await requireAgency()

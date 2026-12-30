@@ -96,6 +96,11 @@ For bots that publish or check indexing, add:
 | `save_live_url` | Saves the live address once it's approved, and can mark it published |
 | `record_indexing` | Records whether Google has indexed the page, with a note on what was checked |
 | `add_note` | A team-only note in the deliverable's History |
+| `list_client_images` | A client's image library, newest first: id, file name, address (opens only for people signed in), alt text, description, tags, size, added on and by, how many deliverables use it; search, `tag`, `limit` and `offset`; and the client's tags with their counts. Needs Image library: View (or Marketing Hub) |
+| `add_client_images` | Saves 1 to 20 photos from links the person gives (direct https image links, Google Drive or Dropbox file links) as the hub's own copies in the client's library, with a file name, alt text, description and tags. Each link gets added, skipped (that exact file is already there) or failed, with the reason. Needs Image library: Edit (or Marketing Hub: Edit) |
+| `update_client_image` | One photo's file name, alt text, description or tags (`tags` replaces them, `add_tags` / `remove_tags` change only those) |
+| `tag_client_images` | Adds or removes tags on up to 100 photos of one client at once |
+| `delete_client_image` | Deletes one photo as the Images tab does (it comes off its deliverables and is archived). Marked destructive; the bot is told to ask the person first |
 
 - **Articles:** the bot writes ordinary Markdown with `##` for sections and `###` below them. The headline is the
   deliverable's H1 field (`h1`), shown above the article. A `#` title at the top of the article is taken off: it becomes
@@ -105,6 +110,16 @@ For bots that publish or check indexing, add:
   three (one for GBP posts, two for other pages) whose tags match the keyword, H1 and headings, with each photo's
   library alt text, and sends it to QA1. The QA1 rule still applies: the person whose bot wrote it can't pass it. An article that's already there is only replaced when the bot says so
   (`replace_article`), and the bot is told to ask first.
+- **Images from links:** `add_client_images` downloads each file on the hub's server and keeps its own copy (never just
+  the link), in `src/lib/remoteImage.ts`. Share links become direct downloads (Drive: `drive.usercontent.google.com`;
+  Dropbox: `dl=1`, keeping `rlkey`); folder links, Google Docs and web pages are refused with a reason. Only https; every
+  address a host resolves to is checked when the connection is made, so private, local, link-local and cloud metadata
+  addresses (IPv4 and IPv6, including mapped forms) are never reached, and again on each redirect (5 at most). 25 MB at
+  most, enforced while it streams, 30 seconds per link. The type comes from the file's bytes, with the Images tab's
+  types (JPEG, PNG, WebP, GIF, AVIF; no SVG); a sign-in or virus-scan page is reported as not publicly accessible, HEIC
+  as "export it as JPEG". Exact copies are spotted by a hash of the downloaded file (`library_images.content_sha256`,
+  migration 0027, also set by uploads and the Drive import; photos from before it have none, so they can't be matched).
+  Drafts still only use photos from the client's library.
 - **Only while it's with the writer:** once a deliverable is in QA, with the client or approved, drafts can only be
   changed in the hub. QA sends work back to the writer as usual.
 - **SEO deliverables only:** strategies, monthly reports, leads, tasks and the Marketing Hub aren't in the connector.

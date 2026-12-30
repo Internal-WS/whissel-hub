@@ -1,8 +1,8 @@
 // A deliverable's library photos: attaching them (the deliverable's Images picker and the connector), and choosing
 // them by their tags for a draft Claude or Grok saved (save_draft). Only the client's own library photos are ever
-// used; outside images never come in.
+// used; images from outside the library never go on a deliverable.
 import 'server-only'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentImages, imageTags, libraryImages, libraryImageTags } from '@/db/schema'
 import { logEvent } from '@/lib/events'
@@ -71,3 +71,20 @@ export async function pickImages(clientId: string, about: { keyword?: string | n
 
 // how many photos a deliverable gets when they're chosen for it
 export const IMAGES_FOR = (kind: string) => (kind === 'gbp' ? 1 : kind === 'blog' ? 3 : 2)
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+// a deliverable lost its featured photo: the first of its others becomes featured
+export async function promoteFeatured(tx: Tx | typeof db, itemId: string) {
+  const [first] = await tx.select({ id: contentImages.id }).from(contentImages).where(eq(contentImages.itemId, itemId)).orderBy(asc(contentImages.sort), asc(contentImages.createdAt)).limit(1)
+  if (first) await tx.update(contentImages).set({ featured: true }).where(eq(contentImages.id, first.id))
+}
+// deleting a library photo (the Images tab and the connector): it comes off every deliverable that used it, then it's
+// archived (the file is kept, and it's left out of the library everywhere)
+export async function archiveLibraryImage(id: string) {
+  await db.transaction(async (tx) => {
+    const uses = await tx.select({ itemId: contentImages.itemId, featured: contentImages.featured }).from(contentImages).where(eq(contentImages.imageId, id))
+    await tx.delete(contentImages).where(eq(contentImages.imageId, id))
+    for (const u of uses.filter((x) => x.featured)) await promoteFeatured(tx, u.itemId)
+    await tx.update(libraryImages).set({ archivedAt: new Date() }).where(eq(libraryImages.id, id))
+  })
+}

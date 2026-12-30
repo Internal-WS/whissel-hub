@@ -2,7 +2,7 @@
 // they are), plus a ~600px JPEG preview. Stored under library/<clientId>/ (src/lib/storage.ts: the server's disk or S3),
 // each with a row in `files`, and served by src/app/media/library/[client]/[file]/route.ts to signed-in people only.
 // Used by the hub and the scripts, so nothing here may need Next.js.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { isItemId } from './media'
 import { and, eq, max, sql } from 'drizzle-orm'
@@ -30,9 +30,15 @@ export function sniff(b: Buffer): 'jpeg' | 'png' | 'webp' | 'gif' | 'avif' | nul
 }
 
 export class ImageError extends Error {}
+// the hash of a file as it came in (library_images.content_sha256): two uploads of the same file have the same one
+export const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex')
+// a file name that's safe to show and store: no folders, control characters or odd spacing
+export const cleanFileName = (name: string | null | undefined) =>
+  (name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 200) || 'image'
 
 export type SavedFile = {
   fileName: string; previewName: string; width: number | null; height: number | null; sizeBytes: number; fileId: string; previewFileId: string
+  contentSha256: string
 }
 
 // check, shrink, convert and store one photo and its preview; throws ImageError with a short reason the person can read
@@ -58,7 +64,7 @@ export async function saveLibraryFile(db: Db, clientId: string, input: Buffer, m
   const fileName = `${id}.${ext}`, previewName = `${id}-preview.jpg`, owner = { clientId, uploadedBy: meta.uploadedBy ?? null }
   const fileId = await putFile(db, { key: libraryKey(clientId, fileName), body: out, contentType: LIBRARY_TYPES[ext], purpose: 'library', originalName: meta.originalName ?? null, ...owner })
   const previewFileId = await putFile(db, { key: libraryKey(clientId, previewName), body: preview, contentType: 'image/jpeg', purpose: 'library_preview', ...owner })
-  return { fileName, previewName, width, height, sizeBytes: out.length, fileId, previewFileId }
+  return { fileName, previewName, width, height, sizeBytes: out.length, fileId, previewFileId, contentSha256: sha256(input) }
 }
 
 // a tag by name for this client, made if it doesn't exist yet (names match without caring about case)

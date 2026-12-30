@@ -12,6 +12,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm dev`: run locally at http://localhost:3000 (needs PostgreSQL and `.env`; after `pnpm db:seed`, sign in as `jaden` with the password it printed, or `SEED_PASSWORD`)
 - `pnpm db:migrate` / `pnpm db:seed` (sample data, **local only, never on the server**)
 - Before every commit: `pnpm typecheck && pnpm lint && pnpm build`
+- `pnpm test`: the tests in `tests/` (node:test through tsx). They use the local database from `.env` (throwaway rows, deleted after), disk storage in a temp folder (never S3) and a local https server.
 - `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
 - `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
 - `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
@@ -31,6 +32,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   `deploy/whissel-jobs.timer` is only for a server without Docker (never both). `seoMonth.ts` saves each month's numbers for the monthly SEO report
   (`seo_monthly`; `--months=N` fills in past months).
 - Image library: `src/lib/library.ts` (files: checked by their bytes, resized to WebP with sharp, ~600px previews, stored under `library/<clientId>/`), served only to signed-in people by `src/app/media/library`. Data in `src/lib/libraryData.ts`, actions in `src/actions/library.ts`, UI in `src/components/library`.
+  `library_images.content_sha256` (migration 0027) is the hash of each file as it came in, so the connector skips exact copies.
   Super admins can import a Google Drive folder's photos on the Images tab (`src/lib/driveImport.ts`: in the background,
   tagged with their subfolder names, HEIC as Google's JPEG copy, each remembered in `library_images.source_ref`,
   migration 0026, so never imported twice). Needs the Google sign-in's Drive read-only access (`pnpm google:token`).
@@ -141,9 +143,13 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - CSV downloads guard against spreadsheet formulas (cells starting with `= + - @`).
 - **The connector never does more than the person could in the hub.** Every `/mcp` request goes through `callerOf`
   (token valid, login active, same `session_version`, Claude and Grok connector access), and every tool checks page
-  access and `itemRights` like the hub's own actions. Bots can't pass QA, approve or publish to websites. A finished
+  access and `itemRights` like the hub's own actions. Bots can't pass QA, approve or publish to websites. Bots can add photos to a
+  client's library only from links the person gives, saved as the hub's own copy (`add_client_images`, `src/lib/remoteImage.ts`:
+  https only, private addresses blocked at connect time and on every redirect, size and time limits, type from the bytes); they
+  list, rename, tag and delete library photos with the Images tab's rules (Image library or Marketing Hub: View to read, Edit to
+  change; deleting is marked destructive and needs the person's yes). A finished
   first draft (`save_draft`: article, H1, meta title, meta description, slug; GBP: post copy) gets photos from the
-  client's own library chosen by their tags (`src/lib/imageMatch.ts`, never outside images, only when it has none) and
+  client's own library chosen by their tags (`src/lib/imageMatch.ts`, never images from outside the library, only when it has none) and
   is sent to QA1 through `submitItem` as the person (`status_log.via` = `app:Claude`), with the same AI check as the
   hub's Send button; with no matching photo it goes to Needs image instead. Work QA or the client sent back is never
   sent on by a bot. Drafts change only while the deliverable is with the writer (`SUBMIT_FROM`); status moves still go

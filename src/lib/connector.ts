@@ -8,9 +8,9 @@ import 'server-only'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import * as Sentry from '@sentry/nextjs'
 import { z } from 'zod'
-import { and, asc, desc, eq, ilike, inArray, max, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, inArray, isNull, max, or, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
-import { approvals, clients, contentImages, contentItems, qaReviews, users, type ContentType } from '@/db/schema'
+import { approvals, clients, contentImages, contentItems, imageTags, libraryImages, libraryImageTags, qaReviews, users, type ContentType } from '@/db/schema'
 import { can, itemPage, itemRights, type Me } from './perm'
 import { PAGES } from './access'
 import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
@@ -23,6 +23,9 @@ import { hubBase } from './oauth'
 import { WRITER_FROM, WRITER_KINDS } from './aiWriter'
 import { writingPrompt, type PromptItem } from './writingPrompt'
 import { teamStrategy } from './docflow'
+import { ImageError, cleanFileName, libraryTagId, libraryUrl, saveLibraryFile, sha256 } from './library'
+import { archiveLibraryImage } from './imageMatch'
+import { LinkError, directUrl, downloadImage as download, imageProblem, type DownloadOptions } from './remoteImage'
 
 class Refused extends Error {}
 function no(msg: string): never { throw new Refused(msg) }
@@ -63,10 +66,12 @@ const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' 
 - Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Once a first draft has all of those, the hub adds photos from the client's own library (chosen by their tags) and sends it to QA1; if no photo matches, it goes to Needs image for the person. Work sent back by QA or the client isn't sent on: the person does that.
 - After it's live: save_live_url, and record_indexing once you've checked Google.
 - add_note leaves a team-only note in the deliverable's History; add_deliverables adds planned work to a month.
-- You can't pass QA, approve, publish to websites or bring in outside images. Everything you save is marked as done through you in the History. Clients never see the History or notes.`
+- The image library: list_client_images shows a client's photos and tags. add_client_images saves photos from links the person gives you (image files, Google Drive or Dropbox file links) as the hub's own copies; update_client_image and tag_client_images change their names, alt text and tags (the hub picks photos for drafts by their tags). delete_client_image deletes one: ask the person to confirm first.
+- You can't pass QA, approve or publish to websites, and drafts only use photos from the client's library. Everything you save is marked as done through you in the History. Clients never see the History or notes.`
 
 // the hub's tools for one person, as one MCP server. `app` is "Claude", "Grok" or the app's host.
-export function hubServer(me: Me, app: string) {
+// `opts` is for the tests only (the route never passes it): download settings, such as a test server's certificate.
+export function hubServer(me: Me, app: string, opts: { download?: DownloadOptions } = {}) {
   const server = new McpServer({ name: 'whissel-hub', title: 'Whissel Hub', version: '1.0.0' }, { instructions: INSTRUCTIONS })
   const via = `app:${app}`
 
@@ -497,6 +502,200 @@ export function hubServer(me: Me, app: string) {
     if (!note) no('Write the note first.')
     await logEvent(db, { itemId: it.id, type: 'note', byUser: me.id, via: app, note })
     return { added: true, link: link(it) }
+  }))
+
+  // ───────────────────────────── the image library (the Images tab's rules: Image library or Marketing Hub, View to read, Edit to change)
+  function library(level: 'view' | 'edit') {
+    needs(level)
+    if (!can(me, 'images', level) && !can(me, 'marketing', level)) {
+      no(level === 'edit' ? 'Changing a client’s image library needs Image library: Edit. A super admin can change it in Page access.' : 'Reading a client’s image library needs Image library: View. A super admin can change it in Page access.')
+    }
+  }
+  const imageId = z.string().max(64).describe('The image’s id, from list_client_images')
+  const tagList = z.array(z.string().min(1).max(60)).max(20)
+  // one tag name per tag, as typed (case ignored when matching)
+  const tagNames = (list: string[] | undefined) => {
+    const seen = new Map<string, string>()
+    for (const t of list ?? []) { const n = t.replace(/\s+/g, ' ').trim().slice(0, 60); if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n) }
+    return [...seen.values()]
+  }
+  const clip = (v: string | undefined, n: number) => (v === undefined ? undefined : v.replace(/\s+/g, ' ').trim().slice(0, n) || null)
+  // a library photo this person can reach: not deleted, and its client is active
+  async function photo(pid: string) {
+    if (!z.uuid().safeParse(pid).success) no('That isn’t an image id. list_client_images gives each one’s id.')
+    const [row] = await db.select({ img: libraryImages, client: { id: clients.id, slug: clients.slug, name: clients.name } })
+      .from(libraryImages).innerJoin(clients, eq(clients.id, libraryImages.clientId))
+      .where(and(eq(libraryImages.id, pid), isNull(libraryImages.archivedAt), eq(clients.active, true))).limit(1)
+    if (!row) no('No image has that id.')
+    return row
+  }
+  async function addTags(clientId: string, ids: string[], names: string[]) {
+    for (const n of names) {
+      const tagId = await libraryTagId(db, clientId, n)
+      await db.insert(libraryImageTags).values(ids.map((i) => ({ imageId: i, tagId }))).onConflictDoNothing()
+    }
+  }
+  async function removeTags(clientId: string, ids: string[], names: string[]) {
+    if (!names.length) return
+    const tags = await db.select({ id: imageTags.id }).from(imageTags).where(and(eq(imageTags.clientId, clientId), inArray(sql`lower(${imageTags.name})`, names.map((n) => n.toLowerCase()))))
+    if (tags.length) await db.delete(libraryImageTags).where(and(inArray(libraryImageTags.imageId, ids), inArray(libraryImageTags.tagId, tags.map((t) => t.id))))
+  }
+  // the photos as the tools give them
+  async function photosOut(rows: (typeof libraryImages.$inferSelect)[]) {
+    const ids = rows.map((r) => r.id)
+    const tags = ids.length ? await db.select({ imageId: libraryImageTags.imageId, name: imageTags.name }).from(libraryImageTags).innerJoin(imageTags, eq(imageTags.id, libraryImageTags.tagId)).where(inArray(libraryImageTags.imageId, ids)).orderBy(asc(imageTags.sort), asc(imageTags.name)) : []
+    const uses = ids.length ? await db.select({ imageId: contentImages.imageId, n: sql<number>`count(*)::int` }).from(contentImages).where(inArray(contentImages.imageId, ids)).groupBy(contentImages.imageId) : []
+    const byIds = [...new Set(rows.map((r) => r.uploadedBy).filter((v): v is string => !!v))]
+    const people = byIds.length ? await db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, byIds)) : []
+    return rows.map((r) => ({
+      id: r.id, file_name: r.originalName, url: `${hubBase()}${libraryUrl(r.clientId, r.fileName)}`, preview_url: `${hubBase()}${libraryUrl(r.clientId, r.previewName)}`,
+      alt_text: r.altText, description: r.description, tags: tags.filter((t) => t.imageId === r.id).map((t) => t.name),
+      width: r.width, height: r.height, size_bytes: r.sizeBytes, added_on: isoDay(r.createdAt),
+      added_by: r.fromClient ? 'the client' : personName(people.find((p) => p.id === r.uploadedBy)) || null,
+      used_on_deliverables: uses.find((u) => u.imageId === r.id)?.n ?? 0,
+    }))
+  }
+  const photoById = async (pid: string) => (await photosOut(await db.select().from(libraryImages).where(eq(libraryImages.id, pid))))[0]
+
+  server.registerTool('list_client_images', {
+    title: 'List a client’s images',
+    description: 'The photos in a client’s image library (the Images tab), newest first: id, file name, address, alt text, description, tags, size, when and by whom it was added, and how many deliverables use it. The addresses open only for people signed in to the hub. Search looks in the file name, alt text, description and tags; tag gives only photos with that tag. Also gives the client’s tags with how many photos have each.',
+    inputSchema: {
+      client: z.string().max(100).describe('The client’s slug or name'),
+      search: z.string().max(100).optional().describe('Words to look for in the file name, alt text, description or tags'),
+      tag: z.string().max(60).optional().describe('Only photos with this tag'),
+      limit: z.number().int().min(1).max(200).optional().describe('How many to give (default 50, at most 200)'),
+      offset: z.number().int().min(0).optional().describe('How many to skip, for the next page'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    library('view')
+    const c = await clientBy(a.client), limit = a.limit ?? 50, offset = a.offset ?? 0
+    const where: SQL[] = [eq(libraryImages.clientId, c.id), isNull(libraryImages.archivedAt)]
+    const tagged = (cond: SQL) => sql`exists (select 1 from ${libraryImageTags} join ${imageTags} on ${imageTags.id} = ${libraryImageTags.tagId} where ${libraryImageTags.imageId} = ${libraryImages.id} and ${cond})`
+    if (a.tag?.trim()) where.push(tagged(sql`lower(${imageTags.name}) = lower(${a.tag.trim()})`))
+    for (const w of (a.search ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 8)) {
+      const like = `%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`
+      where.push(or(ilike(libraryImages.originalName, like), ilike(libraryImages.altText, like), ilike(libraryImages.description, like), tagged(ilike(imageTags.name, like)))!)
+    }
+    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(libraryImages).where(and(...where))
+    const rows = await db.select().from(libraryImages).where(and(...where)).orderBy(desc(libraryImages.createdAt), asc(libraryImages.id)).limit(limit).offset(offset)
+    const tags = await db.select({ name: imageTags.name, photos: sql<number>`count(${libraryImages.id})::int` }).from(imageTags)
+      .leftJoin(libraryImageTags, eq(libraryImageTags.tagId, imageTags.id)).leftJoin(libraryImages, and(eq(libraryImages.id, libraryImageTags.imageId), isNull(libraryImages.archivedAt)))
+      .where(eq(imageTags.clientId, c.id)).groupBy(imageTags.id, imageTags.name, imageTags.sort).orderBy(asc(imageTags.sort), asc(imageTags.name))
+    return { client: c.slug, total, offset, more: offset + rows.length < total, images: await photosOut(rows), tags }
+  }))
+
+  server.registerTool('add_client_images', {
+    title: 'Add images to a client’s library',
+    description: 'Downloads 1 to 20 images from links the person gave you and saves the hub’s own copy in the client’s image library, with an optional file name, alt text, description and tags. Takes direct https image links, Google Drive file links and Dropbox file links (shared with anyone who has the link); not folder links, Google Docs or web pages. JPEG, PNG, WebP, GIF and AVIF only, up to 25 MB each. A photo already in the client’s library (the exact same file) is skipped. Each link gets its own result: added (with the new image’s id), skipped or failed, with the reason; one failure doesn’t stop the others. Only use links the person gave you or asked you to use.',
+    inputSchema: {
+      client: z.string().max(100).describe('The client’s slug or name'),
+      items: z.array(z.object({
+        url: z.string().min(1).max(2000).describe('An https link to one image file'),
+        file_name: z.string().max(200).optional().describe('The name to show in the library (otherwise the file’s own name)'),
+        alt_text: z.string().max(250).optional(),
+        description: z.string().max(1000).optional().describe('A short note on what the photo shows, for the team'),
+        tags: tagList.optional().describe('Tags to put on it, such as the service or place it shows; new ones are created'),
+      })).min(1).max(20),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, (a) => run(async () => {
+    library('edit')
+    const c = await clientBy(a.client)
+    const results: { item: number; url: string; result: 'added' | 'skipped' | 'failed'; reason?: string; id?: string; file_name?: string }[] = []
+    for (const [i, it] of a.items.entries()) {
+      const base = { item: i + 1, url: it.url }
+      try {
+        const link = directUrl(it.url)
+        if ('error' in link) { results.push({ ...base, result: 'failed', reason: link.error }); continue }
+        const got = await download(link.url, opts.download)
+        const problem = imageProblem(got.bytes, got.contentType)
+        if (problem) { results.push({ ...base, result: 'failed', reason: problem }); continue }
+        const hash = sha256(got.bytes)
+        const [dup] = await db.select({ id: libraryImages.id }).from(libraryImages).where(and(eq(libraryImages.clientId, c.id), eq(libraryImages.contentSha256, hash), isNull(libraryImages.archivedAt))).limit(1)
+        if (dup) { results.push({ ...base, result: 'skipped', reason: 'This exact file is already in the client’s library.', id: dup.id }); continue }
+        const name = cleanFileName(it.file_name?.trim() || got.fileName)
+        const saved = await saveLibraryFile(db, c.id, got.bytes, { uploadedBy: me.id, originalName: name })
+        const [img] = await db.insert(libraryImages).values({ clientId: c.id, ...saved, originalName: name, altText: clip(it.alt_text, 250), description: clip(it.description, 1000), uploadedBy: me.id })
+          .returning({ id: libraryImages.id })
+        await addTags(c.id, [img.id], tagNames(it.tags))
+        results.push({ ...base, result: 'added', id: img.id, file_name: name })
+      } catch (e) {
+        if (e instanceof LinkError || e instanceof ImageError) { results.push({ ...base, result: 'failed', reason: e.message }); continue }
+        console.error('[connector] an image link failed', e instanceof Error ? e.message : e)
+        results.push({ ...base, result: 'failed', reason: 'The hub couldn’t save it. Try again; if it keeps failing, add it on the Images tab.' })
+      }
+    }
+    const count = (r: string) => results.filter((x) => x.result === r).length
+    return { client: c.slug, added: count('added'), skipped: count('skipped'), failed: count('failed'), results }
+  }))
+
+  server.registerTool('update_client_image', {
+    title: 'Change an image’s details',
+    description: 'Changes one library image’s file name, alt text, description or tags. Leave out what shouldn’t change; an empty alt text or description clears it. tags replaces all of its tags; add_tags and remove_tags change only those.',
+    inputSchema: {
+      id: imageId,
+      file_name: z.string().max(200).optional(),
+      alt_text: z.string().max(250).optional(),
+      description: z.string().max(1000).optional(),
+      tags: tagList.optional().describe('All of its tags (the ones not listed come off)'),
+      add_tags: tagList.optional(),
+      remove_tags: tagList.optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    library('edit')
+    const { img, client } = await photo(a.id)
+    if ([a.file_name, a.alt_text, a.description, a.tags, a.add_tags, a.remove_tags].every((v) => v === undefined)) no('Say what to change: file_name, alt_text, description or tags.')
+    const set: Partial<typeof libraryImages.$inferInsert> = {}
+    if (a.file_name !== undefined) set.originalName = cleanFileName(a.file_name)
+    if (a.alt_text !== undefined) set.altText = clip(a.alt_text, 250)
+    if (a.description !== undefined) set.description = clip(a.description, 1000)
+    if (Object.keys(set).length) await db.update(libraryImages).set(set).where(eq(libraryImages.id, img.id))
+    if (a.tags !== undefined) {
+      await db.delete(libraryImageTags).where(eq(libraryImageTags.imageId, img.id))
+      await addTags(client.id, [img.id], tagNames(a.tags))
+    }
+    await addTags(client.id, [img.id], tagNames(a.add_tags))
+    await removeTags(client.id, [img.id], tagNames(a.remove_tags))
+    return { updated: true, client: client.slug, image: await photoById(img.id) }
+  }))
+
+  server.registerTool('tag_client_images', {
+    title: 'Tag images',
+    description: 'Adds tags to, or takes tags off, up to 100 images of one client at once (the hub picks photos for drafts by their tags). New tags are created; other tags stay as they are.',
+    inputSchema: {
+      ids: z.array(imageId).min(1).max(100).describe('The images’ ids, all from the same client'),
+      add: tagList.optional().describe('Tags to put on every one'),
+      remove: tagList.optional().describe('Tags to take off every one'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    library('edit')
+    const add = tagNames(a.add), remove = tagNames(a.remove)
+    if (!add.length && !remove.length) no('Say which tags to add or remove.')
+    const ids = [...new Set(a.ids)], found: Awaited<ReturnType<typeof photo>>[] = []
+    for (const i of ids) found.push(await photo(i))
+    const clientIds = new Set(found.map((f) => f.client.id))
+    if (clientIds.size > 1) no('Those images belong to more than one client. Tag one client’s images at a time.')
+    const clientId = found[0].client.id
+    await addTags(clientId, ids, add)
+    await removeTags(clientId, ids, remove)
+    return { client: found[0].client.slug, images: ids.length, added: add, removed: remove }
+  }))
+
+  server.registerTool('delete_client_image', {
+    title: 'Delete an image',
+    description: 'Deletes one image from a client’s library, as the Images tab’s Delete does: it comes off every deliverable that uses it and no longer shows anywhere in the hub. Before calling this, tell the person which image it is (its file name and the deliverables that use it) and ask them to confirm; only call it once they say yes.',
+    inputSchema: { id: imageId },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, (a) => run(async () => {
+    library('edit')
+    const { img, client } = await photo(a.id)
+    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(contentImages).where(eq(contentImages.imageId, img.id))
+    await archiveLibraryImage(img.id)
+    return { deleted: true, client: client.slug, id: img.id, file_name: img.originalName, removed_from_deliverables: n }
   }))
 
   return server

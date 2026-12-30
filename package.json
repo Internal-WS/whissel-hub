@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "NODE_OPTIONS='--require ./tests/server-only.cjs' tsx --test --test-concurrency=1 tests/*.test.ts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
