@@ -89,6 +89,25 @@ the same Google sign-in, which needs Drive read-only access:
    `GOOGLE_REFRESH_TOKEN` on the server.
 3. Share each client's photo folder with the agency Google account (Viewer is enough).
 
+## 3c. Photos in an S3 bucket (`pnpm library:import`)
+
+For photos already in an S3 bucket (Amazon S3, or R2, Backblaze, Wasabi), a command copies them into clients' image
+libraries. Each photo is checked, shrunk and saved in the hub's own storage like an upload; the folders it sits in become
+its tags; it's remembered, so running it again only brings in new ones; an exact copy of a photo the client already has
+is skipped. JPEG, PNG, WebP, GIF and AVIF up to 25 MB (HEIC and bigger files are listed as failed).
+
+1. Make an access key that can **read** the bucket (List and Get on it is enough; nothing needs write access). Put it in
+   the server's environment, never in the code or the chat: `LIBRARY_IMPORT_S3_ACCESS_KEY_ID`,
+   `LIBRARY_IMPORT_S3_SECRET_ACCESS_KEY`, `LIBRARY_IMPORT_S3_REGION` (e.g. `us-east-1`), and for R2, Backblaze or
+   Wasabi `LIBRARY_IMPORT_S3_ENDPOINT` (plus `LIBRARY_IMPORT_S3_FORCE_PATH_STYLE=true` if the provider asks for it).
+   These are separate from the hub's own storage settings (`S3_*`); without them it uses the usual AWS credentials.
+2. Run it on the server (in the hub's container), where the real database and storage are. First a preview:
+   - one client: `pnpm library:import --client=<slug> --from=s3://bucket/folder/`
+   - many clients, one folder each named with the client's slug or name: `pnpm library:import --clients-from-folders --from=s3://bucket/clients/`
+3. If the numbers look right, run the same command with `--write`. Options: `--tags=a,b` (on every photo),
+   `--no-folder-tags`, `--by=<username>` (who they're "added by"; default the first super admin), `--limit=20` (try a few first).
+4. Take the key off the server when you're done.
+
 ## 4. Meta Ads
 
 1. In **Business Manager** (business.facebook.com) → Business settings → **Users → System users → Add**.

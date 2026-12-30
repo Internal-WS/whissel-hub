@@ -15,6 +15,7 @@
     "db:studio": "drizzle-kit studio",
     "users": "tsx scripts/users.ts",
     "storage:to-s3": "tsx scripts/storage-to-s3.ts",
+    "library:import": "tsx scripts/library-import.ts",
     "data:export": "tsx scripts/data-migration.ts export",
     "data:import": "tsx scripts/data-migration.ts import",
     "jobs:nightly": "tsx src/jobs/nightly.ts",

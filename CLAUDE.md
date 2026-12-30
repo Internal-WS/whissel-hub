@@ -16,6 +16,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
 - `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
 - `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
+- `pnpm library:import --client=<slug> | --clients-from-folders --from=s3://bucket/folder/ [--write]`: bulk import photos from another S3 bucket into image libraries (`src/lib/s3Import.ts`, keys in `LIBRARY_IMPORT_S3_*`; folders become tags; preview without `--write`; never twice, via `source_ref`).
 - `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload a skill from the command line (normally done in **Agency Hub → Claude skills**, `docs/ai-writer.md`).
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
 - Schema change: edit `src/db/schema.ts`, then `pnpm db:generate` (writes `drizzle/NNNN_*.sql`), then `pnpm db:migrate`. Commit the migration files.
