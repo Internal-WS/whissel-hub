@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { seoClients } from '@/lib/seoData'
 import { adPerformance } from '@/lib/adsData'
-import { requirePage, can } from '@/lib/perm'
+import { requirePage, isSuperAdmin } from '@/lib/perm'
 import { compact, money, pct, shortDay, shortUrl } from '@/lib/format'
 import { PageHead } from '@/components/PageHead'
 import { ClientLogo } from '@/components/ClientLogo'
@@ -19,8 +19,8 @@ export default async function MarketingClients({ searchParams }: { searchParams:
   const cur = all[0]?.currency ?? 'CAD', withValue = all.filter((p) => p.value > 0)
   return (
     <>
-      <PageHead title="Clients" note={hidden ? <Link href="/agency/onboarding" className="-mt-3 mb-4 inline-block text-[13px] text-muted no-underline hover:text-orange-soft">{hidden} client{hidden === 1 ? ' is' : 's are'} onboarding and hidden here · see Onboarding →</Link> : null}>
-        {can(me, 'clients', 'edit') && <Link href="/agency/clients/new" className="btn btn-primary">+ Add client</Link>}
+      <PageHead title="Clients" note={hidden && isSuperAdmin(me) ? <Link href="/agency/onboarding" className="-mt-3 mb-4 inline-block text-[13px] text-muted no-underline hover:text-orange-soft">{hidden} client{hidden === 1 ? ' is' : 's are'} onboarding and hidden here · see Onboarding →</Link> : null}>
+        {isSuperAdmin(me) && <Link href="/agency/clients/new" className="btn btn-primary">+ Add client</Link>}
         <nav className="chips" aria-label="Period">{PERIODS.map((p) => <Link key={p} href={p === 28 ? '/marketing' : `/marketing?d=${p}`} aria-current={p === days ? 'page' : undefined}>{p} days</Link>)}</nav>
       </PageHead>
       {all.length > 0 && (
@@ -39,7 +39,7 @@ export default async function MarketingClients({ searchParams }: { searchParams:
             return (
               <article key={c.id} className="panel relative grid content-start gap-4 hover:ring-1 hover:ring-orange">
                 <header className="flex items-center gap-3"><ClientLogo client={c} size={40} /><div className="grid min-w-0"><Link href={href} className="truncate font-bold no-underline after:absolute after:inset-0">{c.name}</Link>{c.website && <span className="truncate text-xs text-muted">{shortUrl(c.website)}</span>}</div></header>
-                <div className="flex flex-wrap gap-1.5">{plats.length ? plats.map((p) => { const P = A?.platforms[p]; return <PlatformChip key={p} platform={p} ads={P?.activeAds} on={(P?.activeAds ?? 0) > 0 || (P?.spend ?? 0) > 0} /> }) : <span className="sm">No ad accounts linked{can(me, 'clients', 'edit') && <> · <Link href={`/agency/clients/${c.slug}/settings`} className="relative z-10 text-orange-soft">Add them in Settings</Link></>}</span>}</div>
+                <div className="flex flex-wrap gap-1.5">{plats.length ? plats.map((p) => { const P = A?.platforms[p]; return <PlatformChip key={p} platform={p} ads={P?.activeAds} on={(P?.activeAds ?? 0) > 0 || (P?.spend ?? 0) > 0} /> }) : <span className="sm">No ad accounts linked{isSuperAdmin(me) && <> · <Link href={`/agency/clients/${c.slug}/settings`} className="relative z-10 text-orange-soft">Add them in Settings</Link></>}</span>}</div>
                 {A ? (
                   <>
                     <div className="grid grid-cols-3 gap-2">

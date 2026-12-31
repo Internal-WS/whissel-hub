@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { eq, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, clientMembers, onboardingSteps, pipelineDeals } from '@/db/schema'
-import { requireClientAccess, requirePage, can } from '@/lib/perm'
+import { requireClientAccess, requirePage, can, requireAgencyHub } from '@/lib/perm'
 import { performance } from '@/lib/data'
 import { KIND_LABEL, compact, isMkt, money } from '@/lib/format'
 import { Stat } from '@/components/Stat'
@@ -12,6 +12,7 @@ const STAGES_MKT = [['Creating', ['planned', 'drafting', 'qa_failed', 'changes_r
 
 export default async function Overview({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
+  await requireAgencyHub() // the Agency Hub is super admins only
   const me = await requirePage('clients')
   const { client } = await requireClientAccess(slug)
   const base = `/agency/clients/${slug}`

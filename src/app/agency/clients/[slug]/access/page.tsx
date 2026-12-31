@@ -1,13 +1,14 @@
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clientMembers, users } from '@/db/schema'
-import { requireClientAccess, requirePage, can, isSuperAdmin } from '@/lib/perm'
+import { requireClientAccess, requirePage, can, isSuperAdmin, requireAgencyHub } from '@/lib/perm'
 import { ago, isMkt, shortUrl } from '@/lib/format'
 import { AutoSubmit, Submit } from '@/components/Buttons'
 import { PasswordField } from '@/components/PasswordField'
 import { addMember, setMemberRole, removeMember } from '../../actions'
 
 export default async function Access({ params }: { params: Promise<{ slug: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   const me = await requirePage('clients')
   const { slug } = await params
   const { client } = await requireClientAccess(slug)

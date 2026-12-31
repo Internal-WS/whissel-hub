@@ -8,7 +8,7 @@ import { revalidatePath } from 'next/cache'
 import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
-import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs } from '@/db/schema'
+import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs, libraryImages, libraryImageTags } from '@/db/schema'
 import { requireAgency, requireSuperAdmin, requireAccess, can, homeFor, itemRights, itemPage, hubPage } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
 import { qaHome, HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hasIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
@@ -18,6 +18,10 @@ import { WorkflowError, aiCheckSoon, flows, moveItem, startWriting, submitItem, 
 import { flowChoices, flowOf, ownsStep, stepOf } from '@/lib/flow'
 import { changedFields, logEvent, logEvents } from '@/lib/events'
 import { strategyLocked } from '@/lib/docflow'
+import { attachLibraryImages } from '@/lib/imageMatch'
+import { ImageError, cleanFileName, libraryTagId, saveLibraryFile, sha256 } from '@/lib/library'
+import { LinkError, downloadImage, imageProblem } from '@/lib/remoteImage'
+import { scanPage, sitePage } from '@/lib/siteImages'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 const done = (path: string, msg: string) => go(path, 'ok', msg)
@@ -161,6 +165,90 @@ export async function moveAction(id: string, to: string) {
   const back = await itemPath(id)
   await step(back, () => moveItem(me, id, to))
   return done(back, 'Updated')
+}
+
+// My work → Images needed's pop-up: the photos ticked from the client's own library go on the draft (only that client's,
+// checked in attachLibraryImages), then it's sent to QA1 as the person if nothing else is missing; if something is, it
+// stays at Writing (and shows under Fixes needed) with what. Changing images takes Edit on the deliverable or Image
+// library: Edit, like the deliverable's own picker; sending it on takes Edit on the deliverable (submitItem checks).
+export async function photosAndSend(id: string, fd: FormData) {
+  const back = '/seo/work?show=images'
+  const me = await requireAgency()
+  const it = isId(id) ? await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) }) : undefined
+  if (!it) return fail(back, 'That deliverable no longer exists.')
+  const r = itemRights(me, it.kind, it.status)
+  if (!r.open || !(r.edit || can(me, 'images', 'edit'))) return fail(back, 'You can’t change this deliverable’s images.')
+  const ids = [...new Set(fd.getAll('pick').map(String))].filter(isId).slice(0, 20)
+  if (!ids.length) return fail(`${back}&pick=${id}`, 'Tick a photo first.')
+  const added = await attachLibraryImages(id, it.clientId, ids, me.id)
+  if (!added) return fail(`${back}&pick=${id}`, 'Those photos aren’t in this client’s library any more.')
+  return sendWithPhotos(me, it, r.edit, added, back)
+}
+
+// after photos went on a draft at Writing: send it to QA1 when the person may, else just say how many went on
+async function sendWithPhotos(me: Awaited<ReturnType<typeof requireAgency>>, it: { id: string; status: string }, edit: boolean, added: number, back: string, extra = '') {
+  const photos = `${added} ${added === 1 ? 'photo' : 'photos'} added${extra}`
+  if (it.status !== 'drafting' || !edit) return done(back, `${photos}.`)
+  try {
+    const sent = await submitItem(me, it.id)
+    aiCheckSoon(sent)
+    return done(back, `${photos} and sent to QA1.`)
+  } catch (e) {
+    if (e instanceof WorkflowError) return done(back, `${photos}. It stays at Writing: ${e.message}`)
+    throw e
+  }
+}
+
+// Images needed → From the live site: the ticked photos from a page of the client's own website go in their library
+// (the hub's own copy, tagged Website, each remembered by its address so it's never brought in twice), then on the draft,
+// which goes to QA1 like Choose photo. Only photos the page really shows (read again here), at most 10, and only for
+// people who may add to the library (Image library: Edit).
+export async function photosFromSite(id: string, fd: FormData) {
+  const me = await requireAgency()
+  const it = isId(id) ? await db.query.contentItems.findFirst({ where: eq(contentItems.id, id) }) : undefined
+  const back = '/seo/work?show=images'
+  if (!it) return fail(back, 'That deliverable no longer exists.')
+  const r = itemRights(me, it.kind, it.status)
+  if (!r.open || !can(me, 'images', 'edit')) return fail(back, 'Adding photos to the library needs Image library: Edit.')
+  const client = await db.query.clients.findFirst({ where: eq(clients.id, it.clientId), columns: { website: true } })
+  const page = sitePage(String(fd.get('page') ?? ''), client?.website)
+  const here = `${back}&pick=${id}&site=${'url' in page ? encodeURIComponent(page.url) : ''}`
+  if ('error' in page) return fail(here, page.error)
+  const picks = [...new Set(fd.getAll('pick').map(String))].slice(0, 10)
+  if (!picks.length) return fail(here, 'Tick a photo first.')
+  let onPage: { url: string; alt: string | null }[]
+  try { onPage = await scanPage(page.url) } catch (e) { return fail(here, e instanceof LinkError ? e.message : 'The page couldn’t be read.') }
+  const chosen = onPage.filter((p) => picks.includes(p.url))
+  if (!chosen.length) return fail(here, 'Those photos aren’t on the page any more.')
+  const tag = await libraryTagId(db, it.clientId, 'Website')
+  const ids: string[] = []
+  const failed: string[] = []
+  for (const p of chosen) {
+    const ref = `site:${p.url.slice(0, 900)}`
+    try {
+      const [had] = await db.select({ id: libraryImages.id }).from(libraryImages).where(and(eq(libraryImages.clientId, it.clientId), eq(libraryImages.sourceRef, ref), isNull(libraryImages.archivedAt))).limit(1)
+      if (had) { ids.push(had.id); continue }
+      const got = await downloadImage(p.url)
+      const problem = imageProblem(got.bytes, got.contentType)
+      if (problem) { failed.push(problem); continue }
+      const [dup] = await db.select({ id: libraryImages.id }).from(libraryImages).where(and(eq(libraryImages.clientId, it.clientId), eq(libraryImages.contentSha256, sha256(got.bytes)), isNull(libraryImages.archivedAt))).limit(1)
+      if (dup) { ids.push(dup.id); continue }
+      const name = cleanFileName(got.fileName)
+      const saved = await saveLibraryFile(db, it.clientId, got.bytes, { uploadedBy: me.id, originalName: name })
+      const [img] = await db.insert(libraryImages).values({ clientId: it.clientId, ...saved, originalName: name, altText: p.alt, uploadedBy: me.id, sourceRef: ref })
+        .onConflictDoNothing().returning({ id: libraryImages.id })
+      if (!img) continue
+      await db.insert(libraryImageTags).values({ imageId: img.id, tagId: tag }).onConflictDoNothing()
+      ids.push(img.id)
+    } catch (e) {
+      if (e instanceof LinkError || e instanceof ImageError) { failed.push(e.message); continue }
+      throw e
+    }
+  }
+  if (!ids.length) return fail(here, `None of them could be brought in: ${failed[0] ?? 'try another photo'}`)
+  const added = await attachLibraryImages(id, it.clientId, ids, me.id)
+  revalidatePath(`/seo/clients`)
+  return sendWithPhotos(me, it, r.edit, added, back, failed.length ? ` (${failed.length} couldn’t be brought in)` : '')
 }
 
 // the writer sending it on: to QA1 (SEO, as its workflow says), Diego (marketing), or back to the client after their changes

@@ -1,10 +1,11 @@
 import Link from 'next/link'
-import { requireClientAccess, requirePage } from '@/lib/perm'
+import { requireClientAccess, requirePage, requireAgencyHub } from '@/lib/perm'
 import { ago, isMkt, shortUrl } from '@/lib/format'
 import { Submit } from '@/components/Buttons'
 import { saveSources } from '../../actions'
 
 export default async function Connections({ params }: { params: Promise<{ slug: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   await requirePage('analytics', 'edit')
   const { slug } = await params
   const { client } = await requireClientAccess(slug)

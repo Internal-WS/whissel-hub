@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clientQuestionnaires, onboardingSteps, users } from '@/db/schema'
-import { requireClientAccess, requirePage, can } from '@/lib/perm'
+import { requireClientAccess, requirePage, can, requireAgencyHub } from '@/lib/perm'
 import { shortDay } from '@/lib/format'
 import { progress, questionnaireMarkdown, sectionsFor } from '@/lib/questionnaire'
 import { setQuestionnaireWebsite } from '@/actions/questionnaire'
@@ -12,6 +12,7 @@ import { AutoSubmit } from '@/components/Buttons'
 
 // the client's onboarding questionnaire: what they answered, and the team filling it in (e.g. on the onboarding call)
 export default async function ClientQuestionnaire({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ edit?: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   const me = await requirePage('onboarding')
   const { slug } = await params
   const { client } = await requireClientAccess(slug)

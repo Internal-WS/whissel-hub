@@ -20,7 +20,7 @@ import { NOT_STARTED, PLAN_OPEN, cleanIntent, hasIntent, monthLabel, normKw, par
 import { logEvents } from '@/lib/events'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
-const safeBack = (from: unknown) => (typeof from === 'string' && /^\/seo\/(plan|clients\/[\w-]+\/[\w-]+)(\?[\w=&%.+-]*)?$/.test(from) ? from : '/seo')
+const safeBack = (from: unknown) => (typeof from === 'string' && /^\/seo\/(plan|work|clients\/[\w-]+\/[\w-]+)(\?[\w=&%.+-]*)?$/.test(from) ? from : '/seo')
 const isId = (s: string) => /^[0-9a-f-]{36}$/i.test(s)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 

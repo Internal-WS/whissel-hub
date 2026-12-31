@@ -6,20 +6,20 @@ import { revalidatePath } from 'next/cache'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { clientQuestionnaires, clients, onboardingSteps } from '@/db/schema'
-import { requireUser, requireClientAccess, can, type Me } from '@/lib/perm'
+import { requireUser, requireClientAccess, isSuperAdmin, homeFor, type Me } from '@/lib/perm'
 import { withFlash } from '@/lib/flash'
 import { MAX_LEN, ACCESS_CHOICES, fieldsOf, looksLikePassword, sectionByKey, type Answers } from '@/lib/questionnaire'
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidatePath('/', 'layout'); redirect(withFlash(path, key, msg)) }
 
-// who may change a client's answers: a login of that client, or the team with Client onboarding: Edit
+// who may change a client's answers: a login of that client, or a super admin (the team's page is in the Agency Hub)
 async function allowed(clientId: string, from: FormDataEntryValue | null) {
   const me = await requireUser()
   const c = /^[0-9a-f-]{36}$/i.test(clientId) ? await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { id: true, slug: true } }) : undefined
   if (!c) return go('/portal', 'err', 'That questionnaire isn’t available.')
   if (me.agencyRole) {
     await requireClientAccess(c.slug)
-    if (!can(me, 'onboarding', 'edit')) return go(`/agency/clients/${c.slug}`, 'err', 'You need Client onboarding: Edit to change the questionnaire.')
+    if (!isSuperAdmin(me)) return go(homeFor(me), 'err', 'Only a super admin can change the questionnaire.')
   } else if (!me.memberships.some((m) => m.clientId === c.id)) return go('/portal', 'err', 'That questionnaire isn’t available.')
   // the team works on its own page unless it's previewing the portal
   const back = me.agencyRole && from !== 'portal' ? `/agency/clients/${c.slug}/questionnaire?edit=1` : `/portal/${c.slug}/onboarding`

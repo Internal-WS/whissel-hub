@@ -29,7 +29,8 @@
     "docs:import": "tsx src/jobs/importDocs.ts",
     "docs:fix-headings": "tsx scripts/fix-doc-headings.ts",
     "strategy:import": "tsx scripts/import-strategy.ts",
-    "ai:skills": "tsx scripts/ai-skills.ts"
+    "ai:skills": "tsx scripts/ai-skills.ts",
+    "images:from-live": "tsx scripts/images-from-live.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

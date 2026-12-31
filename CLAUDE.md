@@ -21,6 +21,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   strategies approved before the hub did it on approval (`src/lib/strategyPlan.ts`). Preview without `--write`.
 - `pnpm tasks:catch-up --user=<username> [--write]`: one-time catch-up of a super admin's task board to where the hub is
   (31 Dec 2026; `scripts/tasks-catch-up.ts`, matched by title, safe to run again). Preview without `--write`.
+- `pnpm images:from-live [--client=<slug>] [--kinds=blog|all] [--limit=N] [--write]`: photos for live deliverables with none in the hub, from their own live pages (`src/lib/liveImages.ts`: the featured/social image and the post's own photos, not related posts, author box or footer; photos on 3+ of a client's pages left out; WordPress full-size originals first; saved in the library tagged Website, `source_ref` = `site:<url>`, first one featured, History via `live site`). Preview without `--write`; safe to run again.
 - `pnpm library:import --client=<slug> | --clients-from-folders --from=s3://bucket/folder/ [--write]`: bulk import photos from another S3 bucket into image libraries (`src/lib/s3Import.ts`, keys in `LIBRARY_IMPORT_S3_*`; folders become tags; preview without `--write`; never twice, via `source_ref`).
 - `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload a skill from the command line (normally done in **Agency Hub → Claude skills**, `docs/ai-writer.md`).
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
@@ -93,17 +94,29 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   the client already has aren't listed. No Claude API use. **My work** (`src/app/seo/work`, every team member, each
   part gated by page access; it is also where SEO QA lives: the QA tile is the old Quality Assurance page, `QaQueue` in
   `src/views/QaQueue.tsx`, with stage chips, client and month, Start session, others' items and fixes sent back;
-  `/seo/qa` forwards there and sessions exit there through `qaHome` in `src/lib/seo.ts`; marketing keeps `/marketing/qa`): fixes on work they wrote, their drafts at Writing, QA steps they own,
-  and planning: the Keywords to sign off tile shows clients still short of keywords next month (by type, with Plan →) and each client's Planned
-  keywords (this month, next, and flagged ones) with tick boxes, a blog's intent picker and Send ticked to Ready to write
+  `/seo/qa` forwards there and sessions exit there through `qaHome` in `src/lib/seo.ts`; marketing keeps `/marketing/qa`): Images needed and Fixes needed (nothing is written by hand, so everyone with Edit on that kind sees all of it: drafts at
+  Writing waiting for a photo under Images needed, a box per client with a Choose photo button: a pop-up of the client's
+  library, `?pick=<itemId>`, whose Save adds the ticked photos and sends the draft to QA1, `photosAndSend`; its **Live site** tab (`&site=`, Image
+  library: Edit) reads a page of the client's own website (the live URL, a pasted page, or the home page; `src/lib/siteImages.ts`
+  through `src/lib/remoteImage.ts`) and `photosFromSite` saves the ticked ones (at most 10, only ones the page shows) in the
+  library tagged Website, remembered by `source_ref` = `site:<url>`, then on the draft and to QA1; work QA or the client sent back, drafts stuck for anything else, and (Publishing: Edit)
+  approved work with no publish date, under Fixes needed), QA steps they own,
+  and planning in two tiles: **Planning** (Content calendar: Edit) shows what each client is still missing next month, a
+  box per client with a line per short type (n of target and a Choose N button: a pop-up, `?pick=<clientId>.<kind>`, of
+  that type's unplanned strategy keywords with a live "N of M selected" (`PickCount`), `addFromStrategy`, or boxes to type
+  them, `addTopics`; saving comes back and the line goes once the type reaches its target); **Send to writing** (Content calendar: Sign off) is the final send-off: each client's Planned keywords
+  (this month, next, and flagged ones) with tick boxes, a blog's intent picker and Send ticked to Ready to write
   (`approveIds`), which hands them to the AI queue on Automations (Ready to write and publishing live there). A count tile per part; the chosen one (`?show=`) opens every deliverable in it below,
-  a box per month grouped by client like the QA page (`ByMonth` in `src/components/QueueTable.tsx`; by default the first
-  tile with something in it). Super admins also get a Your open tasks tile with their task board, compact
+  a box per month grouped by client like the QA page (`ByMonth` in `src/components/QueueTable.tsx`). The tiles follow the flow: Planning, Send to writing, Images needed,
+  QA, Fixes needed, then tasks; by default Fixes needed opens when there are any, else the first tile with something in it. Super admins also get a Your open tasks tile with their task board, compact
   (`MyTasks` in `src/views/Tasks.tsx`).
 - `src/lib/workflow.ts`: the only place a deliverable's status changes. SEO deliverables follow their workflow: tables
   `workflows`, `workflow_versions`, `workflow_steps`, `workflow_transitions` (migration 0015; a trigger keeps
   `content_items.step_id` in line with the status), read by `src/lib/flow.ts` (plain module). Super admins set who does each
   QA step and the checklists in **Agency Hub → Workflows** (`src/app/agency/workflows`).
+  Its first view is the **Map** (`src/components/WorkflowMap.tsx`, data in `src/lib/workflowMap.ts`; Settings is
+  `?view=settings`): the QA boxes read the live settings (people, checklist length, a step no longer in the workflow),
+  the rest is text. **Whenever the deliverable flow changes, update `src/lib/workflowMap.ts` in the same change.**
 - `src/lib/events.ts`: a deliverable's History events (`item_events`: added, edited fields, notes, images, files, live URL;
   plain module, the imports use it too). `src/components/History.tsx` shows them with status moves, QA reviews and client
   decisions at the bottom of each deliverable.
@@ -137,7 +150,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   every keyword handed to the AI (Ready to write; the Claude API writer or an agent through the connector): AI status
   (queued, writing, written in the last 30 days, flagged, failed), when it was sent and by whom, how long it waited and
   took, runs and cost from `ai_runs`, the error, and Retry / Write anyway / Take back (Content calendar: Sign off,
-  `src/actions/aiWriter.ts`); no writer status or spend line. Below it, publishing counts; publishing isn't done by the AI yet.
+  `src/actions/aiWriter.ts`); no writer status or spend line. Above it, **Run Claude now** (Content calendar: Sign off; `src/actions/routine.ts`, `src/lib/routine.ts`,
+  `docs/claude-routine.md`) fires the agency's Claude Code routine through its API trigger to write from the queue with the
+  connector on our Claude plan: one client or all, up to 20 keywords; the routine id and token only in `.env`
+  (`CLAUDE_ROUTINE_ID`, `CLAUDE_ROUTINE_TOKEN`); each press logged in `routine_runs` (migration 0029) with the session link
+  or error; at most once a minute and 25 an hour. Below it, publishing counts; publishing isn't done by the AI yet.
 - Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's SEO keywords that
   are Ready to write (while `AI_WRITER=on` only the ones the API writer couldn't write; keywords are reviewed on the Plan
   page, typed over in their row (`saveKeyword`, before writing starts) and moved back to planning in one go
@@ -191,6 +208,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - While a client's onboarding steps are open, their portal shows only the onboarding page. Onboarding and questionnaire answers must never contain passwords (refused in `answerStep` and `saveQuestionnaire`).
 - Secrets live only in `.env` on the server. Never commit `.env`, API keys, tokens or real client data. Data exports
   (`migration-data/`, gitignored) hold client data, password hashes and lead keys: never commit or share them.
+- **The Agency Hub is super admins only** (`src/app/agency`: clients, client settings, members, connections, onboarding,
+  the questionnaire, analytics, workflows, Claude skills, users). Every page calls `requireAgencyHub()` (or
+  `requireSuperAdminPage()`) itself, the actions behind them `requireSuperAdmin()`, the team side of `saveQuestionnaire`
+  too, and `hubLinks` never sends anyone else there. Links into it from the SEO and Marketing hubs and the portal show
+  only for super admins. The Clients, Analytics and Client onboarding page-access rows still gate the SEO hub's own pages.
 - **Only super admins see and change tasks** (the task board, task pages, and the task panel on client
   pages): pages use `requireSuperAdminPage`, task actions `requireSuperAdmin`.
 - **"View as" is super admins only and view-only** (`src/lib/viewAs.ts`, switch in `src/components/ViewAs.tsx`): `getMe`

@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { asc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, onboardingSteps, pipelineDeals, users } from '@/db/schema'
-import { requirePage, can } from '@/lib/perm'
+import { requirePage, can, requireAgencyHub } from '@/lib/perm'
 import { shortDay, today } from '@/lib/format'
 import { ClientLogo } from '@/components/ClientLogo'
 import { PageHead } from '@/components/PageHead'
@@ -13,6 +13,7 @@ import { StepRow } from '@/components/StepRow'
 const FILTERS = [['', 'All open'], ['team', 'Our team'], ['check', 'To check'], ['client', 'Waiting on client'], ['mine', 'Mine'], ['overdue', 'Overdue']] as const
 
 export default async function AllOnboarding({ searchParams }: { searchParams: Promise<{ f?: string; done?: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   const me = await requirePage('onboarding'), edit = can(me, 'onboarding', 'edit')
   const { f = '', done: showDone } = await searchParams
   const deals = await db.select().from(pipelineDeals).where(eq(pipelineDeals.stage, 'onboarding')).orderBy(asc(pipelineDeals.signedOn))

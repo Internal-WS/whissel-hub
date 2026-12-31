@@ -87,6 +87,7 @@ export function directUrl(raw: string): { url: string } | { error: string } {
 type Address = { address: string; family: number }
 export type DownloadOptions = {
   maxBytes?: number; timeoutMs?: number; maxRedirects?: number
+  accept?: string // what the request asks for (images unless said otherwise; the site scan asks for the page)
   resolve?: (host: string) => Promise<Address[]> // for the tests; the real DNS otherwise
   isBlocked?: (ip: string) => boolean
   ca?: string | Buffer
@@ -104,7 +105,7 @@ function nameFrom(disposition: string | undefined, url: URL) {
 }
 
 type Hop = { status: number; headers: Record<string, string | string[] | undefined>; body?: Buffer }
-function fetchOnce(u: URL, o: Required<Pick<DownloadOptions, 'resolve' | 'isBlocked'>> & { ca?: string | Buffer; max: number; deadline: number }): Promise<Hop> {
+function fetchOnce(u: URL, o: Required<Pick<DownloadOptions, 'resolve' | 'isBlocked'>> & { ca?: string | Buffer; max: number; deadline: number; accept?: string }): Promise<Hop> {
   return new Promise((done, fail) => {
     const host = u.hostname.replace(/^\[|\]$/g, '')
     if (isIP(host) && o.isBlocked(host)) return fail(new LinkError(PRIVATE))
@@ -121,7 +122,7 @@ function fetchOnce(u: URL, o: Required<Pick<DownloadOptions, 'resolve' | 'isBloc
     if (left <= 0) return fail(new LinkError('It took too long to download.'))
     const req = https.request(u, {
       method: 'GET', lookup: lookup as never, ca: o.ca, timeout: Math.min(left, 20_000),
-      headers: { 'user-agent': 'WhisselHub/1.0 (image import)', accept: 'image/*,*/*;q=0.5' },
+      headers: { 'user-agent': 'WhisselHub/1.0 (image import)', accept: o.accept ?? 'image/*,*/*;q=0.5' },
     }, (res) => {
       const status = res.statusCode ?? 0
       if (status >= 300 && status < 400) { res.resume(); return done({ status, headers: res.headers }) }
@@ -148,7 +149,7 @@ function fetchOnce(u: URL, o: Required<Pick<DownloadOptions, 'resolve' | 'isBloc
 
 export async function downloadImage(start: string, o: DownloadOptions = {}): Promise<Downloaded> {
   const max = o.maxBytes ?? MAX_BYTES, deadline = Date.now() + (o.timeoutMs ?? 30_000), maxRedirects = o.maxRedirects ?? 5
-  const opts = { resolve: o.resolve ?? realResolve, isBlocked: o.isBlocked ?? isBlockedIp, ca: o.ca, max, deadline }
+  const opts = { resolve: o.resolve ?? realResolve, isBlocked: o.isBlocked ?? isBlockedIp, ca: o.ca, max, deadline, accept: o.accept }
   let url = new URL(start)
   for (let hop = 0; ; hop++) {
     if (url.protocol !== 'https:') throw new LinkError(hop ? 'It redirected to a link that isn’t https, so it wasn’t followed.' : 'Only https links are allowed.')

@@ -2,9 +2,12 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { aiRuns, clients, contentItems, statusLog } from '@/db/schema'
+import { aiRuns, clients, contentItems, routineRuns, statusLog } from '@/db/schema'
 import { requireAgency, can } from '@/lib/perm'
-import { team } from '@/lib/seoData'
+import { seoClients, team } from '@/lib/seoData'
+import { routineConfigured } from '@/lib/routine'
+import { runClaude } from '@/actions/routine'
+import { Submit } from '@/components/Buttons'
 import { WRITER_FROM, WRITER_KINDS } from '@/lib/aiWriter'
 import { homeFor } from '@/lib/access'
 import { withFlash } from '@/lib/flash'
@@ -77,10 +80,44 @@ export default async function Automations({ searchParams }: { searchParams: Prom
   const scheduled = pub.filter((r) => r.status === 'scheduled').length
 
   const now = Date.now()
+  // "Run Claude now": the agency's Claude Code routine, which works through the writing queue with the connector
+  // (src/lib/routine.ts). Content calendar: Sign off starts it; everyone here sees the last runs.
+  const ready = routineConfigured()
+  const waiting = await db.select({ clientId: contentItems.clientId, n: sql<number>`count(*)::int` }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+    .where(and(eq(clients.active, true), eq(contentItems.status, 'ready'), or(isNull(contentItems.aiStatus), sql`${contentItems.aiStatus} <> 'writing'`))).groupBy(contentItems.clientId)
+  const waitingAll = waiting.reduce((n, w) => n + w.n, 0)
+  const runClients = signs && ready ? (await seoClients()).clients.filter((c) => waiting.some((w) => w.clientId === c.id)) : []
+  const fires = await db.select({ id: routineRuns.id, at: routineRuns.createdAt, byUser: routineRuns.byUser, max: routineRuns.max, url: routineRuns.sessionUrl, error: routineRuns.error, client: clients.name })
+    .from(routineRuns).leftJoin(clients, eq(clients.id, routineRuns.clientId)).orderBy(desc(routineRuns.createdAt)).limit(5)
+
   return (
     <>
       <AutomationTabs at="queue" />
       <PageHead title="Automations" label="AI queue" />
+      <section className="panel mb-6 grid gap-3" aria-labelledby="run-claude">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="grid">
+            <h2 id="run-claude" className="m-0 text-[24px]">Run Claude now</h2>
+            <span className="sm">Starts the agency’s Claude routine on our Claude plan: it writes keywords from the queue and saves them here. {waitingAll} waiting.</span>
+          </div>
+          {signs && ready && waitingAll > 0 && (
+            <form action={runClaude} className="ml-auto flex flex-wrap items-center gap-2">
+              <select name="client" defaultValue="" aria-label="Which client" className="w-auto"><option value="">Every client ({waitingAll})</option>{runClients.map((c) => <option key={c.id} value={c.id}>{c.name} ({waiting.find((w) => w.clientId === c.id)?.n ?? 0})</option>)}</select>
+              <label className="sm flex items-center gap-1.5">Up to<input name="max" type="number" min={1} max={20} defaultValue={5} className="w-16" aria-label="Most keywords to write" /></label>
+              <Submit className="btn btn-primary btn-sm">Run Claude now</Submit>
+            </form>
+          )}
+        </div>
+        {!ready && <p className="sm m-0 text-amber">Not set up on this server yet: a super admin adds the routine’s CLAUDE_ROUTINE_ID and CLAUDE_ROUTINE_TOKEN to the server’s settings (docs/claude-routine.md).</p>}
+        {fires.length > 0 && (
+          <ul className="m-0 grid list-none gap-1 border-t border-line p-0 pt-3 text-[13px]">{fires.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-2">
+              <span className="text-muted">{when(r.at)}</span><span>{who(r.byUser) || 'Someone'} · {r.client ?? 'every client'} · up to {r.max}</span>
+              {r.error ? <span className="text-red">{r.error}</span> : r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-orange-soft">Open the session ↗</a> : <span className="text-muted">Started</span>}
+            </li>
+          ))}</ul>
+        )}
+      </section>
 
       <nav aria-label="AI status" className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
         {STATES.map(([k, label]) => (

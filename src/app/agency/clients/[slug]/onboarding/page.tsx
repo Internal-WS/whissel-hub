@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { asc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { clientQuestionnaires, onboardingSteps, pipelineDeals, users } from '@/db/schema'
-import { requireClientAccess, requirePage, can } from '@/lib/perm'
+import { requireClientAccess, requirePage, can, requireAgencyHub } from '@/lib/perm'
 import { shortDay, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
 import { progress, sectionsFor } from '@/lib/questionnaire'
@@ -14,6 +14,7 @@ import { AddStep } from '@/components/AddStep'
 import { startOnboarding, finishOnboarding } from '../../actions'
 
 export default async function ClientOnboarding({ params }: { params: Promise<{ slug: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   const me = await requirePage('onboarding'), edit = can(me, 'onboarding', 'edit')
   const { slug } = await params
   const { client } = await requireClientAccess(slug)

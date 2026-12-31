@@ -1,9 +1,10 @@
-import { requireClientAccess, requirePage } from '@/lib/perm'
+import { requireClientAccess, requirePage, requireAgencyHub } from '@/lib/perm'
 import { Submit } from '@/components/Buttons'
 import { TypesFields } from '@/components/TypesFields'
 import { saveAccount, saveSettings } from '../../actions'
 
 export default async function Settings({ params }: { params: Promise<{ slug: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   await requirePage('clients', 'edit')
   const { slug } = await params
   const { client } = await requireClientAccess(slug)

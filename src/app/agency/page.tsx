@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients } from '@/db/schema'
 import { clientOverview, onboardingClientCount } from '@/lib/data'
-import { requirePage, can } from '@/lib/perm'
+import { requirePage, can, requireAgencyHub } from '@/lib/perm'
 import { PLAT, shortUrl } from '@/lib/format'
 import { ClientLogo } from '@/components/ClientLogo'
 import { PageHead } from '@/components/PageHead'
@@ -14,6 +14,7 @@ import { RowLink } from '@/components/Buttons'
 const FILTERS = [['', 'All clients'], ['seo', 'SEO'], ['marketing', 'Marketing'], ['both', 'Both']] as const
 
 export default async function AllClients({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   const me = await requirePage('clients')
   const { s = '' } = await searchParams
   const [rows, hidden, off] = await Promise.all([clientOverview(), onboardingClientCount(), db.select().from(clients).where(eq(clients.active, false)).orderBy(clients.name)])

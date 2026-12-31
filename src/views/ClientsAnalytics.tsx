@@ -10,14 +10,15 @@ import { pullAnalytics } from '@/actions/analytics'
 import { ClientLogo } from '@/components/ClientLogo'
 import { Change } from '@/components/Stat'
 import { Submit } from '@/components/Buttons'
-import { requirePage, can } from '@/lib/perm'
+import { requirePage, isSuperAdmin } from '@/lib/perm'
 
 type Client = typeof clients.$inferSelect
 type Ranks = { month: string; data: GscMonth }[] // a client's monthly keyword counts by position, oldest first
 
 // SEO Hub → Clients, Analytics view: each client's search numbers for a period, against the period it's compared with
 export async function ClientsAnalytics({ list, per }: { list: Client[]; per: Period }) {
-  const pull = can(await requirePage('analytics'), 'analytics', 'edit')
+  // connecting is on the client's Agency page, so super admins only
+  const pull = isSuperAdmin(await requirePage('analytics'))
   const from = [per.cur.start, per.prev.start].sort()[0]
   const rows = list.length ? await db.select().from(analyticsDaily).where(and(inArray(analyticsDaily.clientId, list.map((c) => c.id)), gte(analyticsDaily.day, from), lte(analyticsDaily.day, per.cur.end))) : []
   // keyword rankings: the monthly Search Console counts by position (the nightly pull, src/jobs/seoMonth.ts), 13 months back

@@ -133,7 +133,8 @@ export function hubLinks(me: Person) {
   return {
     seo: first([can(me, 'clients'), '/seo'], [can(me, 'qa'), '/seo/work?show=qa'], [can(me, 'publishing'), '/seo/publishing']),
     marketing: first([can(me, 'marketing'), '/marketing']),
-    agency: first([can(me, 'clients'), '/agency'], [can(me, 'analytics'), '/agency/analytics'], [can(me, 'onboarding'), '/agency/onboarding']),
+    // the Agency Hub is super admins only
+    agency: me?.agencyRole === 'super_admin' ? '/agency' : null,
   }
 }
 export function homeFor(me: Person) {

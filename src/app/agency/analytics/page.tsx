@@ -6,9 +6,10 @@ import { PageHead } from '@/components/PageHead'
 import { Change } from '@/components/Stat'
 import { RowLink } from '@/components/Buttons'
 import { ServicePills } from '@/components/Pills'
-import { requirePage } from '@/lib/perm'
+import { requirePage, requireAgencyHub } from '@/lib/perm'
 
 export default async function Analytics() {
+  await requireAgencyHub() // the Agency Hub is super admins only
   await requirePage('analytics')
   const [rows, perf] = await Promise.all([clientOverview(), performance(28)])
   const dash = <span className="sm">—</span>

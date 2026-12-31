@@ -225,6 +225,19 @@ export const aiRuns = pgTable('ai_runs', {
   finishedAt: timestamp('finished_at', { withTimezone: true }),
 }, (t) => [index('ai_runs_started').on(t.startedAt), index('ai_runs_item').on(t.itemId)])
 
+// each press of Automations → "Run Claude now": the Claude Code routine fired on the agency's Claude account, which works
+// through the writing queue with the connector (src/lib/routine.ts, docs/claude-routine.md). The token is never stored.
+export const routineRuns = pgTable('routine_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  byUser: text('by_user').references(() => users.id, { onDelete: 'set null' }),
+  clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }), // null = every client
+  max: integer('max').notNull(),
+  sent: text('sent').notNull(), // the text passed to the routine
+  sessionUrl: text('session_url'),
+  error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('routine_runs_created').on(t.createdAt)])
+
 // The agency's Claude skills, kept in the hub (Agency Hub → Claude skills, super admins only) and sent to the Claude API
 // account the hub uses, which needs its own copy to run them. `use` = what the hub uses it for ('writing': the Claude API
 // writer, src/lib/aiWriter.ts); one skill per use. `currentVersionId` = the version the hub uses (going back = an older one).

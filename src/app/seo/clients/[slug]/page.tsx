@@ -52,7 +52,7 @@ export default async function SeoOverview({ params, searchParams }: { params: Pr
                 {([['Clicks', P.clicks, P.clicksPrev], ['Visits from search', P.sessions, P.sessionsPrev], ['Leads from search', P.leads, P.leadsPrev]] as const).map(([l, v, p]) => (
                   <div key={l} className="stat bg-[#1b1b1b]"><span>{l}</span><b>{v == null ? '—' : compact(v)}</b><small><Change value={v == null || p == null ? null : pct(v, p)} /></small></div>))}
               </div>
-            ) : <p className="text-muted">Not connected yet.{can(me, 'analytics', 'edit') && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console and GA4</Link>.</>}</p>}
+            ) : <p className="text-muted">Not connected yet.{isSuperAdmin(me) && <> <Link href={`/agency/clients/${slug}/connections`} className="text-orange-soft">Connect Search Console and GA4</Link>.</>}</p>}
           </section>}
         </div>
         <section className="panel content-start">

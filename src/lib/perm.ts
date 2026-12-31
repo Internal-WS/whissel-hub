@@ -96,6 +96,13 @@ export async function requireSuperAdmin() {
   if (!isSuperAdmin(me)) throw new Error('Only a super admin can do this.')
   return me
 }
+// the Agency Hub (clients, analytics, onboarding, workflows, skills, users) is super admins only: anyone else is sent
+// to their own first page. Every Agency page calls this itself, since layouts don't re-run on navigation
+export async function requireAgencyHub() {
+  const me = await requireAgency()
+  if (!isSuperAdmin(me)) redirect(withFlash(homeFor(me), 'err', 'The Agency Hub is for super admins.'))
+  return me
+}
 // pages only super admins may open (the task board): anyone else gets "not found"
 export async function requireSuperAdminPage() {
   const me = await requireAgency()

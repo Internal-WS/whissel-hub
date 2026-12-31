@@ -3,13 +3,14 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { pipelineDeals } from '@/db/schema'
-import { requirePage } from '@/lib/perm'
+import { requirePage, requireAgencyHub } from '@/lib/perm'
 import { PageHead } from '@/components/PageHead'
 import { Submit } from '@/components/Buttons'
 import { TypesFields } from '@/components/TypesFields'
 import { createClient } from '../actions'
 
 export default async function NewClient({ searchParams }: { searchParams: Promise<{ deal?: string }> }) {
+  await requireAgencyHub() // the Agency Hub is super admins only
   await requirePage('clients', 'edit')
   const { deal: dealId } = await searchParams
   const deal = dealId && z.uuid().safeParse(dealId).success ? await db.query.pipelineDeals.findFirst({ where: eq(pipelineDeals.id, dealId) }) : null

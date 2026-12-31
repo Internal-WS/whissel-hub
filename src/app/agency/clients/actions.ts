@@ -7,7 +7,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { clients, clientMembers, users, pipelineDeals, onboardingSteps, type ContentType } from '@/db/schema'
-import { requireAccess } from '@/lib/perm'
+import { requireSuperAdmin } from '@/lib/perm'
 import { KIND_LABEL, cleanUrl, isMkt, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
 import { cleanEmail, cleanUsername, emailProblem, usernameFromEmail, usernameProblem, usernameTaken } from '@/lib/accounts'
@@ -28,7 +28,7 @@ function readTypes(fd: FormData): ContentType[] {
 }
 
 export async function createClient(fd: FormData) {
-  await requireAccess('clients')
+  await requireSuperAdmin()
   const name = String(fd.get('name') || '').trim(), slug = String(fd.get('slug') || '').trim().toLowerCase(), deal = String(fd.get('deal') || '')
   const back = `/agency/clients/new${deal ? `?deal=${deal}` : ''}`
   if (!name) fail(back, 'Give the client a name.')
@@ -43,7 +43,7 @@ export async function createClient(fd: FormData) {
 }
 
 export async function saveAccount(id: string, fd: FormData) {
-  await requireAccess('clients')
+  await requireSuperAdmin()
   const slug = await slugOf(id), name = String(fd.get('name') || '').trim(), logo = String(fd.get('logo') || '').trim()
   if (!name) fail(`${base(slug)}/settings`, 'Give the client a name.')
   if (logo && !/^https:\/\/\S+$/.test(logo)) fail(`${base(slug)}/settings`, 'The logo needs to be an https:// image address.')
@@ -53,7 +53,7 @@ export async function saveAccount(id: string, fd: FormData) {
 }
 
 export async function saveSettings(id: string, fd: FormData) {
-  await requireAccess('clients')
+  await requireSuperAdmin()
   const slug = await slugOf(id), digits = (k: string) => String(fd.get(k) || '').replace(/\D/g, '') || null
   const drive = String(fd.get('driveFolder') || '').trim().match(/(?:folders\/)?([A-Za-z0-9_-]{20,})/)?.[1] ?? null
   await db.update(clients).set({
@@ -64,7 +64,7 @@ export async function saveSettings(id: string, fd: FormData) {
 }
 
 export async function saveSources(id: string, fd: FormData) {
-  await requireAccess('analytics')
+  await requireSuperAdmin()
   const slug = await slugOf(id), get = (k: string) => String(fd.get(k) || '').trim() || null
   const ga4 = get('ga4')
   if (ga4 && !/^\d{6,12}$/.test(ga4)) fail(`${base(slug)}/connections`, 'The GA4 property ID is a number, like 312345678.')
@@ -78,7 +78,7 @@ export async function saveSources(id: string, fd: FormData) {
 // ── portal logins. A new email gets a client login with a username and a first password (they choose their own when
 // they first sign in); an email that already has a login just gets access to this client.
 export async function addMember(clientId: string, fd: FormData) {
-  const me = await requireAccess('clients')
+  const me = await requireSuperAdmin()
   const slug = await slugOf(clientId), back = `${base(slug)}/access`
   const email = cleanEmail(fd.get('email')), role = fd.get('role') === 'viewer' ? 'viewer' : 'approver'
   const emailBad = emailProblem(email)
@@ -104,7 +104,7 @@ export async function addMember(clientId: string, fd: FormData) {
   done(back, found ? `${found.username} can now open this account` : `${user!.username} can sign in to the portal. Give them their password separately.`)
 }
 export async function setMemberRole(clientId: string, userId: string, fd: FormData) {
-  const me = await requireAccess('clients')
+  const me = await requireSuperAdmin()
   const role = fd.get('role') === 'viewer' ? 'viewer' : 'approver'
   await db.update(clientMembers).set({ role }).where(and(eq(clientMembers.clientId, clientId), eq(clientMembers.userId, userId)))
   const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, username: true, name: true } })
@@ -112,7 +112,7 @@ export async function setMemberRole(clientId: string, userId: string, fd: FormDa
   done(`${base(await slugOf(clientId))}/access`, 'Access updated')
 }
 export async function removeMember(clientId: string, userId: string) {
-  const me = await requireAccess('clients')
+  const me = await requireSuperAdmin()
   await db.delete(clientMembers).where(and(eq(clientMembers.clientId, clientId), eq(clientMembers.userId, userId)))
   const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, username: true, name: true } })
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { name: true } })
@@ -124,7 +124,7 @@ export async function removeMember(clientId: string, userId: string) {
 const obBack = async (clientId: string, from?: FormDataEntryValue | null) => (from === 'all' ? '/agency/onboarding' : `${base(await slugOf(clientId))}/onboarding`)
 
 export async function startOnboarding(clientId: string) {
-  await requireAccess('onboarding')
+  await requireSuperAdmin()
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) })
   if (!c) fail('/agency', 'Client not found.')
   const rows = ONBOARD_TEMPLATE.map((t, n) => ({ clientId, section: t.section, title: t.title, owner: t.owner, kind: t.kind ?? null, details: t.details || null, sort: (n + 1) * 10 }))
@@ -132,7 +132,7 @@ export async function startOnboarding(clientId: string) {
   done(`${base(c!.slug)}/onboarding`, `${rows.length} onboarding steps added`)
 }
 export async function addStep(clientId: string, fd: FormData) {
-  await requireAccess('onboarding')
+  await requireSuperAdmin()
   const title = String(fd.get('title') || '').trim().slice(0, 200), back = await obBack(clientId)
   if (!title) fail(back, 'Name the step.')
   const [last] = await db.select({ sort: onboardingSteps.sort }).from(onboardingSteps).where(eq(onboardingSteps.clientId, clientId)).orderBy(desc(onboardingSteps.sort)).limit(1)
@@ -142,7 +142,7 @@ export async function addStep(clientId: string, fd: FormData) {
   done(back, 'Step added')
 }
 export async function updateStep(stepId: string, fd: FormData) {
-  const me = await requireAccess('onboarding')
+  const me = await requireSuperAdmin()
   const step = await db.query.onboardingSteps.findFirst({ where: eq(onboardingSteps.id, stepId) })
   if (!step) fail('/agency/onboarding', 'Step not found.')
   const back = await obBack(step!.clientId, fd.get('from')), field = String(fd.get('field'))
@@ -160,7 +160,7 @@ export async function updateStep(stepId: string, fd: FormData) {
   done(back, field === 'remove' ? 'Step removed' : field === 'sendback' ? 'Sent back to the client' : 'Saved')
 }
 export async function finishOnboarding(dealId: string, slug: string) {
-  await requireAccess('onboarding')
+  await requireSuperAdmin()
   await db.update(pipelineDeals).set({ stage: 'active', onboardedOn: today(), updatedAt: new Date() }).where(eq(pipelineDeals.id, dealId))
   done(base(slug), 'Marked active: onboarding is closed')
 }

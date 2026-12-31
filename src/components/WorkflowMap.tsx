@@ -17,7 +17,10 @@ function Chip({ kind, planned, label }: { kind: MapKind; planned?: boolean; labe
   return <span className={`wm-box wm-${kind} ${planned ? 'wm-planned' : ''} px-3 py-1 text-[11px] font-semibold`}>{label}</span>
 }
 
-export function WorkflowMap({ people }: { people: (flow: string, step: string) => string | null }) {
+// a stored workflow's step as the Workflows page reads it: its people, its checklist, and whether it's still in the live version
+export type MapStep = { who: string | null; checks: string | null; gone: boolean }
+
+export function WorkflowMap({ step }: { step: (flow: string, step: string) => MapStep }) {
   // rows: 1 group headings, 2 column titles, then two per area (its boxes, then its loops)
   const rowOf = (n: number) => 3 + n * 2
   return (
@@ -43,10 +46,10 @@ export function WorkflowMap({ people }: { people: (flow: string, step: string) =
               <div key={`${r.key}-name`} className="relative z-[1] self-center pr-2" style={{ gridColumn: 1, gridRow: row }}>
                 <b className="text-sm">{r.name}</b>
                 <div className="text-xs text-muted">{r.note}</div>
-                {r.flow && <a href={`/agency/workflows#flow-${r.flow}`} className="text-[11px] text-orange-soft no-underline hover:underline">Workflow in the hub</a>}
+                {r.flow && <a href={`/agency/workflows?view=settings#flow-${r.flow}`} className="text-[11px] text-orange-soft no-underline hover:underline">Workflow in the hub</a>}
               </div>,
               <div key={`${r.key}-line`} aria-hidden className="wm-line relative z-[1] self-center" style={{ ...between(Math.min(...cols), Math.max(...cols)), gridRow: row }} />,
-              ...r.boxes.map((b) => <Box key={`${r.key}-${b.col}`} b={b} row={row} who={r.flow && b.step ? people(r.flow, b.step) : null} />),
+              ...r.boxes.map((b) => <Box key={`${r.key}-${b.col}`} b={b} row={row} live={r.flow && b.step ? step(r.flow, b.step) : null} />),
               <div key={`${r.key}-under`} className="relative z-[1] grid content-start gap-1 pt-1 pb-7" style={{ gridColumn: `2 / ${COLS + 2}`, gridRow: row + 1 }}>
                 <div className="relative grid gap-x-3 gap-y-4" style={{ gridTemplateColumns: `repeat(${COLS}, minmax(136px, 1fr))` }}>
                   {(r.loops ?? []).map((l, i) => {
@@ -69,11 +72,15 @@ export function WorkflowMap({ people }: { people: (flow: string, step: string) =
   )
 }
 
-function Box({ b, row, who }: { b: MapBox; row: number; who: string | null }) {
+function Box({ b, row, live }: { b: MapBox; row: number; live: MapStep | null }) {
+  // a step taken out of the live workflow shows as planned, with a note, until the map's text is updated
+  const off = b.planned || live?.gone
   return (
-    <div className={`wm-box wm-${b.kind} ${b.planned ? 'wm-planned' : ''} relative z-[2] grid min-h-[78px] content-center gap-0.5 px-2.5 py-2 text-center`} style={{ gridColumn: b.col + 1, gridRow: row }}>
-      <b className="text-[11.5px] leading-tight">{who ? `${b.title} · ${who}` : b.title}</b>
+    <div className={`wm-box wm-${b.kind} ${off ? 'wm-planned' : ''} relative z-[2] grid min-h-[78px] content-center gap-0.5 px-2.5 py-2 text-center`} style={{ gridColumn: b.col + 1, gridRow: row }}>
+      <b className="text-[11.5px] leading-tight">{live?.who ? `${b.title} · ${live.who}` : b.title}</b>
       <span className="text-[11px] leading-snug opacity-85">{b.text}</span>
+      {live?.checks && <span className="text-[10.5px] opacity-70">{live.checks}</span>}
+      {live?.gone && <span className="text-[10.5px] opacity-70">Not in the live workflow</span>}
     </div>
   )
 }

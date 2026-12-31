@@ -9,7 +9,7 @@ import { personName, statusLabel } from '@/lib/seo'
 import { KIND_LABEL } from '@/lib/format'
 import Link from 'next/link'
 import { PageHead } from '@/components/PageHead'
-import { WorkflowMap } from '@/components/WorkflowMap'
+import { WorkflowMap, type MapStep } from '@/components/WorkflowMap'
 import { Submit } from '@/components/Buttons'
 import { saveStepOwner, saveChecklist } from './actions'
 
@@ -22,7 +22,8 @@ const kindLabel = (k: string) => ({ strategy: 'Strategies', report: 'Monthly rep
 
 export default async function Workflows({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   await requireSuperAdminPage()
-  const map = (await searchParams).view === 'map'
+  // the map is the first view; the settings are ?view=settings
+  const map = (await searchParams).view !== 'settings'
   const [all, team, lists] = await Promise.all([
     flows(),
     db.select({ id: users.id, name: users.name, email: users.email, agencyRole: users.agencyRole, pageAccess: users.pageAccess }).from(users)
@@ -38,22 +39,26 @@ export default async function Workflows({ searchParams }: { searchParams: Promis
   const items = (kind: string, stage: string) => lists.find((l) => l.kind === kind && l.stage === stage)?.items ?? []
   const views = (
     <nav className="chips" aria-label="View">
-      <Link href="/agency/workflows" aria-current={map ? undefined : 'page'}>Settings</Link>
-      <Link href="/agency/workflows?view=map" aria-current={map ? 'page' : undefined}>Map</Link>
+      <Link href="/agency/workflows" aria-current={map ? 'page' : undefined}>Map</Link>
+      <Link href="/agency/workflows?view=settings" aria-current={map ? undefined : 'page'}>Settings</Link>
     </nav>
   )
   if (map) {
-    // a step's people as the map shows them: names, or "any QA except the writer"
-    const people = (key: string, step: string) => {
-      const s = live.find((f) => f.key === key)?.steps.find((x) => x.key === step)
-      if (!s) return null
-      return s.owner.rule === 'users' ? ownerText(s, who) : s.owner.rule === 'signoff_not_author' ? 'anyone but the writer' : null
+    // what the map shows for a step of a stored workflow, read live from the settings: its people (names, or "anyone
+    // but the writer"), how long its checklist is for that workflow's types, and whether the live version still has it
+    const step = (key: string, stepKey: string): MapStep => {
+      const f = live.find((x) => x.key === key), s = f?.steps.find((x) => x.key === stepKey)
+      if (!f || !s) return { who: null, checks: null, gone: true }
+      const names = s.owner.rule === 'users' ? ownerText(s, who) : s.owner.rule === 'signoff_not_author' ? 'anyone but the writer' : null
+      const counts = s.stepType === 'review' && s.checklist ? [...new Set(f.kinds.map((k) => items(k, s.key).length))].sort((a, b) => a - b) : []
+      const checks = !counts.length ? null : counts.length === 1 ? (counts[0] ? `${counts[0]}-item checklist` : 'no checklist yet') : `${counts[0]}–${counts[counts.length - 1]}-item checklists`
+      return { who: names, checks, gone: false }
     }
     return (
       <>
         <PageHead title="Workflows">{views}</PageHead>
-        <p className="mb-5 max-w-[90ch] text-sm text-muted">The whole SEO process on one map. Names on the QA steps of Content creation, Content refresh, GBP posts, strategies and monthly reports come from the settings, so they change when you change them there. The rest is the SOP as agreed, with what isn’t built yet marked planned.</p>
-        <WorkflowMap people={people} />
+        <p className="mb-5 max-w-[90ch] text-sm text-muted">The whole SEO process on one map. The QA steps of Content creation, Content refresh, GBP posts, strategies and monthly reports read the settings (who does each check and its checklist), so they change as soon as you save a change on Settings. The rest is how the hub runs now, with what isn’t built yet marked planned.</p>
+        <WorkflowMap step={step} />
       </>
     )
   }

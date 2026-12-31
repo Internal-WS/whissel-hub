@@ -5,10 +5,10 @@ import { money, compact, PLAT } from '@/lib/format'
 import { MQA, addMonths, thisMonth, monthLabel, itemName, itemHref, typeOne, cap } from '@/lib/seo'
 import { SpendBars, AdThumb } from '@/components/ads'
 import { LeadsPanel } from '@/components/LeadsPanel'
-import { requirePage } from '@/lib/perm'
+import { requirePage, isSuperAdmin } from '@/lib/perm'
 
 export default async function MarketingOverview({ params }: { params: Promise<{ slug: string }> }) {
-  await requirePage('marketing')
+  const me = await requirePage('marketing')
   const { slug } = await params
   const client = await seoClient(slug), base = `/marketing/clients/${slug}`
   const [perf, items, { ads }] = await Promise.all([adPerformance(28, client.id), clientItems(client.id, 'marketing'), runningAds(client.id)])
@@ -26,7 +26,7 @@ export default async function MarketingOverview({ params }: { params: Promise<{ 
           <div className="stat"><span>{A.roas != null ? 'Return on ad spend' : 'Cost per lead'}</span><b>{A.roas != null ? `${A.roas.toFixed(2)}×` : A.cpa != null ? money(A.cpa, cur) : '—'}</b><small>{compact(A.conversions)} {A.roas != null ? 'conversions' : 'leads'}</small></div>
           <div className="stat"><span>Clicks · 28 days</span><b>{compact(A.clicks)}</b><small>{A.impressions ? `${((A.clicks / A.impressions) * 100).toFixed(2)}% click rate` : '—'}</small></div>
         </div>
-      ) : <p className="panel mb-4 text-muted">No ad numbers yet. Link {client.name}’s ad accounts in <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Settings</Link>.</p>}
+      ) : <p className="panel mb-4 text-muted">No ad numbers yet.{isSuperAdmin(me) && <> Link {client.name}’s ad accounts in <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Settings</Link>.</>}</p>}
       {waiting.length > 0 && (
         <section className="panel mb-4 border-blue/40">
           <h2>With the client ({waiting.length})</h2>

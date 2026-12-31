@@ -34,7 +34,7 @@ export async function FromStrategy({ slug, sp = {} }: { slug: string; sp?: { m?:
   const label = (k: StrategyKeyword) => cap(types.find((t) => t.kind === k.kind)!.label)
   const month = toPeriod(sp.m), type = types.find((t) => t.kind === sp.t)
   if (month && month >= now) {
-    const back = typeof sp.back === 'string' && /^\/seo\/(plan|clients\/[\w-]+\/[\w-]+)(\?[\w=&%.+-]*)?$/.test(sp.back) ? sp.back : `/seo/clients/${slug}/${type ? KIND_PATH[type.kind] : 'deliverables'}`
+    const back = typeof sp.back === 'string' && /^\/seo\/(plan|work|clients\/[\w-]+\/[\w-]+)(\?[\w=&%.+-]*)?$/.test(sp.back) ? sp.back : `/seo/clients/${slug}/${type ? KIND_PATH[type.kind] : 'deliverables'}`
     const pick = strategyKeywords(plan.sections, toPeriod(plan.at?.toISOString()) ?? now)
       .filter((k) => !have.has(k.key) && (type ? k.kind === type.kind : types.some((t) => t.kind === k.kind)))
       .sort((a, b) => Number(b.month === month) - Number(a.month === month) || (a.month ?? '9').localeCompare(b.month ?? '9'))

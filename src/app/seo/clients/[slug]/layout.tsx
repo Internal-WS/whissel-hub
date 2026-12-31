@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { and, count, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, strategyComments } from '@/db/schema'
-import { requireAgency, can } from '@/lib/perm'
+import { requireAgency, can, isSuperAdmin } from '@/lib/perm'
 import { seoClient } from '@/lib/seoData'
 import { newFromClientCount } from '@/lib/libraryData'
 import { seoTypes, KIND_PATH } from '@/lib/seo'
@@ -35,7 +35,7 @@ export default async function SeoClientLayout({ children, params }: { children: 
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can(me, 'clients', 'edit') && <Link className="btn btn-sm" href={`/agency/clients/${slug}/settings`}>Settings</Link>}
+          {isSuperAdmin(me) && <Link className="btn btn-sm" href={`/agency/clients/${slug}/settings`}>Settings</Link>}
           <Link className="btn btn-sm" href={`/portal/${slug}`}>View as client</Link>
           {can(me, 'calendar', 'edit') && <Link className="btn btn-sm btn-primary" href={`${base}/from-strategy`}>Choose from strategy</Link>}
         </div>
@@ -48,7 +48,7 @@ export default async function SeoClientLayout({ children, params }: { children: 
         can(me, 'strategy') && { href: `${base}/strategy`, label: <>Strategy{open?.n ? <span className="pill pill-orange ml-1.5 px-1.5 py-0" title="Open client comments">{open.n}</span> : null}</> },
         can(me, 'reports') && { href: `${base}/reports`, label: 'Reports', also: [`${base}/reports`] },
       ] as (Tab | false)[]).filter((x): x is Tab => !!x)} />
-      {!allTypes.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {can(me, 'clients', 'edit') && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
+      {!allTypes.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {isSuperAdmin(me) && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
       <SubNav base={base} groups={[
         [{ href: `${base}/deliverables`, label: 'All content' }],
         types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> })),

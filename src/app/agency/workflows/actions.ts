@@ -14,9 +14,10 @@ import { withFlash } from '@/lib/flash'
 import { audit } from '@/lib/audit'
 import { KIND_LABEL } from '@/lib/format'
 
-const PAGE = '/agency/workflows'
-const done = (msg: string): never => { revalidatePath(PAGE); redirect(withFlash(PAGE, 'ok', msg)) }
-const fail = (msg: string): never => redirect(withFlash(PAGE, 'err', msg))
+// saving happens on the Settings view; the Map (the page's first view) reads the same settings, so both are refreshed
+const PAGE = '/agency/workflows', BACK = `${PAGE}?view=settings`
+const done = (msg: string): never => { revalidatePath(PAGE); redirect(withFlash(BACK, 'ok', msg)) }
+const fail = (msg: string): never => redirect(withFlash(BACK, 'err', msg))
 const MAX_ITEMS = 40, MAX_ITEM = 300
 
 // who does one review step: anyone with QA sign-off except the writer, or named team members. "everywhere" = the same
