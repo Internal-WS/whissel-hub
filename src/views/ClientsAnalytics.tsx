@@ -81,7 +81,7 @@ function Card({ c, per, rows, ranks, ai, back, pull }: { c: Client; per: Period;
             <div className="flex items-baseline gap-2">
               <b className="font-display text-[28px] leading-none font-normal">{kwNow ? kwNow.data.queries.toLocaleString('en-CA') : '—'}</b>
               {kwNow && kwBefore && <Change value={pct(kwNow.data.queries, kwBefore.data.queries)} />}
-              <span className="ml-auto text-[11px] font-bold uppercase tracking-[.08em] text-muted">Organic keywords</span>
+              <span className="ml-auto text-[13px] font-medium text-muted">Organic keywords</span>
             </div>
           </div>
           <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">

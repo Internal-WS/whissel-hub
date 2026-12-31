@@ -1,5 +1,6 @@
-// The only place a deliverable's status changes (the nightly sheets sync aside). SEO deliverables follow their workflow
-// (stored as data, src/lib/flow.ts): writer → QA1 (a peer) → QA2 → Final QA → client → published, as the workflow says.
+// The only place a deliverable's status changes (the nightly sheets sync and the nightly publish-on-date job aside). SEO
+// deliverables follow their workflow (stored as data, src/lib/flow.ts): Planned → Ready to write (the Plan page) → Writing
+// (when its first article is saved) → QA1 (a peer) → QA2 → Final QA → client → approved → published, as the workflow says.
 // Marketing deliverables keep their own order: writer → Diego → client. Every change is written to status_log, so it
 // shows in the item's History and can be undone for 10 minutes; a database trigger keeps the item's step in line.
 import 'server-only'
@@ -7,17 +8,19 @@ import { cache } from 'react'
 import { after } from 'next/server'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
-import { contentItems, clients, statusLog, qaReviews, approvals, comments, qaChecklists, users } from '@/db/schema'
+import { contentImages, contentItems, clients, statusLog, qaReviews, approvals, comments, qaChecklists, users } from '@/db/schema'
 import type { Me } from './perm'
 import { isMkt } from './format'
-import { hasIntent } from './seo'
+import { articleFor, docImages } from './article'
+import { hasIntent, movesFor, NOT_STARTED, SUBMIT_FROM, personName } from './seo'
 import { aiCheck, aiReady, itemText, lastAiReview, reviewHash } from './aiReview'
-import { STAFF_MOVES, SUBMIT_FROM, personName } from './seo'
-import { itemRights, canMove, PUBLISH_MOVES } from './access'
+import { can, itemRights, canMove, PUBLISH_MOVES } from './access'
 import { loadFlows, flowOf, stepOf, follow, submitTo, ownsStep, ownerText, writerOf, workStatuses, type Flow } from './flow'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type Item = typeof contentItems.$inferSelect
+// who made a change: a person, or nobody (a job). Only the id is stored.
+type By = { id: string } | null
 export class WorkflowError extends Error {}
 const no = (msg: string): never => { throw new WorkflowError(msg) }
 
@@ -31,10 +34,11 @@ async function lockItem(tx: Tx, id: string) {
   return it ?? no('That deliverable no longer exists.')
 }
 
-async function setStatus(tx: Tx, it: Item, to: string, me: Me, via: string) {
-  await tx.insert(statusLog).values({ itemId: it.id, fromStatus: it.status, toStatus: to, fromPublishedAt: it.publishedAt, fromPublishDate: it.publishDate, fromLiveUrl: it.liveUrl, byUser: me.id, via })
-  await tx.update(contentItems).set({ status: to, updatedAt: new Date(), ...(to === 'published' && !it.publishedAt ? { publishedAt: new Date() } : {}) }).where(eq(contentItems.id, it.id))
+async function setStatus(tx: Tx, it: Item, to: string, by: By, via: string, also: Partial<typeof contentItems.$inferInsert> = {}) {
+  await tx.insert(statusLog).values({ itemId: it.id, fromStatus: it.status, toStatus: to, fromPublishedAt: it.publishedAt, fromPublishDate: it.publishDate, fromLiveUrl: it.liveUrl, byUser: by?.id ?? null, via })
+  await tx.update(contentItems).set({ ...also, status: to, updatedAt: new Date(), ...(to === 'published' && !it.publishedAt ? { publishedAt: new Date() } : {}) }).where(eq(contentItems.id, it.id))
 }
+const hasText = (it: Pick<Item, 'kind' | 'content' | 'body'>) => !!(it.kind === 'gbp' ? it.body : it.content)?.trim()
 
 async function note(tx: Tx, it: { id: string; clientId: string }, me: Me, body: string, internal: boolean) {
   await tx.insert(comments).values({ itemId: it.id, clientId: it.clientId, userId: me.id, author: personName(me), body, internal })
@@ -71,14 +75,61 @@ const needsIntent = (it: { status: string; kind: string; intent: string | null }
   if (it.status === 'planned' && hasIntent(it.kind) && !it.intent) no('Choose its search intent first: a blog can’t leave planning without one.')
 }
 
-// a team member moving an item by hand (start drafting, needs an image, pull back, mark published…).
+// ───────────────────────────── planning: Ready to write and back
+// approved for writing on the Plan pages (Content calendar: Sign off, checked by the caller, and Edit on the deliverable):
+// planned keywords with no article yet. Blogs need their search intent. `force` is "Write anyway" on a flagged one (the
+// writer is told the team checked the overlap). Returns the ids that moved.
+export async function toReady(me: Me, ids: string[], opts: { force?: boolean; via?: string } = {}) {
+  if (!me.agencyRole) no('Only the team can do that.')
+  const moved: string[] = []
+  for (const id of ids) {
+    await db.transaction(async (tx) => {
+      const it = await lockItem(tx, id)
+      if (it.status !== 'planned' || hasText(it) || !itemRights(me, it.kind, it.status).edit || (hasIntent(it.kind) && !it.intent)) return
+      const force = !!opts.force && it.aiStatus === 'flagged'
+      await setStatus(tx, it, 'ready', me, opts.via ?? 'plan', { approvedAt: new Date(), approvedBy: me.id, aiStatus: null, aiNote: force ? it.aiNote : null, aiForce: force })
+      moved.push(id)
+    })
+  }
+  return moved
+}
+
+// back to planning before anyone wrote it: taken back on the Plan page, or handed back with a reason (flagged by Claude,
+// in the API writer or through the connector's flag_keyword). Not while the API writer is on it unless it's the one
+// handing it back (`fromWriter`). Returns the ids that moved.
+export async function backToPlan(by: By, ids: string[], via: string, flag?: { note: string; fromWriter?: boolean }) {
+  const moved: string[] = []
+  for (const id of ids) {
+    await db.transaction(async (tx) => {
+      const it = await lockItem(tx, id)
+      if (it.status !== 'ready' || hasText(it) || (it.aiStatus === 'writing' && !flag?.fromWriter)) return
+      await setStatus(tx, it, 'planned', by, via, { approvedAt: null, approvedBy: null, aiForce: false, aiStatus: flag ? 'flagged' : null, aiNote: flag ? flag.note.slice(0, 4500) : null })
+      moved.push(id)
+    })
+  }
+  return moved
+}
+
+// the first article saved (in the hub, through the connector or by the API writer): Planned or Ready to write → Writing.
+// A blog without a search intent stays at Planned (it can't leave planning without one). Returns the status it's at.
+export async function startWriting(by: By, id: string, via: string) {
+  return db.transaction(async (tx) => {
+    const it = await lockItem(tx, id)
+    if (!NOT_STARTED.includes(it.status) || !hasText(it) || (hasIntent(it.kind) && !it.intent)) return it.status
+    await setStatus(tx, it, 'drafting', by, via, ['queued', 'flagged', 'failed'].includes(it.aiStatus ?? '') ? { aiStatus: null, aiNote: null } : {})
+    return 'drafting'
+  })
+}
+
+// ───────────────────────────── by hand
+// a team member moving an item by hand (pull back to writing, mark scheduled or published; marketing: start creating).
 // `via` is 'app:Claude' (or another app) when it comes through the connector, so the History says so.
 export async function moveItem(me: Me, id: string, to: string, via = 'team') {
   if (!me.agencyRole) no('Only the team can do that.')
   return db.transaction(async (tx) => {
     const it = await lockItem(tx, id)
     if (to !== 'planned') needsIntent(it)
-    if (!STAFF_MOVES[it.status]?.some(([s]) => s === to)) no(`It can’t go from “${it.status.replace('_', ' ')}” to “${to.replace('_', ' ')}” by hand.`)
+    if (!movesFor(it.status, it.kind).some(([s]) => s === to)) no(`It can’t go from “${it.status.replace('_', ' ')}” to “${to.replace('_', ' ')}” by hand.`)
     // page access: publishing moves need Publishing: Edit, every other move Edit on the deliverable's page
     if (!canMove(itemRights(me, it.kind, it.status), to)) no(PUBLISH_MOVES.includes(to) ? 'That step needs Publishing: Edit. A super admin can change your access.' : 'Moving it needs Edit on this kind of deliverable. A super admin can change your access.')
     if (to === 'published' && it.kind !== 'gbp' && !it.liveUrl) no('Add the live URL before marking it published.')
@@ -98,7 +149,16 @@ export async function submitItem(me: Me, id: string, via = 'team') {
     needsIntent(it)
     if (!itemRights(me, it.kind, it.status).edit) no('Sending it on needs Edit on this kind of deliverable. A super admin can change your access.')
     let to = 'internal_qa'
-    if (!isMkt(it.kind)) to = (submitTo(await flowFor(it), it.status, await skipsClient(tx, it)) ?? no('Its workflow has no step after writing. A super admin can check Agency Hub → Workflows.')).status
+    if (!isMkt(it.kind)) {
+      const flow = await flowFor(it)
+      // new pages and GBP posts go to QA with a photo (from the client's library, or one in the article); a refresh's page
+      // already has its own, and videos need none
+      if (flow.key !== 'refresh' && it.kind !== 'video' && !(await tx.select({ id: contentImages.id }).from(contentImages).where(eq(contentImages.itemId, it.id)).limit(1)).length
+        && !(it.kind !== 'gbp' && docImages(articleFor(it)).length)) {
+        no('Add a photo first: pick one from the client’s image library on this page (Images), then send it on.')
+      }
+      to = (submitTo(flow, it.status, await skipsClient(tx, it)) ?? no('Its workflow has no step after writing. A super admin can check Agency Hub → Workflows.')).status
+    }
     await setStatus(tx, it, to, me, via)
     return { ...it, status: to }
   })
@@ -220,6 +280,7 @@ function mayRedo(me: Me, kind: string, last: typeof statusLog.$inferSelect) {
   const r = itemRights(me, kind, last.fromStatus ?? 'planned')
   if (REVIEW_VIA.includes(last.via ?? '')) return r.signoff
   if (last.via === 'review') return !me.agencyRole || r.client
-  if (last.fromStatus && SUBMIT_FROM.includes(last.fromStatus) && !STAFF_MOVES[last.fromStatus]?.some(([s]) => s === last.toStatus)) return r.edit // sent on from writing
+  if (last.via === 'plan') return can(me, 'calendar', 'signoff') && r.edit // Ready to write and back
+  if (last.fromStatus && SUBMIT_FROM.includes(last.fromStatus) && !movesFor(last.fromStatus, kind).some(([s]) => s === last.toStatus)) return r.edit // sent on from writing
   return canMove(r, last.toStatus)
 }

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-/* Whissel brand: black and charcoal, orange gradient, Bebas Neue headings, DM Sans text */
+/* Whissel brand: black and charcoal, the orange gradient, Bebas Neue headings, DM Sans text. Labels are in plain words
+   (sentence case); the orange line above a title is the one place in capitals. */
 @theme {
   --color-bg: #111111;
   --color-panel: #232323;
@@ -23,19 +24,28 @@
   --font-display: "Bebas Neue", "Oswald", Impact, sans-serif;
 }
 
+/* the brand gradient: primary buttons, the chosen chip or tab, progress bars */
+:root { --grad: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
+@utility bg-grad { background-image: var(--grad); }
+
 @layer base {
-  html { background: var(--color-bg); color: var(--color-ink); color-scheme: dark; }
+  html { background: var(--color-bg); color: var(--color-ink); color-scheme: dark; scrollbar-color: #3a3a3a transparent; }
   body { font-family: var(--font-sans); font-size: 15px; line-height: 1.5; }
-  h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing: .01em; line-height: 1; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing: .01em; line-height: 1; text-wrap: balance; }
   h1 { font-size: clamp(40px, 4.4vw, 56px); }
   h2 { font-size: 26px; }
   h3 { font-size: 18px; }
   a { color: inherit; }
+  ::selection { background: rgb(242 107 33 / .35); }
   input, select, textarea { background: #1a1a1a; border: 1px solid var(--color-line); border-radius: 8px; padding: 8px 12px; min-height: 42px; color: var(--color-ink); width: 100%; }
+  input:hover, select:hover, textarea:hover { border-color: #4a4a4a; }
+  input:focus, select:focus, textarea:focus { border-color: var(--color-orange); outline: none; }
+  input::placeholder, textarea::placeholder { color: #7c7c7c; }
   textarea { min-height: 80px; }
-  input[type="checkbox"] { width: 18px; min-height: 18px; accent-color: var(--color-orange); }
+  input[type="checkbox"], input[type="radio"] { width: 18px; min-height: 18px; accent-color: var(--color-orange); }
   label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
   :focus-visible { outline: 2px solid var(--color-orange); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 }
 
 @layer components {
@@ -44,49 +54,61 @@
   .panel h2 { @apply mb-3; }
   .muted { color: var(--color-muted); }
   .sm { @apply text-[13px] text-muted; }
-  .crumbs { @apply mb-2 text-xs font-bold uppercase tracking-[.14em] text-orange no-underline; }
+  /* the small orange line above a title (breadcrumbs, a page's label) */
+  .crumbs, .label { @apply mb-2 block text-xs font-bold uppercase tracking-[.14em] text-orange no-underline; }
+  a.crumbs:hover { @apply text-orange-soft; }
+  /* words in the brand gradient */
+  .hot { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
-  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-panel-2 px-4 text-sm font-semibold no-underline hover:border-orange disabled:opacity-50; }
-  .btn-primary { @apply border-transparent text-white; background: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
+  .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-panel-2 px-4 text-sm font-semibold whitespace-nowrap no-underline transition-colors hover:border-orange disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply border-transparent text-white; background: var(--grad); }
+  .btn-primary:hover { @apply border-transparent; filter: brightness(1.08); }
   .btn-sm { @apply min-h-9 px-3 text-sm; }
   .btn-ghost { @apply border-transparent bg-transparent hover:bg-panel-2; }
   .btn-danger { @apply text-red; }
 
+  /* stat tiles: what it is, the number, a note */
   .stats { @apply mb-4 grid gap-3.5; }
   .stat { @apply grid content-start rounded-xl bg-panel px-4 py-3.5 no-underline; }
   a.stat { @apply hover:ring-1 hover:ring-orange; }
-  .stat > span { @apply text-[11px] font-bold uppercase tracking-[.08em] text-muted; }
-  .stat > b { font-family: var(--font-display); @apply text-[40px] leading-none font-normal mt-1.5; }
+  .stat > span { @apply text-[13px] font-medium text-muted; }
+  .stat > b { font-family: var(--font-display); @apply mt-1.5 text-[40px] leading-none font-normal; }
   .stat > small { @apply mt-1.5 text-[12.5px] text-muted; }
 
-  .pill { @apply inline-block whitespace-nowrap rounded-full bg-panel-2 px-2.5 py-[3px] text-[11px] font-bold uppercase leading-snug tracking-[.04em] text-muted; }
+  /* status labels: small, round, in plain words */
+  .pill { @apply inline-block whitespace-nowrap rounded-full bg-panel-2 px-2.5 py-[2px] text-[12px] font-semibold leading-snug text-[#d6d6d6]; }
   .pill-orange { @apply bg-orange-bg text-orange-soft; }
   .pill-blue { @apply bg-blue-bg text-blue; }
   .pill-green { @apply bg-green-bg text-green; }
   .pill-red { @apply bg-red-bg text-red; }
   .pill-amber { @apply bg-amber-bg text-amber; }
 
-  /* round filter chips */
+  /* filter chips; the chosen one in the gradient */
   .chips { @apply flex flex-wrap gap-1.5; }
   .chips a, .chips button { @apply cursor-pointer border-0 rounded-lg bg-panel-2 px-3 py-1.5 text-sm font-semibold text-muted no-underline hover:text-ink; }
   .chips a b { @apply ml-1 font-bold opacity-70; }
-  .chips a[aria-current="page"], .chips button[aria-selected="true"] { @apply text-white; background: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
+  .chips a[aria-current="page"], .chips button[aria-selected="true"] { @apply text-white; background: var(--grad); }
+
+  /* a switch between views of one page (Dashboard · Deliverables · Analytics, the onboarding pages) */
+  .seg { @apply flex w-fit gap-1 rounded-lg border border-line bg-[#1a1a1a] p-1; }
+  .seg a, .seg button { @apply cursor-pointer rounded-md px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-muted no-underline hover:text-ink; }
+  .seg a[aria-current="page"], .seg button[aria-pressed="true"] { @apply text-white; background: var(--grad); }
 
   /* underlined page tabs (client pages) */
-  .ctabs { @apply mb-5 flex gap-1 overflow-x-auto border-b border-line; }
+  .ctabs { @apply mb-5 flex gap-1 overflow-x-auto border-b border-line; scrollbar-width: none; }
   .ctabs a { @apply whitespace-nowrap border-b-[3px] border-transparent px-4 pt-2 pb-3 font-semibold text-muted no-underline hover:text-ink; }
   .ctabs a[aria-current="page"] { @apply border-orange text-ink; }
 
   /* plain tables with thin row lines */
   .table { @apply w-full border-collapse text-[13.5px]; }
-  .table th { @apply whitespace-nowrap border-b border-line px-3.5 py-3 text-left text-[11px] font-bold uppercase tracking-[.06em] text-muted; }
+  .table th { @apply whitespace-nowrap border-b border-line px-3.5 py-3 text-left text-[13px] font-medium text-muted; }
   .table td { @apply border-b border-line px-3.5 py-3 align-middle; }
   .table tbody tr:last-child td { @apply border-b-0; }
   .table .num { @apply text-right whitespace-nowrap tabular-nums; }
   .table tr.rowlink { @apply cursor-pointer hover:bg-white/[.04]; }
 
   .progress { @apply h-1.5 overflow-hidden rounded-full bg-panel-2; }
-  .progress > i { @apply block h-full rounded-full bg-orange; }
+  .progress > i { @apply block h-full rounded-full; background: var(--grad); }
 
   .dot { @apply inline-block size-2 rounded-full; }
   .up { @apply text-green; }
@@ -121,8 +143,8 @@
 
   /* an article written in Markdown */
   .article { @apply text-[16px] leading-[1.75] text-[#e8e6e3]; }
-  .article h2, .article h3, .article h4, .article h5 { font-family: var(--font-sans); @apply mt-7 mb-2 font-bold leading-tight text-ink; }
-  .article h1 { font-family: var(--font-sans); @apply mt-0 mb-4 text-3xl font-bold leading-tight text-ink; }
+  .article h2, .article h3, .article h4, .article h5 { font-family: var(--font-sans); text-wrap: wrap; @apply mt-7 mb-2 font-bold leading-tight text-ink; }
+  .article h1 { font-family: var(--font-sans); text-wrap: wrap; @apply mt-0 mb-4 text-3xl font-bold leading-tight text-ink; }
   .article h2 { @apply text-2xl; } .article h3 { @apply text-xl; } .article h4 { @apply text-lg; }
   .article p { @apply my-3; }
   .article ul { @apply my-3 list-disc pl-6; } .article ol { @apply my-3 list-decimal pl-6; }
@@ -153,7 +175,7 @@
   .strat-nav a.active { @apply border-orange bg-orange-bg font-semibold; }
   .strat-nav a.active, .strat-nav a.active span { @apply text-orange-soft; }
   /* strategy pages: each phase opens with an orange bar across the top of its panel */
-  .phase-bar { @apply -mx-5 -mt-5 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-t-xl bg-orange px-5 py-3; }
+  .phase-bar { @apply -mx-5 -mt-5 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-t-xl px-5 py-3; background: var(--grad); }
   .phase-bar h2 { @apply m-0 min-w-0 text-ink; }
   .phase-bar .btn-ghost { @apply text-ink; }
   /* strategy pages: orange headings */
@@ -162,7 +184,7 @@
 
   /* month calendar */
   .cal { @apply grid grid-cols-7 gap-1.5; }
-  .cal .wd { @apply px-1 pb-1 text-[11px] font-bold uppercase tracking-[.08em] text-muted; }
+  .cal .wd { @apply px-1 pb-1 text-[12.5px] font-semibold text-muted; }
   .cal .day { @apply min-h-24 rounded-lg bg-[#1b1b1b] p-1.5; }
   .cal .day.out { @apply bg-transparent; }
   .cal .day.wkend { @apply bg-[#171717]; }
@@ -171,7 +193,7 @@
   .chip { @apply mb-1 grid gap-0.5 rounded-md px-2 py-1.5 text-[12px] leading-snug font-semibold no-underline; }
   .chip .k { @apply flex justify-between text-[9.5px] font-bold uppercase tracking-[.08em] opacity-75; }
   .chip .t { @apply line-clamp-2; }
-  .chip.live { @apply bg-orange text-white; }
+  .chip.live { @apply text-white; background: var(--grad); }
   .chip.ready { @apply bg-green-bg text-green; }
   .chip.wip { @apply bg-orange-bg text-orange-soft; }
   .chip.draft { @apply bg-panel-2 text-[#cfcfcf]; }
@@ -186,7 +208,7 @@
 
   /* a side box on the item page */
   .sidebox { @apply rounded-xl border border-line bg-panel p-4; }
-  .sidebox > h2, .boxh { font-family: var(--font-sans); @apply mb-2.5 text-xs font-bold uppercase tracking-[.1em] text-muted; }
+  .sidebox > h2, .boxh { font-family: var(--font-sans); @apply mb-2.5 text-[13px] font-semibold tracking-normal normal-case text-muted; }
   .note-bad { @apply rounded-lg bg-red-bg px-3 py-2 text-sm text-red; }
   .chk { @apply flex items-start gap-2.5 text-sm font-medium; display: flex; }
   .chk input { @apply mt-0.5 flex-none; }
@@ -267,11 +289,11 @@
 .lib-tags .pill { @apply px-2 py-0 text-[10px] normal-case tracking-normal; }
 .lib-desc { @apply truncate text-xs text-muted; }
 .tag-toggle { @apply rounded-full border border-line bg-panel-2 px-3 py-1 text-xs font-semibold text-muted hover:border-orange disabled:opacity-50; }
-.tag-toggle.tag-on { @apply border-transparent text-white; background: linear-gradient(120deg, #ff9a1f, #ff4a1f); }
+.tag-toggle.tag-on { @apply border-transparent text-white; background: var(--grad); }
 .tag-toggle.tag-some { @apply border-dashed border-orange text-orange-soft; }
 .bulk-bar { @apply sticky top-2 z-20 rounded-xl border border-orange bg-panel p-3 shadow-xl; }
 .upload-bar { @apply h-1.5 overflow-hidden rounded-full bg-panel-2; }
-.upload-bar span { @apply block h-full bg-orange transition-all; }
+.upload-bar span { @apply block h-full transition-all; background: var(--grad); }
 .drop-veil { @apply pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/70; }
 .drop-veil div { @apply rounded-2xl border-2 border-dashed border-orange px-10 py-8 text-xl font-bold text-white; }
 .modal-veil { @apply fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/75 p-4; }
@@ -284,3 +306,11 @@
 .picker-body { @apply min-h-0 flex-1 overflow-y-auto; }
 .item-imgs { @apply m-0 grid list-none gap-3 p-0; }
 .item-imgs li { @apply grid grid-cols-[140px_minmax(0,1fr)] items-start gap-3; }
+
+/* ── the sign-in page: a faint orange grid behind the form, a glow sweeping across it */
+.brand-grid { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 80% 95% at 50% 40%, #000 20%, transparent); mask-image: radial-gradient(ellipse 80% 95% at 50% 40%, #000 20%, transparent); }
+.brand-grid i { position: absolute; inset: 0; background: linear-gradient(rgb(250 130 25 / .17) 1px, transparent 1px) 0 0 / 56px 56px, linear-gradient(90deg, rgb(250 130 25 / .17) 1px, transparent 1px) 0 0 / 56px 56px; }
+.brand-grid i + i { background: linear-gradient(rgb(255 110 30 / .85) 1px, transparent 1px) 0 0 / 56px 56px, linear-gradient(90deg, rgb(255 110 30 / .85) 1px, transparent 1px) 0 0 / 56px 56px;
+  -webkit-mask: radial-gradient(closest-side, #000, transparent) no-repeat 0 30% / 46% 130%; mask: radial-gradient(closest-side, #000, transparent) no-repeat 0 30% / 46% 130%; animation: brand-sweep 13s ease-in-out infinite alternate; }
+@keyframes brand-sweep { to { -webkit-mask-position: 100% 70%; mask-position: 100% 70%; } }

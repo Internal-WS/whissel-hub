@@ -1,5 +1,6 @@
-import { Plan } from '@/views/Plan'
+import { redirect } from 'next/navigation'
 
-export default async function Page({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ m?: string }> }) {
-  return <Plan hub="seo" slug={(await params).slug} month={(await searchParams).m} />
+// a client's plan is the Plan page with that client chosen
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  redirect(`/seo/plan?c=${encodeURIComponent((await params).slug)}`)
 }

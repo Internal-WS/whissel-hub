@@ -37,19 +37,23 @@ export default async function SeoClientLayout({ children, params }: { children: 
         <div className="flex flex-wrap gap-2">
           {can(me, 'clients', 'edit') && <Link className="btn btn-sm" href={`/agency/clients/${slug}/settings`}>Settings</Link>}
           <Link className="btn btn-sm" href={`/portal/${slug}`}>View as client</Link>
-          {(can(me, 'calendar', 'edit') || can(me, 'calendar', 'signoff')) && <Link className="btn btn-sm btn-primary" href={`${base}/plan`}>Plan deliverables</Link>}
+          {can(me, 'calendar', 'edit') && <Link className="btn btn-sm btn-primary" href={`${base}/from-strategy`}>Choose from strategy</Link>}
         </div>
       </div>
       <PathTabs label={client.name} items={([
         can(me, 'clients') && { href: base, label: 'Overview' },
         can(me, 'analytics') && { href: `${base}/analytics`, label: 'Analytics' },
-        can(me, 'calendar') && { href: `${base}/deliverables`, label: 'Deliverables', also: [...typePaths, `${base}/calendar`] },
+        can(me, 'calendar') && { href: `${base}/deliverables`, label: 'Deliverables', also: [...typePaths, `${base}/calendar`, `${base}/from-strategy`] },
         can(me, 'images') && { href: `${base}/images`, label: <>Images{newPhotos ? <span className="pill pill-red ml-1.5 px-1.5 py-0" title="Client uploads not tagged yet">{newPhotos}</span> : null}</> },
         can(me, 'strategy') && { href: `${base}/strategy`, label: <>Strategy{open?.n ? <span className="pill pill-orange ml-1.5 px-1.5 py-0" title="Open client comments">{open.n}</span> : null}</> },
         can(me, 'reports') && { href: `${base}/reports`, label: 'Reports', also: [`${base}/reports`] },
       ] as (Tab | false)[]).filter((x): x is Tab => !!x)} />
       {!allTypes.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {can(me, 'clients', 'edit') && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
-      <SubNav base={base} items={[{ href: `${base}/deliverables`, label: 'All content' }, ...types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> })), { href: `${base}/calendar`, label: 'Calendar' }]} />
+      <SubNav base={base} groups={[
+        [{ href: `${base}/deliverables`, label: 'All content' }],
+        types.map((t) => ({ href: `${base}/${KIND_PATH[t.kind]}`, label: <>{t.label} <b className="ml-1 opacity-70">{counts.find((c) => c.kind === t.kind)?.n ?? 0}</b></> })),
+        [{ href: `${base}/calendar`, label: 'Calendar' }],
+      ]} />
       {children}
     </>
   )
@@ -57,7 +61,17 @@ export default async function SeoClientLayout({ children, params }: { children: 
 
 type Tab = { href: string; label: React.ReactNode; also?: string[] }
 
-// the content-type menu, only on the Deliverables pages
-function SubNav({ base, items }: { base: string; items: { href: string; label: React.ReactNode }[] }) {
-  return <SubNavOnly base={base} segments={['deliverables', 'calendar']}><PathTabs label="Deliverables" className="chips mb-5" items={items} /></SubNavOnly>
+// the content-type menu, only on the Deliverables pages: All content, then the types, then the calendar, as separate groups
+function SubNav({ base, groups }: { base: string; groups: { href: string; label: React.ReactNode }[][] }) {
+  return (
+    <SubNavOnly base={base} segments={['deliverables', 'calendar', 'from-strategy']}>
+      <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-[#141414] px-3 py-2.5">
+        {groups.filter((g) => g.length).map((g, k) => (
+          <div key={k} className={`flex items-center gap-4 ${k ? 'border-l border-line pl-4' : ''}`}>
+            <PathTabs label={k === 1 ? 'Deliverable types' : 'Deliverables'} className="chips gap-2" items={g} />
+          </div>
+        ))}
+      </div>
+    </SubNavOnly>
+  )
 }

@@ -28,7 +28,7 @@ export async function ReportView({ slug, month, base, portal }: { slug: string; 
   const M = S.meta?.kpis, G = S.google?.kpis, A = S.ga4?.kpis
   const gCost = G?.cost ?? sum(gd, (d) => d.spend), gVal = G?.value ?? sum(gd, (d) => d.conversionValue), gConv = G?.conversions ?? sum(gd, (d) => d.conversions)
   const users = S.ga4?.daily?.total_users ?? [], kev = S.ga4?.daily?.key_events ?? [], ch = S.ga4?.channels ?? [], chTotal = ch.reduce((a, c) => a + c[1], 0)
-  const tile = (label: string, value: string, src: string) => <div className="rounded-lg bg-[#1b1b1b] px-4 py-3"><div className="text-[10px] font-bold uppercase tracking-[.1em] text-orange-soft">{src}</div><div className="mt-1 text-xs text-muted">{label}</div><b className="font-display text-[30px] leading-tight font-normal">{value}</b></div>
+  const tile = (label: string, value: string, src: string) => <div className="rounded-lg bg-[#1b1b1b] px-4 py-3"><div className="text-[12px] font-medium text-orange">{src}</div><div className="mt-1 text-xs text-muted">{label}</div><b className="font-display text-[30px] leading-tight font-normal">{value}</b></div>
   const has = { meta: !!(M || md.length), google: !!(G || gd.length), ga4: !!(A || users.length) }
   return (
     <div className="grid gap-5">

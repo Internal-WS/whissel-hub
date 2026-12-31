@@ -14,7 +14,7 @@ import { cleanUrl, isMkt } from '@/lib/format'
 import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hasIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, makeBrief } from '@/lib/aiReview'
 import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
-import { WorkflowError, aiCheckSoon, flows, moveItem, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
+import { WorkflowError, aiCheckSoon, flows, moveItem, startWriting, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
 import { flowChoices, flowOf, ownsStep, stepOf } from '@/lib/flow'
 import { changedFields, logEvent, logEvents } from '@/lib/events'
 import { strategyLocked } from '@/lib/docflow'
@@ -36,7 +36,7 @@ async function guard(id: string, need: (r: Rights) => boolean) {
   if (!it) return fail('/seo', 'That deliverable no longer exists.')
   const r = itemRights(me, it.kind, it.status)
   if (!need(r)) return fail(r.open ? itemHref(it) : homeFor(me), 'You don’t have access to do that. A super admin can change it.')
-  return { me, it }
+  return { me, it, r }
 }
 
 // run a workflow step; a rule it breaks comes back as a message on the page
@@ -108,6 +108,12 @@ export async function updateItem(id: string, fd: FormData) {
     ...(fields.length ? [{ itemId: id, type: 'edited', byUser: me.id, fields }] : []),
     ...(wf ? [{ itemId: id, type: 'workflow', byUser: me.id, note: wf.name }] : []),
   ])
+  // the first article (or GBP post copy) saved moves an SEO deliverable from Planned or Ready to write to Writing
+  if (!isMkt(it.kind) && (it.status === 'planned' || it.status === 'ready')) {
+    const now = await startWriting(me, id, 'team')
+    if (now === 'drafting') return done(itemHref(it), 'Saved. It’s at Writing now.')
+    if (hasIntent(it.kind) && !(f.intent ?? it.intent) && (f.content ?? '').trim()) return done(itemHref(it), 'Saved. Choose its search intent so it can move to Writing.')
+  }
   return done(itemHref(it), fields.length || wf ? 'Saved' : 'No changes to save')
 }
 
@@ -285,25 +291,31 @@ export async function spreadAction(ids: string[], month: string, back: string) {
   return done(back, `${list.length} dated across the month`)
 }
 
-// a publish date from the Publishing page (approved items only: scheduled ones are already in WordPress)
+// a publish date from the Publishing page (approved items only: once it's scheduled the date is set where it's published)
 export async function setPublishDate(id: string, back: string, fd: FormData) {
   const { me, it } = await guard(id, (r) => r.publish)
   const d = str(fd, 'date')
   if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(back, 'That isn’t a date.')
   const r = await db.update(contentItems).set({ publishDate: d || null, updatedAt: new Date() }).where(and(eq(contentItems.id, id), eq(contentItems.status, 'approved'))).returning({ id: contentItems.id })
-  if (!r.length) return fail(back, 'Couldn’t change it: it may already be scheduled in WordPress.')
+  if (!r.length) return fail(back, 'Couldn’t change it: it’s already scheduled or published.')
   if ((it.publishDate ?? '') !== d) await logEvent(db, { itemId: id, type: 'edited', byUser: me.id, fields: ['Publish date'], note: d || 'removed' })
   return done(back, d ? 'Date set' : 'Date removed')
 }
 
-// the live address, from the deliverable page: publishers add it when the page goes up (they can't edit the deliverable)
+// the live address, from the deliverable page: publishers add it when the page goes up (they can't edit the deliverable).
+// On an approved or scheduled page it also marks it published, for someone with Publishing: Edit.
 export async function setLiveUrl(id: string, fd: FormData) {
-  const { me, it } = await guard(id, (r) => r.publish || r.edit)
+  const { me, it, r } = await guard(id, (r) => r.publish || r.edit)
   if (it.kind === 'gbp' || isMkt(it.kind) || !['approved', 'scheduled', 'published', 'optimized'].includes(it.status)) return fail(itemHref(it), 'The live URL goes on once it’s approved.')
   const url = cleanUrl(str(fd, 'liveUrl').slice(0, 2000))
   if (!url || /\s/.test(url)) return fail(itemHref(it), 'Paste the page’s full web address.')
   await db.update(contentItems).set({ liveUrl: url, updatedAt: new Date() }).where(eq(contentItems.id, id))
   if (url !== it.liveUrl) await logEvent(db, { itemId: id, type: 'live_url', byUser: me.id, note: url })
+  if (['approved', 'scheduled'].includes(it.status)) {
+    if (!r.publish) return done(itemHref(it), 'Live URL saved. Someone with Publishing: Edit marks it published.')
+    try { await moveItem(me, id, 'published') } catch (e) { if (e instanceof WorkflowError) return fail(itemHref(it), `Live URL saved, but it couldn’t be marked published: ${e.message}`); throw e }
+    return done(itemHref(it), 'Live URL saved and marked published')
+  }
   return done(itemHref(it), 'Live URL saved')
 }
 

@@ -4,6 +4,7 @@
 // Every move is checked here and written to workflow_log. Callers (src/actions/docs.ts, the portal) turn WorkflowError
 // into a message.
 import 'server-only'
+import * as Sentry from '@sentry/nextjs'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, qaChecklists, seoReports, strategyRounds, strategySections, workflowLog, REPORT_NOTES, type ReportNotes, type StrategySnapshot } from '@/db/schema'
@@ -12,6 +13,7 @@ import { WorkflowError, flows } from './workflow'
 import { flowOf, follow, liveFlows, ownsStep, stepOf, submitTo, type Flow } from './flow'
 import { mParam, monthLabel, thisMonth } from './seo'
 import { reportFigures } from './reportData'
+import { planFromStrategy } from './strategyPlan'
 
 export type Subject = 'strategy' | 'report'
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -20,6 +22,13 @@ type Report = typeof seoReports.$inferSelect
 const no = (msg: string): never => { throw new WorkflowError(msg) }
 const PAGE = { strategy: 'strategy', report: 'reports' } as const
 const NAME = { strategy: 'strategy', report: 'report' } as const
+
+// an approved strategy's calendar goes into the plan (src/lib/strategyPlan.ts), in its own savepoint: if that fails the
+// approval still stands, the error goes to Sentry and the team adds the keywords with Choose from strategy instead
+async function planApproved(tx: Tx, clientId: string): Promise<number | null> {
+  try { return (await tx.transaction((sp) => planFromStrategy(sp, clientId, { write: true }))).rows.length }
+  catch (e) { console.error('[strategy] adding the approved calendar to the plan failed', e); Sentry.captureException(e); return null }
+}
 
 // the version a strategy round or report is on, or the live one for something new
 export async function docFlow(subject: Subject, row?: { workflowId: string | null; workflowVersion: number | null } | null): Promise<Flow | null> {
@@ -65,6 +74,14 @@ export async function strategyLocked(clientId: string) {
   return s.round?.status === 'approved' ? 'The strategy is locked: the client approved it. Start a new version to change it.'
     : `The strategy is with ${s.step?.label ?? 'QA'} now. It can be changed again if it’s sent back.`
 }
+// the strategy to plan from: the version the client approved, or, before there is one, the sections as they are now
+export async function strategyToPlan(clientId: string) {
+  const [r] = await db.select().from(strategyRounds).where(and(eq(strategyRounds.clientId, clientId), eq(strategyRounds.status, 'approved'))).orderBy(desc(strategyRounds.round)).limit(1)
+  if (r) return { approved: true, round: r.round, at: r.lockedAt ?? r.createdAt, sections: r.sections.map((x) => ({ title: x.title, body: x.body })) }
+  const live = await db.select({ title: strategySections.title, body: strategySections.body, updatedAt: strategySections.updatedAt }).from(strategySections).where(eq(strategySections.clientId, clientId)).orderBy(asc(strategySections.position))
+  return { approved: false, round: null, at: live.reduce<Date | null>((a, x) => (!a || x.updatedAt > a ? x.updatedAt : a), null), sections: live.map((x) => ({ title: x.title, body: x.body })) }
+}
+
 // what the client sees: the round waiting for them, or else the last locked one
 export async function clientStrategy(clientId: string) {
   const rounds = await db.select().from(strategyRounds).where(eq(strategyRounds.clientId, clientId)).orderBy(desc(strategyRounds.round))
@@ -126,7 +143,8 @@ export async function strategyDecision(me: Me, roundId: string, approve: boolean
     const to = (flow && step && follow(flow, step, approve ? 'pass' : 'client_changes', false)) ?? no('The strategy workflow is missing a step.')
     await tx.update(strategyRounds).set({ status: to.status, lockedAt: approve ? new Date() : null, updatedAt: new Date() }).where(eq(strategyRounds.id, r.id))
     await log(tx, 'strategy', r, r.status, to.status, me, { step: 'client', passed: approve, note: why, byName: me.agencyRole ? `${me.name || me.username}, recorded for the client` : me.name || me.email })
-    return { to, round: r }
+    const planned = to.status === 'approved' ? await planApproved(tx, r.clientId) : 0
+    return { to, round: r, planned }
   })
 }
 
@@ -222,7 +240,9 @@ export async function reviewDoc(me: Me, subject: Subject, id: string, stepKey: s
     if (subject === 'strategy') await tx.update(strategyRounds).set({ status: to.status, updatedAt: now }).where(eq(strategyRounds.id, id))
     else await tx.update(seoReports).set({ status: to.status, updatedAt: now, ...(to.status === 'published' ? { publishedAt: now } : {}) }).where(eq(seoReports.id, id))
     await log(tx, subject, row, row.status, to.status, me, { step: step!.key, passed, checklist: list.length ? checklist : undefined, note: why })
-    return { row, step: step!, to }
+    // a strategy for a client with approval turned off is approved at its last check
+    const planned = subject === 'strategy' && to.status === 'approved' ? await planApproved(tx, row.clientId) : 0
+    return { row, step: step!, to, planned }
   })
 }
 

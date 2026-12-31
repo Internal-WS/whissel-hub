@@ -4,25 +4,26 @@ Planned keywords are written by Claude through the API once the team approves th
 
 ## How it works
 
-1. **Plan.** Keywords are planned on a client's Plan tab as before (blogs get their search intent, agreed with the client).
-2. **Approve.** Under "Write with Claude" on the same tab, someone with **Content calendar: Sign off** approves keywords,
-   ticked ones or all of the month's at once. The article is saved as the person who approved it, so they also need
-   Edit on that kind of deliverable (Content editor: Edit). Blogs without a search intent can't be approved yet.
-   A queued keyword can be taken back until Claude starts on it.
+1. **Plan.** Keywords are planned on the client's page, under each type's months (or chosen from the strategy with
+   **Choose from strategy**); blogs get their search intent, agreed with the client.
+2. **Approve.** On the same tab, someone with **Content calendar: Sign off** ticks keywords and sends them to
+   **Ready to write**. The article is saved as
+   the person who approved it, so they also need Edit on that kind of deliverable (Content editor: Edit). Blogs without
+   a search intent can't be approved yet. A Ready to write keyword can be taken back to Planned until Claude starts on it.
 3. **Write.** Every few minutes the hub takes the next approved keyword, oldest approval first, and has Claude write
    it in one go with the **ai-content-creation** skill, the way the team does in Claude's app. It first checks the
    client's website and every other deliverable in the hub for cannibalization. If it finds some, or the keyword
-   doesn't fit the client, Claude stops and the keyword comes back **flagged**, with the reason, on the Plan tab and on
-   Content writing. Otherwise it delivers the H1, the article, the meta title, the meta description, the URL slug, and
+   doesn't fit the client, Claude stops and the keyword goes back to **Planned**, flagged, with the reason on the Plan
+   page. Otherwise it delivers the H1, the article, the meta title, the meta description, the URL slug, and
    the skill's wrapper (keywords, schema recommendations, entity summary, editor notes) as team notes.
 4. **Save and send on.** The article is saved like anything else (`sanitizeDoc` + `storedArticle`), the team notes go
    in the History (split into notes of up to 2,000 characters), photos are added from the client's library by their tags, and it goes
-   to QA1 with the AI check. With no matching photo it waits at Needs image on Content writing. The History says
-   "Name, using Claude API".
+   to QA1 with the AI check (it's at Writing as soon as the article is saved). With no matching photo it stays at Writing,
+   under "Drafts to send to QA1" on Content writing, for someone to add one. The History says "Name, using Claude API".
 
-On a flagged keyword, **Write anyway** sends it back to Claude, told that the team checked the overlap and wants an
-angle that doesn't compete; **Check again** runs it as before. On one that failed, **Retry**. Any of them can still
-be written by hand on Content writing (the prompt and the connector).
+On a flagged keyword, **Write anyway** puts it back at Ready to write, with Claude told that the team checked the
+overlap and wants an angle that doesn't compete; **Check again** runs it as before. One that failed stays Ready to
+write with the reason: **Retry**, or write it by hand on Content writing (the prompt and the connector).
 
 GBP posts aren't written this way. Work QA or the client sent back is never touched by the writer.
 
@@ -48,13 +49,13 @@ GBP posts aren't written this way. Work QA or the client sent back is never touc
    writer falls back to `AI_SKILL_WRITING` in `.env`. Skills belong to the workspace the key reaches.
    `pnpm ai:skills list|upload` still works from the command line, but uploads made there aren't tracked on the page.
 5. Give the people who approve keywords Content calendar: Sign off (Agency Hub → Users → Page access).
-   Until everything is in place, the Plan pages say what's still needed.
+   Until everything is in place, the client's type tabs say what's still needed.
 
 Leave `AI_WRITER` off on laptops: only the server that should spend runs it.
 
 ## What it costs
 
-Each run is kept in `ai_runs` with the tokens, web searches and an estimated cost; the Plan tab shows today's spend
+Each run is kept in `ai_runs` with the tokens, web searches and an estimated cost; the client's type tabs show today's spend
 against the cap. Once the day's estimate reaches `AI_WRITER_DAILY_USD`, approved keywords wait until the next day.
 The estimate uses Claude Opus 5.5's prices ($4 / $20 per million tokens in / out, $10 per 1,000 web searches) and
 leaves out code execution time for the skills; the Console has the real bill. Claude thinks at effort "high" by default

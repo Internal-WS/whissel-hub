@@ -21,7 +21,7 @@ export default async function SeoOverview({ params, searchParams }: { params: Pr
     team(),
   ])
   const inMonth = items.filter((i) => i.period === m), n = (l: string[]) => items.filter((i) => l.includes(i.status)).length
-  const attention = items.map((i) => ({ i, why: i.status === 'qa_failed' ? 'Sent back in QA' : i.status === 'changes_requested' ? 'Client asked for changes' : i.status === 'needs_image' ? 'Needs an image'
+  const attention = items.map((i) => ({ i, why: i.status === 'qa_failed' ? 'Fixes needed (QA)' : i.status === 'changes_requested' ? 'Fixes needed (client)'
     : LIVE.includes(i.status) && ['not_indexed', 'quota_exceeded'].includes(i.indexStatus) ? 'Not indexed' : null })).filter((x) => x.why)
   const live = items.filter((i) => LIVE.includes(i.status)).sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
   const P = perf?.seo.get(client.id), pmap = new Map(people.map((p) => [p.id, p]))

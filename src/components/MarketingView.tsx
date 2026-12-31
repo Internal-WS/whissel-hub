@@ -12,7 +12,7 @@ export function MarketingView({ i, client }: { i: Item; client: Client }) {
   const head = (
     <>
       <div className="pr-28 font-sans text-[28px] leading-tight font-bold">{i.keyword || i.title || 'Untitled'}</div>
-      {facts.length > 0 && <div className="mt-3 flex flex-wrap gap-6">{facts.map(([k, v]) => <div key={k}><div className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">{k}</div><b>{v}</b></div>)}</div>}
+      {facts.length > 0 && <div className="mt-3 flex flex-wrap gap-6">{facts.map(([k, v]) => <div key={k}><div className="text-[13px] font-medium text-muted">{k}</div><b>{v}</b></div>)}</div>}
       <p className="mt-4 mb-6">{i.docUrl ? <a href={i.docUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm">Open {what} file ↗</a> : <span className="sm">No {what} file linked yet.</span>}</p>
     </>
   )

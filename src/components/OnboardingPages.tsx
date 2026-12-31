@@ -7,14 +7,11 @@ import { usePathname, useSearchParams } from 'next/navigation'
 export function OnboardingPages({ questionnaire, access }: { questionnaire: React.ReactNode; access: React.ReactNode }) {
   const page = useSearchParams().get('page') === 'access' ? 'access' : 'q', path = usePathname()
   const tab = (k: 'q' | 'access', label: string) => (
-    <Link href={k === 'access' ? `${path}?page=access` : path} aria-current={page === k ? 'page' : undefined}
-      className={`rounded-lg px-4 py-2.5 text-sm font-semibold no-underline ${page === k ? 'bg-[linear-gradient(120deg,#ff9a1f,#ff4a1f)] text-white' : 'text-[#b5b1ac] hover:text-white'}`}>
-      {label}
-    </Link>
+    <Link href={k === 'access' ? `${path}?page=access` : path} aria-current={page === k ? 'page' : undefined}>{label}</Link>
   )
   return (
     <>
-      <nav aria-label="Onboarding" className="mb-5 flex w-fit gap-1 rounded-xl border border-line bg-[#141414] p-1">
+      <nav aria-label="Onboarding" className="seg mb-5">
         {tab('q', 'Questionnaire')}{tab('access', 'Access')}
       </nav>
       {page === 'access' ? access : questionnaire}

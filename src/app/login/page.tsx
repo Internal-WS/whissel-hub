@@ -9,8 +9,9 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const next = safeNext(Array.isArray(raw) ? raw[0] : raw)
   if (await getMe()) redirect(next ?? '/')
   return (
-    <main className="grid min-h-screen place-items-center px-6">
-      <LoginForm next={next} />
+    <main className="relative grid min-h-screen place-items-center overflow-hidden px-6">
+      <div className="brand-grid" aria-hidden="true"><i /><i /></div>
+      <div className="relative w-full max-w-sm"><LoginForm next={next} /></div>
     </main>
   )
 }

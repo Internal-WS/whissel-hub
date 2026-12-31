@@ -12,9 +12,10 @@ import { Ext } from '@/components/seo'
 import { setPublishDate, spreadAction } from '@/actions/work'
 import { requirePage, can, hubPage } from '@/lib/perm'
 
-// SEO: approved → (Grok puts it in WordPress) → scheduled → published on its date. Marketing: approved → scheduled to launch → live
+// SEO: approved → dated → scheduled → published (saving the live URL, or on its date: the nightly job). Marketing: approved →
+// scheduled to launch → live
 const WORDS = {
-  seo: { waiting: 'Waiting for Grok', waitingNote: 'Dated; Grok schedules them in WordPress', sched: 'In WordPress', schedNote: 'Scheduled; they go live on their date', link: 'WordPress ↗' },
+  seo: { waiting: 'Dated, to schedule', waitingNote: 'Approved and dated; schedule them where they’re published', sched: 'Scheduled', schedNote: 'They’re marked published on their date (or when the live URL is saved)', link: 'Live link ↗' },
   marketing: { waiting: 'Ready to launch', waitingNote: 'Dated and approved', sched: 'Scheduled', schedNote: 'Set to go live on their date', link: 'Live link ↗' },
 }
 export async function PublishingView({ hub, sp }: { hub: Hub; sp: { k?: string; c?: string } }) {

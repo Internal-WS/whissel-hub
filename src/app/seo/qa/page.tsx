@@ -96,7 +96,7 @@ export default async function QA({ searchParams }: { searchParams: Promise<SP> }
       {status && rows.length > 0 && mine.length < rows.length && <p className="sm -mt-2 mb-4">{mine.length ? `${rows.length - mine.length} of these are for someone else.` : 'These are for someone else to check.'} You can open them to read.</p>}
       {rows.length ? <>{docRows.length > 0 && <h2 className="mb-3">Deliverables</h2>}<ByMonth rows={rows} showStage={!status || rows.some((r) => r.note)} run={runQuery} /></>
         : <p className="panel text-center text-muted">No deliverables waiting for {label ?? 'QA'}{m ? ` in ${monthLabel(`${m}-01`)}` : ''}.</p>}
-      {(stage === 'qa1' || stage === 'all') && failed.length > 0 && <section className="mt-8"><h2 className="mb-3">Sent back to writers ({failed.length})</h2><ByMonth rows={failed} showStage={false} run="" /></section>}
+      {(stage === 'qa1' || stage === 'all') && failed.length > 0 && <section className="mt-8"><h2 className="mb-3">Fixes needed: sent back to writers ({failed.length})</h2><ByMonth rows={failed} showStage={false} run="" /></section>}
     </>
   )
 }

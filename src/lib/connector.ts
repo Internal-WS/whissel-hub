@@ -16,11 +16,11 @@ import { PAGES } from './access'
 import { KIND_LABEL, SEO_KINDS, cleanUrl } from './format'
 import { INDEX_LABEL, INTENTS, KIND_PATH, SUBMIT_FROM, cleanIntent, hasIntent, intentLabel, itemHref, normKw, personName, qaStage, statusLabel, typesFor, words } from './seo'
 import { headingsOut, markdownToDoc, sanitizeDoc, storedArticle } from './article'
-import { WorkflowError, aiCheckSoon, moveItem } from './workflow'
+import { WorkflowError, aiCheckSoon, backToPlan, moveItem, startWriting } from './workflow'
 import { finishFirstDraft, toHub, type Finished } from './firstDraft'
 import { changedFields, fieldLabel, logEvent, logEvents } from './events'
 import { hubBase } from './oauth'
-import { WRITER_FROM, WRITER_KINDS } from './aiWriter'
+import { WRITER_KINDS } from './aiWriter'
 import { writingPrompt, type PromptItem } from './writingPrompt'
 import { teamStrategy } from './docflow'
 import { ImageError, cleanFileName, libraryTagId, libraryUrl, saveLibraryFile, sha256 } from './library'
@@ -63,7 +63,7 @@ const INSTRUCTIONS = `Whissel Hub is Whissel Strategies' workspace for clients' 
 - The writing queue: list_queue gives every keyword the team approved for writing, across clients, oldest first. Write those in that order. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item. If one has cannibalization or can't be written, call flag_keyword with the reason instead (it goes back to the team). Saving one with save_draft takes it out of the queue.
 - Before writing for a client, read their strategy and follow it. If a keyword conflicts with it, flag the keyword with the reason. get_client_strategy reads it (all of it, or one section).
 - Finding other work: list_clients, then list_deliverables (stage "to_write" is what needs writing), then get_deliverable for the keyword, the writing prompt, brief, QA or client feedback and the current article.
-- Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Once a first draft has all of those, the hub adds photos from the client's own library (chosen by their tags) and sends it to QA1; if no photo matches, it goes to Needs image for the person. Work sent back by QA or the client isn't sent on: the person does that.
+- Saving work: save_draft puts the H1 (the headline), the article (ordinary Markdown: ## for sections, ### for sub-sections, without the H1), meta title, meta description and URL slug on a deliverable while it's with the writer. Once a first draft has all of those, the hub adds photos from the client's own library (chosen by their tags) and sends it to QA1; if no photo matches, it stays at Writing for the person to add one. Work sent back by QA or the client isn't sent on: the person does that.
 - After it's live: save_live_url, and record_indexing once you've checked Google.
 - add_note leaves a team-only note in the deliverable's History; add_deliverables adds planned work to a month.
 - The image library: list_client_images shows a client's photos and tags. add_client_images saves photos from links the person gives you (image files, Google Drive or Dropbox file links) as the hub's own copies; update_client_image and tag_client_images change their names, alt text and tags (the hub picks photos for drafts by their tags). delete_client_image deletes one: ask the person to confirm first.
@@ -141,7 +141,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
       month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('YYYY-MM. Leave it out for every month'),
       type: z.string().max(60).optional().describe('A type such as blog, service, location or gbp (list_clients shows each client’s types)'),
       stage: z.enum(['to_write', 'in_qa', 'with_client', 'approved', 'live', 'all']).optional()
-        .describe('to_write: with the writer (planned, drafting or sent back); in_qa; with_client; approved: ready to publish; live: published. Default all'),
+        .describe('to_write: with the writer (planned, ready to write, writing, or sent back with fixes needed); in_qa; with_client; approved: ready to publish; live: published. Default all'),
       search: z.string().max(100).optional().describe('Part of the keyword or title'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -171,7 +171,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
 
   server.registerTool('list_queue', {
     title: 'List the writing queue',
-    description: 'Every keyword the team approved for writing (on a client’s Plan tab), across all clients, oldest approval first: id, client, website, type, month, keyword, search intent (blogs), working title, the team’s notes, who approved it, and whether the team said to write it anyway after a cannibalization flag. Only the ones you may write; has_writing_prompt says whether get_deliverable has a writing prompt for it. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item. Write each with the agency’s skill and save it with save_draft (that sends it to QA1 and takes it out of the queue), or call flag_keyword when it shouldn’t be written.',
+    description: 'Every keyword the team approved for writing (Ready to write, from the Plan page), across all clients, oldest approval first: id, client, website, type, month, keyword, search intent (blogs), working title, the team’s notes, who approved it, and whether the team said to write it anyway after a cannibalization flag. Only the ones you may write; has_writing_prompt says whether get_deliverable has a writing prompt for it. Before writing, call get_deliverable and follow writing_prompt. If it is null, say so in a note on the item. Write each with the agency’s skill and save it with save_draft (that sends it to QA1 and takes it out of the queue), or call flag_keyword when it shouldn’t be written.',
     inputSchema: {
       client: z.string().max(100).optional().describe('Only this client (slug or name)'),
       limit: z.number().int().min(1).max(100).optional().describe('How many, default 25'),
@@ -179,7 +179,8 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, (a) => run(async () => {
     needs('view')
-    const where: SQL[] = [eq(contentItems.aiStatus, 'queued'), inArray(contentItems.status, WRITER_FROM), inArray(contentItems.kind, WRITER_KINDS), eq(clients.active, true)]
+    // Ready to write, and not being written by the Claude API writer right now
+    const where: SQL[] = [eq(contentItems.status, 'ready'), sql`coalesce(${contentItems.aiStatus}, '') <> 'writing'`, inArray(contentItems.kind, WRITER_KINDS), eq(clients.active, true)]
     if (a.client) where.push(eq(contentItems.clientId, (await clientBy(a.client)).id))
     const rows = (await db.select({
       it: { id: contentItems.id, kind: contentItems.kind, status: contentItems.status, period: contentItems.period, keyword: contentItems.keyword, title: contentItems.title,
@@ -207,7 +208,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
 
   server.registerTool('flag_keyword', {
     title: 'Hand a queued keyword back to the team',
-    description: 'For a keyword in the writing queue that shouldn’t be written as planned: cannibalization with the client’s existing pages or other deliverables, a keyword that doesn’t fit the client, or something the writing needs that can’t be found. Takes it out of the queue with your reason, which the team sees on the Plan tab and Content writing. Nothing else changes.',
+    description: 'For a keyword in the writing queue that shouldn’t be written as planned: cannibalization with the client’s existing pages or other deliverables, a keyword that doesn’t fit the client, or something the writing needs that can’t be found. Takes it out of the queue and back to Planned with your reason, which the team sees on the Plan page. Nothing else changes.',
     inputSchema: {
       id,
       reason: z.string().min(3).max(4000).describe('What the problem is, in a few plain sentences, for the team'),
@@ -218,11 +219,10 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     needs('edit')
     const { it, client, rights } = await item(a.id)
     if (!rights.edit) no(`Changing a ${typeName(client, it.kind).toLowerCase()} deliverable needs ${editNeed(it.kind)}. A super admin can change your Page access.`)
-    if (it.aiStatus !== 'queued') no('It isn’t in the writing queue (list_queue shows the ones that are).')
+    if (it.status !== 'ready') no('It isn’t in the writing queue (list_queue shows the ones that are).')
     const note = [a.reason.trim(), ...(a.pages?.length ? [`Overlaps with: ${a.pages.join(', ')}`] : [])].join('\n').slice(0, 4500)
-    const [ok] = await db.update(contentItems).set({ aiStatus: 'flagged', aiNote: note, aiForce: false, updatedAt: new Date() })
-      .where(and(eq(contentItems.id, it.id), eq(contentItems.aiStatus, 'queued'))).returning({ id: contentItems.id })
-    if (!ok) no('It just left the queue, so nothing changed.')
+    const ok = (await backToPlan(me, [it.id], via, { note })).length
+    if (!ok) no('It just left the queue (someone started writing it), so nothing changed.')
     await logEvent(db, { itemId: it.id, type: 'ai_flagged', byUser: me.id, via: app, note })
     return { flagged: true, next: 'It’s back with the team, with your reason on the Plan tab. They can change the keyword or choose Write anyway, which puts it back in the queue.', link: link(it) }
   }))
@@ -245,7 +245,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     return {
       id: it.id, client: { name: client.name, slug: client.slug, website: client.website }, type: typeName(client, it.kind), month: month(it.period),
       status: statusLabel(it.status, it.kind), with_the_writer: writing,
-      ...(it.aiStatus === 'queued' ? { in_writing_queue: true, ...(it.aiForce ? { write_anyway: `The team checked it against the client’s other pages and wants it written anyway${it.aiNote ? ` (flagged before: “${it.aiNote}”)` : ''}: take an angle that doesn’t compete with them, and don’t flag it for cannibalization again.` } : {}) } : {}),
+      ...(it.status === 'ready' ? { in_writing_queue: true, ...(it.aiForce ? { write_anyway: `The team checked it against the client’s other pages and wants it written anyway${it.aiNote ? ` (flagged before: “${it.aiNote}”)` : ''}: take an angle that doesn’t compete with them, and don’t flag it for cannibalization again.` } : {}) } : {}),
       writing_prompt: wp.prompt, writing_prompt_note: wp.note,
       ...(gbp ? { post_copy: it.body, button: it.cta, post_type: it.category } : {
         keyword: it.keyword, ...(hasIntent(it.kind) ? { intent: intentLabel(it.intent) } : {}), title: it.title, category: it.category, brief: it.body, h1: it.h1,
@@ -346,7 +346,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
 
   server.registerTool('save_draft', {
     title: 'Save a draft',
-    description: 'Saves writing on a deliverable while it’s with the writer (planned, drafting, or sent back by QA or the client): the H1 headline, the article as Markdown, meta title, meta description, URL slug, title, keyword, category; for GBP posts the post copy and button. Fields left out stay as they are. A # heading at the top of the article becomes the H1 when it has none yet (send h1 to change one it has). Images in the Markdown are left out. Replacing an article that’s already there needs replace_article. When a first draft has the article, H1, meta title, meta description and slug (GBP: the post copy), the hub adds photos from the client’s library whose tags match it and sends it to QA1, or moves it to Needs image when none match; send_to_qa: false keeps it with the writer. Work QA or the client sent back stays for the person to send on.',
+    description: 'Saves writing on a deliverable while it’s with the writer (planned, ready to write, writing, or sent back by QA or the client): the H1 headline, the article as Markdown, meta title, meta description, URL slug, title, keyword, category; for GBP posts the post copy and button. Fields left out stay as they are. A # heading at the top of the article becomes the H1 when it has none yet (send h1 to change one it has). Images in the Markdown are left out. Replacing an article that’s already there needs replace_article. When a first draft has the article, H1, meta title, meta description and slug (GBP: the post copy), the hub adds photos from the client’s library whose tags match it and sends it to QA1, or leaves it at Writing for the person to add one when none match; send_to_qa: false keeps it with the writer. Work QA or the client sent back stays for the person to send on.',
     inputSchema: {
       id,
       h1: z.string().max(300).optional().describe('The H1: the headline at the top of the page'),
@@ -405,16 +405,14 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     const [ok] = await db.update(contentItems).set({ ...f, updatedAt: new Date() }).where(and(eq(contentItems.id, it.id), inArray(contentItems.status, SUBMIT_FROM))).returning({ id: contentItems.id })
     if (!ok) no('It just moved on from the writer, so nothing was saved. Check it in the hub.')
     await logEvent(db, { itemId: it.id, type: 'edited', byUser: me.id, via: app, fields })
-    // an article saved on a keyword in the writing queue (or flagged or failed there) takes it out of the queue
-    if (f.content) await db.update(contentItems).set({ aiStatus: 'written', aiNote: null }).where(and(eq(contentItems.id, it.id), inArray(contentItems.aiStatus, ['queued', 'flagged', 'failed'])))
-    let status = it.status
-    if (status === 'planned') { await moveItem(me, it.id, 'drafting', via); status = 'drafting' }
+    // the first article (or GBP post copy) moves it to Writing, which takes it out of the writing queue
+    let status = await startWriting(me, it.id, via)
 
     // a finished first draft: photos from the client's library chosen by their tags (only when it has none yet), then on
     // to QA1 as the person, logged as done through the app (src/lib/firstDraft.ts). Work QA or the client sent back stays
     // for the person to send.
     let f2: Finished = { status, picked: [], had: 0, sent: null, sentTo: null, notSent: null }
-    if (['drafting', 'needs_image'].includes(status) && a.send_to_qa !== false) {
+    if (status === 'drafting' && a.send_to_qa !== false) {
       f2 = await finishFirstDraft(me, it.id, via, app)
       if (f2.sent) aiCheckSoon(f2.sent)
       status = f2.status
@@ -426,18 +424,18 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
       ...(left.images ? { images_left_out: left.images, about_images: 'Images in the Markdown were left out: photos only come from the client’s library, chosen by their tags.' } : {}),
       ...aboutTitle,
       ...(sentTo ? { sent_to: sentTo, next: `It’s with ${sentTo} now. The AI check runs on it, and QA can send it back to the writer with notes.` }
-        : { next: notSent ?? (['qa_failed', 'changes_requested'].includes(status) ? 'It was sent back, so the person checks your changes and sends it on in the hub.' : 'It stays with the writer: the person checks it, adds photos and sends it to QA.') }),
+        : { next: notSent ?? (['qa_failed', 'changes_requested'].includes(status) ? 'It was sent back, so the person checks your changes and sends it on in the hub.' : 'It stays with the writer: the person checks it, adds a photo and sends it to QA.') }),
       link: link(it),
     }
   }))
 
   server.registerTool('save_live_url', {
     title: 'Save the live URL',
-    description: 'Saves the address a deliverable went live at, once it’s approved, and can mark it published (that needs Publishing: Edit). Not for GBP posts.',
+    description: 'Saves the address a deliverable went live at, once it’s approved. When it’s approved or scheduled and you have Publishing: Edit, that also marks it published (send mark_published: false to only save the address). Not for GBP posts.',
     inputSchema: {
       id,
       live_url: z.string().min(4).max(2000).describe('The full address, starting with https://'),
-      mark_published: z.boolean().optional().describe('Also mark it published'),
+      mark_published: z.boolean().optional().describe('Leave it out to mark it published when it can be; false only saves the address'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, (a) => run(async () => {
@@ -446,8 +444,9 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     if (it.kind === 'gbp') no('GBP posts get their link in the hub.')
     if (!rights.publish && !rights.edit) no(`Saving the live URL needs Publishing: Edit or ${editNeed(it.kind)}.`)
     if (!READY.includes(it.status)) no(`The live URL goes on once it’s approved. It’s at ${statusLabel(it.status, it.kind)} now.`)
-    const publish = !!a.mark_published && ['approved', 'scheduled'].includes(it.status)
-    if (publish && !rights.publish) no('Marking it published needs Publishing: Edit. Nothing was saved.')
+    const due = a.mark_published !== false && ['approved', 'scheduled'].includes(it.status)
+    if (a.mark_published && due && !rights.publish) no('Marking it published needs Publishing: Edit. Nothing was saved.')
+    const publish = due && rights.publish
     const url = cleanUrl(a.live_url)
     if (!url || /\s/.test(url) || !URL.canParse(url)) no('Give the page’s full web address, starting with https://.')
     let warning: string | undefined
@@ -463,7 +462,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     }
     let status = it.status
     if (publish) { await moveItem(me, it.id, 'published', via); status = 'published' }
-    return { live_url: url, changed: url !== it.liveUrl, status: statusLabel(status, it.kind), ...(warning ? { warning } : {}), link: link(it) }
+    return { live_url: url, changed: url !== it.liveUrl, status: statusLabel(status, it.kind), ...(due && !publish ? { note: 'Saved. Someone with Publishing: Edit marks it published.' } : {}), ...(warning ? { warning } : {}), link: link(it) }
   }))
 
   server.registerTool('record_indexing', {

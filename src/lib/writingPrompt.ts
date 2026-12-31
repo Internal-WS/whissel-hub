@@ -35,7 +35,7 @@ export function writingPrompt(i: PromptItem): { prompt: string; note: null } | {
       '',
       'Note: Strictly follow all the instructions in the skill before delivering a final output.',
       '',
-      `When it’s done, save it to the Whissel Hub with the connector (save_draft) on deliverable ${i.id} (${i.client} · ${keyword}): the H1, the article, the meta title, the meta description and the URL slug, with the skill’s wrapper as team notes (add_note). The hub then adds photos from the library and sends it to QA1: tell me which photos it added, or if it went to Needs image.`,
+      `When it’s done, save it to the Whissel Hub with the connector (save_draft) on deliverable ${i.id} (${i.client} · ${keyword}): the H1, the article, the meta title, the meta description and the URL slug, with the skill’s wrapper as team notes (add_note). The hub then adds photos from the library and sends it to QA1: tell me which photos it added, or if none matched (it then stays at Writing for me to add one).`,
     ].join('\n'),
   }
 }

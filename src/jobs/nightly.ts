@@ -1,14 +1,15 @@
 // The nightly pull: Search Console, GA4, Google Business Profile, Google Ads and Meta for every active client with that account linked.
-// Run: pnpm jobs:nightly [--only=gsc,ga4,gbp,google,meta,sheets,docs] [--client=<slug>] [--days=35] [--months=13]
+// Run: pnpm jobs:nightly [--only=gsc,ga4,gbp,google,meta,sheets,docs,publish] [--client=<slug>] [--days=35] [--months=13]
 // The SEO sources also save each month's numbers for the monthly SEO report (seoMonth.ts): this month and last month each
 // night, 13 months on a client's first pull, or --months=N (e.g. to fill in past months for a client already set up).
 // While SHEETS_SYNC=on is in .env it also brings the SEO deliverables in from the Google Sheets (sheetsSync.ts),
 // and, when DOCS_FROM=YYYY-MM is set too, the article text from each deliverable's Google Doc (docs.ts).
 // A client's first pull goes back further (16 months of search numbers, 13 months of ads) so the charts start full.
 // Errors are saved on the client (shown on its Connections page) and never stop the other clients.
+// Last, scheduled SEO deliverables whose publish date has come are marked published (publishDue.ts).
 import { and, eq } from 'drizzle-orm'
 import { clients } from '../db/schema'
-import { db, pg, recentMonths, type Client } from './common'
+import { db, pg, dayIn, recentMonths, type Client } from './common'
 import { googleReady, hasOAuth } from './google'
 import { syncGsc } from './gsc'
 import { syncGa4 } from './ga4'
@@ -18,6 +19,7 @@ import { googleAdsReady, syncGoogleAds } from './googleAds'
 import { metaReady, syncMeta } from './meta'
 import { syncSheets } from './sheetsSync'
 import { syncDocs } from './docs'
+import { publishDue } from './publishDue'
 import { flushReports, monitored, reportError, reportWarning } from './sentry'
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]
@@ -91,6 +93,12 @@ async function main() {
       const r = await syncDocs({ write: true, from: process.env.DOCS_FROM, only: slug })
       console.log(`Docs: ${r.read} read, ${r.updated} deliverables updated${r.keptHubEdits ? ` (${r.keptHubEdits} edited in the hub: only empty fields)` : ''}${r.failed.length ? `, ${r.failed.length} couldn't be opened` : ''}.`)
     } catch (e) { console.log(`Docs failed: ${e instanceof Error ? e.message : e}`); reportError(e, 'docs'); failed++ }
+  }
+  if (want('publish')) {
+    try {
+      const n = await publishDue(db, dayIn(0), { clientId: slug ? list[0]?.id : undefined })
+      console.log(`Publishing: ${n} scheduled deliverable${n === 1 ? '' : 's'} reached ${n === 1 ? 'its' : 'their'} date and ${n === 1 ? 'is' : 'are'} marked published.`)
+    } catch (e) { console.log(`Publishing failed: ${e instanceof Error ? e.message : e}`); reportError(e, 'publish'); failed++ }
   }
   console.log(`Done: ${list.length} clients, ${failed} with errors.`)
   if (failed) reportWarning('Nightly pull: some pulls failed (see the clients\' Connections pages)', { failed, clients: list.length })

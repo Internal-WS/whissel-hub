@@ -16,7 +16,7 @@ export default async function MarketingOverview({ params }: { params: Promise<{ 
   const waiting = items.filter((i) => i.status === 'client_review')
   const top = [...ads].sort((a, b) => b.spend - a.spend).slice(0, 4), cur = A?.currency ?? 'CAD'
   const lastMonth = addMonths(thisMonth(), -1)
-  const stages: [string, number][] = [['Planned', n(['planned'])], ['Creating', n(['drafting', 'needs_image', 'qa_failed', 'changes_requested'])], [MQA, n(['internal_qa'])], ['With client', n(['client_review'])], ['Approved', n(['approved', 'scheduled'])], ['Live', n(['published', 'optimized'])]]
+  const stages: [string, number][] = [['Planned', n(['planned'])], ['Creating', n(['drafting', 'qa_failed', 'changes_requested'])], [MQA, n(['internal_qa'])], ['With client', n(['client_review'])], ['Approved', n(['approved', 'scheduled'])], ['Live', n(['published', 'optimized'])]]
   return (
     <>
       {A ? (

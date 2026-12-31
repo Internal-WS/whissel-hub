@@ -33,7 +33,7 @@ export function WorkflowMap({ people }: { people: (flow: string, step: string) =
             <div key={g.label} className={`wm-group wm-group-${g.kind} relative z-[1] px-2 pt-2 text-[15px]`} style={{ gridColumn: `${g.from + 1} / ${g.to + 2}`, gridRow: 1 }}>{g.label}</div>
           ))}
           {MAP_COLUMNS.map((c, i) => (
-            <div key={i} className="relative z-[1] px-2 pt-2 pb-4 text-center text-[11px] font-bold uppercase tracking-[.06em] text-muted" style={{ gridColumn: i + 2, gridRow: 2 }}>
+            <div key={i} className="relative z-[1] px-2 pt-2 pb-4 text-center text-[12.5px] font-semibold text-muted" style={{ gridColumn: i + 2, gridRow: 2 }}>
               {c.title}{'sub' in c && <div className="font-normal normal-case tracking-normal">{c.sub}</div>}
             </div>
           ))}

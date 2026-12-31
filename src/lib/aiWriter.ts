@@ -1,12 +1,12 @@
-// The Claude API writer. Once someone with Content calendar: Sign off approves a planned keyword (the Plan tab), it waits
-// here at ai_status 'queued'. A loop inside the hub's own server (started from src/instrumentation.ts when AI_WRITER=on)
+// The Claude API writer. Once someone with Content calendar: Sign off approves a planned keyword (the Plan page), it's
+// Ready to write; while AI_WRITER=on those are this writer's (ai_status says where it is: writing, written, failed). A loop inside the hub's own server (started from src/instrumentation.ts when AI_WRITER=on)
 // takes one every few minutes and has Claude write it in one go with the agency's writing skill (ai-content-creation),
 // the way the team does in Claude's app. It checks the client's site and other deliverables for cannibalization first:
 // if it finds some, or the keyword shouldn't be written, it flags it for the team and stops. Otherwise it delivers
 // through save_article: H1, article, meta title, meta description, URL slug, and the skill's wrapper as team notes.
 // The article is saved as the person who approved it (sanitizeDoc + storedArticle, logged as "Name, using Claude API"),
 // gets photos from the client's library by their tags and goes to QA1 with the AI check (src/lib/firstDraft.ts). Without
-// a matching photo it waits at Needs image. The skills are uploaded with `pnpm ai:skills` (docs/ai-writer.md).
+// a matching photo it stays at Writing for the team to add one. A flagged keyword goes back to Planned with the reason. The skills are uploaded with `pnpm ai:skills` (docs/ai-writer.md).
 // Spending is capped per day (AI_WRITER_DAILY_USD, Toronto time); every run is kept in ai_runs.
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
@@ -24,12 +24,13 @@ import { markdownToDoc, sanitizeDoc, storedArticle } from './article'
 import { aiCheck, aiModel, aiReady } from './aiReview'
 import { changedFields, logEvent, logEvents } from './events'
 import { finishFirstDraft, toHub } from './firstDraft'
+import { backToPlan } from './workflow'
 import { anthropicOptions, writerMissing } from './writerEnv'
 import { writingSkillRef } from './skills'
 
-// what the writer takes: SEO pages and blogs (GBP posts stay with the team), planned or started with no article yet
+// what the writer takes: SEO pages and blogs (GBP posts stay with the team), Ready to write with no article yet
 export const WRITER_KINDS = SEO_KINDS.filter((k) => k !== 'gbp')
-export const WRITER_FROM = ['planned', 'drafting']
+export const WRITER_FROM = ['ready']
 export const APP = 'Claude API'
 const VIA = `app:${APP}`
 
@@ -274,12 +275,7 @@ async function approver(it: Item): Promise<Me> {
 const transient = (e: unknown) => e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError || e instanceof Anthropic.APIConnectionError
   || (e instanceof Anthropic.APIError && (e.status === 529 || e.status === 503))
 
-// ───────────────────────────── the queue
-// queued keywords that someone wrote or moved on in the hub meanwhile leave the queue
-async function tidy() {
-  await db.update(contentItems).set({ aiStatus: null, aiNote: 'Written in the hub instead.' })
-    .where(and(eq(contentItems.aiStatus, 'queued'), or(sql`${contentItems.status} not in ('planned', 'drafting')`, sql`length(coalesce(${contentItems.content}, '')) > 0`)))
-}
+// ───────────────────────────── the queue (Ready to write, not failed or being written)
 
 // the API's own reason, for the team (it never holds the key): ": This API key is not scoped to a workspace…"
 const apiReason = (e: InstanceType<typeof Anthropic.APIError>) => {
@@ -287,10 +283,11 @@ const apiReason = (e: InstanceType<typeof Anthropic.APIError>) => {
   return typeof m === 'string' && m.trim() ? `: ${m.trim().slice(0, 300)}` : ''
 }
 
-// take the next queued keyword, so no other run picks it up
+// take the next keyword that's Ready to write, so no other run picks it up
 async function claim(): Promise<Item | null> {
   const next = db.select({ id: contentItems.id }).from(contentItems)
-    .where(and(eq(contentItems.aiStatus, 'queued'), inArray(contentItems.status, WRITER_FROM), inArray(contentItems.kind, WRITER_KINDS)))
+    .where(and(inArray(contentItems.status, WRITER_FROM), or(isNull(contentItems.aiStatus), eq(contentItems.aiStatus, 'queued')), inArray(contentItems.kind, WRITER_KINDS),
+      or(isNull(contentItems.content), eq(contentItems.content, ''))))
     .orderBy(asc(contentItems.approvedAt)).limit(1).for('update', { skipLocked: true })
   const [it] = await db.update(contentItems).set({ aiStatus: 'writing' }).where(sql`${contentItems.id} = (${next})`).returning()
   return it ?? null
@@ -299,7 +296,6 @@ async function claim(): Promise<Item | null> {
 // write the next queued keyword, if there's one and today's spending allows it. Returns what happened, for the log.
 export async function writeNext(): Promise<string> {
   if (!(await writerReady())) return 'not set up'
-  await tidy()
   const spent = await spentToday()
   if (spent >= dailyCap()) return `daily cap reached ($${spent.toFixed(2)} of $${dailyCap()})`
   const it = await claim()
@@ -316,7 +312,7 @@ export async function writeNext(): Promise<string> {
   } catch (e) {
     if (e instanceof Stop) { outcome = e.outcome; note = e.message; status = e.outcome }
     else if (transient(e) && (await db.$count(aiRuns, eq(aiRuns.itemId, it.id))) < MAX_RUNS) {
-      note = 'The Claude API was busy or unreachable; it’s back in the queue.'; status = 'queued'
+      note = 'The Claude API was busy or unreachable; it’s back in the queue.'; status = null
     } else {
       console.error('[writer] writing failed', e)
       Sentry.captureException(e)
@@ -327,9 +323,11 @@ export async function writeNext(): Promise<string> {
     outcome, note, finishedAt: new Date(), model: tally.model, inputTokens: tally.input, outputTokens: tally.output,
     cacheReadTokens: tally.read, cacheWriteTokens: tally.write, webSearches: tally.searches, costUsd: tally.cost.toFixed(4),
   }).where(eq(aiRuns.id, run.id))
-  await db.update(contentItems).set({ aiStatus: status, aiNote: note }).where(eq(contentItems.id, it.id))
-  if (outcome !== 'written' && status !== 'queued') await logEvent(db, { itemId: it.id, type: outcome === 'flagged' ? 'ai_flagged' : 'ai_failed', byUser: it.approvedBy, via: APP, note })
-  return `${c?.name ?? 'client'} · ${it.keyword ?? it.title}: ${status}${note ? ` (${note.split('\n')[0]})` : ''} · ~$${tally.cost.toFixed(2)}`
+  // flagged: back to Planned with the reason; failed: stays Ready to write with the reason (Retry, or write it by hand)
+  if (outcome === 'flagged') await backToPlan(it.approvedBy ? { id: it.approvedBy } : null, [it.id], VIA, { note: note ?? 'Flagged by Claude.', fromWriter: true })
+  else await db.update(contentItems).set({ aiStatus: status, aiNote: note }).where(eq(contentItems.id, it.id))
+  if (outcome !== 'written' && status) await logEvent(db, { itemId: it.id, type: outcome === 'flagged' ? 'ai_flagged' : 'ai_failed', byUser: it.approvedBy, via: APP, note })
+  return `${c?.name ?? 'client'} · ${it.keyword ?? it.title}: ${status ?? 'back in the queue'}${note ? ` (${note.split('\n')[0]})` : ''} · ~$${tally.cost.toFixed(2)}`
 }
 
 // the loop, once per server. Anything left at 'writing' when the server starts was cut off by a restart.

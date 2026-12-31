@@ -4,7 +4,7 @@ import { LIVE, dayOf, itemName, itemHref, torontoDay, statusLabel } from '@/lib/
 type CalItem = { id: string; kind: string; status: string; slot: number | null; period: string | null; keyword: string | null; title: string | null; publishDate: string | null; publishedAt: Date | null }
 
 // one colour per stage, so a month can be read at a glance
-export const chipState = (s: string) => (LIVE.includes(s) ? 'live' : ['changes_requested', 'qa_failed', 'needs_image'].includes(s) ? 'attn' : ['approved', 'scheduled'].includes(s) ? 'ready' : ['planned', 'drafting'].includes(s) ? 'draft' : 'wip')
+export const chipState = (s: string) => (LIVE.includes(s) ? 'live' : ['changes_requested', 'qa_failed'].includes(s) ? 'attn' : ['approved', 'scheduled'].includes(s) ? 'ready' : ['planned', 'ready', 'drafting'].includes(s) ? 'draft' : 'wip')
 
 export function Chip({ i, short, prefix }: { i: CalItem; short: string; prefix?: string }) {
   const st = chipState(i.status), name = itemName(i)

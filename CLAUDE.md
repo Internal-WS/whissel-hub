@@ -13,9 +13,12 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm db:migrate` / `pnpm db:seed` (sample data, **local only, never on the server**)
 - Before every commit: `pnpm typecheck && pnpm lint && pnpm build`
 - `pnpm test`: the tests in `tests/` (node:test through tsx). They use the local database from `.env` (throwaway rows, deleted after), disk storage in a temp folder (never S3) and a local https server.
-- `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`)
+- `pnpm jobs:nightly [--client=<slug>] [--only=gsc,ga4,gbp,google,meta,sheets,docs,publish]`: the nightly data pull (`src/jobs`, setup in `docs/connect-apis.md`); last, `publish` marks scheduled SEO deliverables published once their date has come (`src/jobs/publishDue.ts`: with a live URL, or GBP posts)
 - `pnpm users list|create|password|unlock|role`: logins from the command line (the first super admin, lockouts). Everything else is in **Agency Hub → Users**.
 - `pnpm storage:to-s3 [--write]`: copy saved files from disk to the S3 bucket.
+- `pnpm work:tidy [--client=<slug>] [--list] [--write]`: the one-time tidy for the cleaner deliverable flow, after migration 0028 (`src/jobs/workTidy.ts`: approved or scheduled pages with a live URL and Optimized ones → Published, scheduled GBP posts past their date → Published, Writing with no article → Ready to write or Planned; logged in `status_log` with via `tidy`). Preview without `--write`; show the preview before running it on the server.
+- `pnpm strategy:plan [--client=<slug>] [--list] [--write]`: puts approved strategies' content calendars into the plan, for
+  strategies approved before the hub did it on approval (`src/lib/strategyPlan.ts`). Preview without `--write`.
 - `pnpm library:import --client=<slug> | --clients-from-folders --from=s3://bucket/folder/ [--write]`: bulk import photos from another S3 bucket into image libraries (`src/lib/s3Import.ts`, keys in `LIBRARY_IMPORT_S3_*`; folders become tags; preview without `--write`; never twice, via `source_ref`).
 - `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload a skill from the command line (normally done in **Agency Hub → Claude skills**, `docs/ai-writer.md`).
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
@@ -23,6 +26,10 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 
 ## Where things are
 - `src/app/agency`, `src/app/seo`, `src/app/marketing`: the three team hubs. `src/app/portal/[slug]`: the client portal.
+  The SEO hub's main page is **Dashboard** (`src/app/seo/page.tsx`, Clients page access) with four toggles: Dashboard
+  (super admins only, the trackers in `src/views/SeoOverview.tsx`; the default for them), Deliverables (a card per client
+  for the month; where everyone else starts), Planning (the planning board, `src/views/PlanBoard.tsx`, for Content
+  calendar: Edit or Sign off) and Analytics (Analytics page access). `/seo/dashboard` redirects there.
 - `src/views`: pages both hubs share (deliverable page, lists, calendar, plan, publishing, tasks, analytics, ads, report). Route files are thin wrappers.
 - `src/actions`: server actions (`work.ts` deliverables/QA/tasks/strategy, `leads.ts`, `portal.ts`). Agency actions live next to their pages.
 - `src/lib/aiReview.ts`: the AI check (the "AI checker" button on the Strategy tab makes a short brief; each deliverable is checked against it when it's sent to Mark, or with "Check with AI"). Needs `ANTHROPIC_API_KEY`.
@@ -41,6 +48,48 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON, the H1 and heading helpers), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
 - Sign-in: `src/auth.ts` (Credentials + JWT; bumping `users.session_version` signs someone out everywhere), `src/lib/password.ts` (scrypt), `src/lib/login.ts` (lockout and throttling). People: `src/app/agency/users`, `src/lib/accounts.ts`, `scripts/users.ts`; changes are logged in `audit_log` (`src/lib/audit.ts`).
 - Sentry: `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/sentry.server.config.ts`; what may be sent is decided in `src/lib/sentryOptions.ts`. The nightly job uses `src/jobs/sentry.ts`.
+- The status track (`src/lib/seo.ts`, migration 0028): Planned → Ready to write (`ready`, sent from the client's type tabs by
+  someone with Content calendar: Sign off; `toReady` / `backToPlan`) → Writing (`drafting`, set by itself when the first
+  article or GBP post copy is saved, in the hub, through the connector or by the API writer: `startWriting`) → QA1 → QA2 →
+  Final QA → With client → Approved → Scheduled → Published, with Fixes needed (QA) `qa_failed` / Fixes needed (client)
+  `changes_requested` when sent back (a QA fail restarts at QA1 when fixed; client changes go back to the client). There
+  is no Needs image or Optimized step any more: sending a new page or GBP post to QA1 needs a photo (library or in the
+  article; not a refresh), saving the live URL on an approved or scheduled page marks it published (Publishing: Edit),
+  and the nightly job publishes scheduled ones on their date. `ai_status` is only the API writer's own notes (writing,
+  written, failed; flagged ones go back to Planned with `ai_note`). Marketing keeps "Start creating" by hand. Planning happens on the
+  client page and the Plan page: each type tab (Blogs, Location pages…, `src/views/ClientTypeSheet.tsx` → `src/views/MonthSheet.tsx`) has
+  a box per month (this month and the next three open, past months folded into a dropdown with a one-line summary),
+  search and status filter. People with Content calendar access also get an add row under this month and the ones
+  ahead (`addTopics`, Edit: keyword, working title, blog intent), "Move N to this
+  month" on past months (`closeMonth`) and tick boxes to send planned keywords to Ready to write (`approveIds`, Sign off);
+  keyword and blog intent are typed over in their row until writing starts (`saveKeyword`, `saveIntent`). The client
+  page's **Choose from strategy** button (`src/views/FromStrategy.tsx`, Edit) lists the strategy calendar's keywords the
+  client doesn't have yet, by month (from the last approved `strategy_rounds` copy, or the live sections before there is
+  one), and `addFromStrategy` adds the ticked ones in their calendar month (this month if it has passed) with the
+  strategy's type, working title, URL slug and blog intent; pages it marks live go on the Content refresh workflow.
+  Each open month's add row also has a **From strategy** button (`?m=&t=&back=` on the same page): that type's unplanned
+  strategy keywords, the month's own ticked, added to that month. The add row goes once a month reaches the type's
+  target, and each month's header has a progress bar (signed off, to sign off, still to plan). Rows end with a View button (Live ↗ when there's a live URL).
+  **Plan** (`/seo/plan`, `src/views/PlanSheet.tsx`; reached from the Dashboard's Planning toggle, in the SEO menu only for planners without Clients access; a client's `/plan` redirects there) starts on a progress bar for
+  the month across all clients and a card per SEO client (`src/views/PlanBoard.tsx`, also the Dashboard's Planning toggle;
+  month picker: a bar for each of four months against the target, each type; clients that need something first), then is the same view with a client picker, type tabs and a **View strategy** button:
+  `/seo/plan/strategy?c=` (`src/views/PlanStrategy.tsx`) is the strategy checklist, laid out like the team's sheet: each
+  strategy item with a Done tick (live), type, status (Live, Approved or scheduled, In review, Writing, Planned, Not
+  started; matched to the hub by keyword), live link, keyword, priority, month and notes; without `c` it's the Summary
+  (done, total, % done, blogs and pages per client; the Planning toggle's "Strategy checklist" button). It also shows how many keywords are left (`src/lib/keywordRunway.ts`:
+  planned but not written from this month on, plus the strategy's unplanned ones, over the monthly target; GBP posts not
+  counted). The SEO dashboard warns about clients with less than 3 months left (`RUNWAY_WARN_MONTHS`).
+  **When a strategy is approved** (the client in the portal, the team recording it, or its last check when client approval
+  is off), `src/lib/strategyPlan.ts` adds its content calendar's keywords the client doesn't have yet as Planned in their
+  calendar months (this month if passed), dated over each month's weekdays away from days that type already uses, logged
+  as added by the hub (no person). It runs in a savepoint inside the approval (`planApproved` in `src/lib/docflow.ts`), so
+  a failure there never blocks the approval (Sentry gets it). The team still ticks them to send them to Ready to write. Actions in `src/actions/plan.ts`
+  and `src/actions/aiWriter.ts`. Marketing's type tabs are still `src/views/TypeList.tsx`. `src/lib/strategyKeywords.ts` (plain module) reads the strategy's
+  Markdown tables by their headers (keyword bank, keyword-to-URL map, blog topics, content calendar; competitor, Business
+  Profile, tracking, linking and redirect tables skipped) and dates the calendar from "Month 1 = January 2027".  Ones
+  the client already has aren't listed. No Claude API use. **My work** (`src/app/seo/work`, every team member, each
+  part gated by page access): fixes on work they wrote, their drafts at Writing, Ready to write, QA steps they own,
+  keywords to review and flagged ones, publishing to do.
 - `src/lib/workflow.ts`: the only place a deliverable's status changes. SEO deliverables follow their workflow: tables
   `workflows`, `workflow_versions`, `workflow_steps`, `workflow_transitions` (migration 0015; a trigger keeps
   `content_items.step_id` in line with the status), read by `src/lib/flow.ts` (plain module). Super admins set who does each
@@ -64,25 +113,27 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   the questionnaire then Access (`sendAccess`). A client's tick on an access step only sets `client_done_at`; the step is
   done (`done_at`) when the team ticks it after checking the connection, or goes back to the client with a `team_note`.
 - The Claude API writer (`src/lib/aiWriter.ts`, `docs/ai-writer.md`, migration 0023): planned SEO keywords (not GBP posts)
-  approved under "Write with Claude" on a client's Plan tab (`src/components/WriterPanel.tsx`, actions in
-  `src/actions/aiWriter.ts`) by someone with Content calendar: Sign off wait at `content_items.ai_status = 'queued'`. A
+  moved to Ready to write on a client's type tab (actions in `src/actions/aiWriter.ts`) by someone with Content calendar: Sign off are the writer's while `AI_WRITER=on`. A
   loop in the hub's own server (started from `src/instrumentation.ts` when `AI_WRITER=on`) writes one at a time with the
   writing skill chosen in **Agency Hub → Claude skills** (`src/app/agency/skills`, `src/lib/skills.ts`, migration 0024:
   super admins upload a skill's folder or .zip, each upload a version stored in `ai_skill_versions` and sent to the Claude
   API, choose the one for writing and its version; falls back to `AI_SKILL_WRITING`), web search and the client's other deliverables for the cannibalization check,
   as the person who approved it (`approved_by`), then `finishFirstDraft` (`src/lib/firstDraft.ts`, shared with the
-  connector): library photos by tags, QA1, the AI check. Flagged (cannibalization) or failed ones come back with
-  `ai_note` on the Plan tab and Content writing. Each run's tokens and estimated cost are in `ai_runs`; the day's
+  connector): Writing, library photos by tags, QA1, the AI check. Flagged (cannibalization) ones go back to Planned with
+  `ai_note` on the client's type tab; failed ones stay Ready to write with the reason (Retry, or write by hand on Content writing). Each run's tokens and estimated cost are in `ai_runs`; the day's
   spend is capped by `AI_WRITER_DAILY_USD`.
-- Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's planned SEO keywords
-  with no article yet (minus the ones queued for the API writer while `AI_WRITER=on`; with it off, only the ones sent for writing from the Plan page, where keywords are reviewed, typed over in their row (`saveKeyword`, before writing starts) and moved back to review in one go (`backToReview`); flagged and failed ones show Claude's reason), each
+- Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's SEO keywords that
+  are Ready to write (while `AI_WRITER=on` only the ones the API writer couldn't write; keywords are reviewed on the Plan
+  page, typed over in their row (`saveKeyword`, before writing starts) and moved back to planning in one go
+  (`backToReview`)), drafts at Writing still to send to QA1 with what they're missing, and Fixes needed (any month, with
+  who sent it back), each
   with the one prompt the team pastes into Claude (`/ai-content-creation`, which writes the full piece; the skill
   lives in `.claude/skills`). The prompt is built when the page loads by `writingPrompt` (`src/lib/writingPrompt.ts`, plain
   module), which the connector's `get_deliverable` also uses for `writing_prompt` (`list_queue` only says `has_writing_prompt`). Claude saves the article on the deliverable through the connector
-  (`save_draft`), which also picks library photos by their tags and sends it to QA1. One with no matching photo stays
-  on the page at Needs image (listed under "Written by Claude") for the writer to add one and send it on.
+  (`save_draft`), which moves it to Writing, picks library photos by their tags and sends it to QA1. One with no matching
+  photo stays at Writing (listed under "Drafts to send to QA1") for the writer to add one and send it on.
   Search intent is `content_items.intent` (migration 0022), blogs only: chosen with the client when the keywords are
-  planned (the Plan tab's intent per new blog keyword, or `add_deliverables`), shown read-only on the writing page and
+  planned (the intent in the add row or the blog's row, or `add_deliverables`), shown read-only on the writing page and
   in the blog prompt (other types' prompts have no intent line); the blog's edit form can still correct it.
 - `src/lib/perm.ts` (`requirePage`, `requireAccess`, `can`, `requireAgency`, `requireSuperAdmin`, `requireClientAccess`), `src/lib/portal.ts` (what a client may see).
 - The Claude and Grok connector (`docs/connector.md`): a remote MCP server at `/mcp` (`src/app/mcp`) with its own OAuth
@@ -93,9 +144,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   disconnect on Your account; super admins on the person's Users page.
   `get_client_strategy` reads a client's strategy (Strategy: View) through `teamStrategy` in `src/lib/docflow.ts`, the same
   function the Strategy tab uses.
-  The writing queue (keywords approved on the Plan tab, `ai_status = 'queued'`) is open to the connector too:
-  `list_queue` lists it across clients, `flag_keyword` hands one back with a reason, and `save_draft` takes a saved one
-  out of it, so an agent on someone's Claude plan can work through it instead of the paid API writer.
+  The writing queue (keywords Ready to write, `status = 'ready'`, not being written by the API writer) is open to the
+  connector too: `list_queue` lists it across clients, `flag_keyword` hands one back to Planned with a reason, and
+  `save_draft` takes a saved one out of it (to Writing), so an agent on someone's Claude plan can work through it instead of the paid API writer.
 - `src/lib/access.ts`: page access. The pages, levels (none, view, edit, sign off, edit + sign off), presets, and
   `itemRights` (what someone may do to one deliverable). Plain module (no server-only), also used by scripts and the seed.
   Super admins set it in **Agency Hub → Users → Page access** (`users.page_access`).
@@ -112,7 +163,8 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   client step). QA1 and QA2 have checklists with every box ticked; sending back needs a note and returns it to the writer.
   Who does each check is the step's setting (now: QA1 anyone with QA sign-off except the writer, QA2 Mark, Final QA Jaden).
   Marketing = writer → Diego (marketing reviewer, checklist) → client, no workflow yet. Clients with approval turned off skip
-  the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes).
+  the client step. Status changes go through `src/lib/workflow.ts` and are logged in `status_log` (undo within 10 minutes;
+  the nightly publish-on-date job and the one-time tidy also log there, with via `nightly` / `tidy` and no person).
   Strategy = writer → QA1 (Mercy) → QA2 (Mark) → Final QA (Jaden) → client → locked; its sections change only while it's
   with the writer, and "Start a new version" reopens a locked one (the client sees the approved version until then).
   Monthly report = writer → QA1 (Darcy) → QA2 (Mark) → Final QA (Jaden) → in the portal; someone emails the client the link
@@ -152,13 +204,13 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   first draft (`save_draft`: article, H1, meta title, meta description, slug; GBP: post copy) gets photos from the
   client's own library chosen by their tags (`src/lib/imageMatch.ts`, never images from outside the library, only when it has none) and
   is sent to QA1 through `submitItem` as the person (`status_log.via` = `app:Claude`), with the same AI check as the
-  hub's Send button; with no matching photo it goes to Needs image instead. Work QA or the client sent back is never
+  hub's Send button; with no matching photo it stays at Writing instead. Work QA or the client sent back is never
   sent on by a bot. Drafts change only while the deliverable is with the writer (`SUBMIT_FROM`); status moves still go
   through `moveItem` / `submitItem`. Articles from bots go through `sanitizeDoc` + `storedArticle`. Codes, tokens and app secrets are
   stored only as hashes and never logged.
 - **The Claude API writer only writes what the team approved, as the person who approved it.** Approving needs Content
   calendar: Sign off (`requireAccess('calendar', 'signoff')`) and Edit on that kind of deliverable; the writer checks
-  both again before it saves. It only writes planned or drafting SEO deliverables (not GBP posts) with no article, saves
+  both again before it saves. It only writes Ready to write SEO deliverables (not GBP posts) with no article, saves
   only if nobody wrote it meanwhile, never touches work sent back by QA or the client, and stops (flagged) on
   cannibalization unless the team chose "Write anyway". It runs only where `AI_WRITER=on` and stops for the day at
   `AI_WRITER_DAILY_USD`. The API key (and workspace id) live only in `.env`; only super admins change the skills (Agency Hub → Claude skills, logged in `audit_log`).
@@ -166,7 +218,11 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 ## Style
 - Plain, short UI text in Canadian English. Times in America/Toronto.
 - After a change, redirect with `?ok=` / `?err=` (use `withFlash` from `src/lib/flash.ts`); the Toast shows it.
-- Reuse the shared components (`src/components`) and CSS classes in `src/app/globals.css` (`panel`, `stat`, `pill`, `btn`, `table`, `chips`).
+- Reuse the shared components (`src/components`) and CSS classes in `src/app/globals.css` (`panel`, `stat`, `pill`, `btn`, `table`, `chips`, `seg`).
+- Brand: black header with the orange gradient line, charcoal pages (`#111`, panels `#232323`), the orange gradient
+  (`--grad`, `bg-grad`) for primary buttons, the chosen chip, tab or switch and progress bars, Bebas Neue headings, DM
+  Sans text. Labels are in plain sentence case; only the small orange line above a title (`crumbs`, `PageHead`'s `label`)
+  is in capitals.
 
 ## Decisions so far
 - **Sign-in (Phase 1):** username and password only. No email verification, codes or automated password recovery: a
@@ -196,7 +252,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   connector shifts headings to the hub's (`#` = H2), leaves out outside images, and takes a top `#` title off as the H1
   (only filling an empty H1; bots send `h1` to change one).
 - **Claude API writer (22 Dec 2026):** keyword/topic planning, then the team approves each keyword (Content calendar:
-  Sign off, one by one or all at once on the Plan tab); the hub writes it with the Claude API using the agency's own two
+  Sign off, ticked on the client's type tabs); the hub writes it with the Claude API using the agency's own two
   skills (uploaded as custom Agent Skills) soon after approval, one at a time at full price (no batch discount), and sends
   it to QA1. The Content writing page stays as the fallback for flagged, failed or by-hand keywords. Model
   claude-opus-5-5 at effort high, server-side refusal fallbacks on, a daily spending cap.

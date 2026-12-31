@@ -21,6 +21,7 @@ import { ItemFiles } from '@/components/ItemFiles'
 import { itemAttachments } from '@/lib/fileData'
 import { ATTACHMENT_ACCEPT } from '@/lib/files'
 import { VISIBLE } from '@/lib/portal'
+import { STRATEGY_NOTE } from '@/lib/strategyPlan'
 import { ItemFields } from '@/components/ItemFields'
 import { Submit } from '@/components/Buttons'
 import { aiReady, itemText, lastAiReview, reviewHash } from '@/lib/aiReview'
@@ -145,21 +146,24 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
       const t = flow && submitTo(flow, i.status, skipClient)
       return t ? { label: t.step.stepType === 'client' ? 'the client' : t.step.label, client: t.step.stepType === 'client' } : null
     })()
-    const submit = target && (target.client ? 'Revised: send to the client' : i.status === 'qa_failed' ? `Fixed: send to ${target.label} again` : i.status === 'changes_requested' ? `Revised: send to ${target.label}` : `Send to ${target.label}`)
-    const moves = movesFor(i.status).filter(([to]) => canMove(rights, to))
+    const submit = target && (target.client ? 'Revised: send to the client' : i.status === 'qa_failed' ? `Fixed: send to ${target.label}` : i.status === 'changes_requested' ? `Revised: send to ${target.label}` : `Send to ${target.label}`)
+    const moves = movesFor(i.status, i.kind).filter(([to]) => canMove(rights, to))
+    // new pages and GBP posts need a photo before QA (src/lib/workflow.ts submitItem); refreshes and marketing don't
+    const needsPhoto = !!submit && !mk && flow?.key !== 'refresh' && !imgs.length && !inArticle.length
     if (!moves.length && !submit) return null
     return (
       <ActionBox title="Next step" quiet={!['qa_failed', 'changes_requested'].includes(i.status)}>
-        {i.status === 'qa_failed' && lastQa?.comment && <p className="note-bad mb-3"><b>{stageName(lastQa.stage)}:</b> {lastQa.comment}</p>}
-        {i.status === 'changes_requested' && lastApp?.comment && <p className="note-bad mb-3"><b>Client:</b> {lastApp.comment}</p>}
+        {i.status === 'qa_failed' && <p className="note-bad mb-3"><b>Fixes needed: sent back at {lastQa ? stageName(lastQa.stage) : 'QA'}{lastQa?.reviewerId ? ` by ${who(lastQa.reviewerId)}` : ''}{lastQa?.comment ? ':' : '.'}</b> {lastQa?.comment}</p>}
+        {i.status === 'changes_requested' && <p className="note-bad mb-3"><b>Fixes needed: the client asked for changes{lastApp?.comment ? ':' : '.'}</b> {lastApp?.comment}</p>}
+        {needsPhoto && <p className="note-warn mb-3">Add a photo before it goes to QA: pick one from the client’s library under <a href="#images">Images</a>.</p>}
         <div className="flex flex-wrap gap-2">
-          {submit && <form action={submitAction.bind(null, id)}><Submit className="btn btn-sm btn-primary">{submit}</Submit></form>}
+          {submit && (needsPhoto ? <button className="btn btn-sm btn-primary" disabled>{submit}</button> : <form action={submitAction.bind(null, id)}><Submit className="btn btn-sm btn-primary">{submit}</Submit></form>)}
           {moves.map(([to, label], n) => <form key={to} action={moveAction.bind(null, id, to)}><Submit className={`btn btn-sm ${n === 0 && !submit ? 'btn-primary' : ''}`}>{label}</Submit></form>)}
         </div>
         {['approved', 'scheduled'].includes(i.status) && !i.liveUrl && i.kind !== 'gbp' && !mk && rights.publish && (
           <form action={setLiveUrl.bind(null, id)} className="mt-3 grid gap-2">
-            <label className="text-sm">Live URL <span className="sm font-normal">needed before it’s marked published</span><input name="liveUrl" type="url" required maxLength={2000} placeholder="https://" /></label>
-            <Submit className="btn btn-sm w-fit">Save live URL</Submit>
+            <label className="text-sm">Live URL <span className="sm font-normal">saving it marks it published</span><input name="liveUrl" type="url" required maxLength={2000} placeholder="https://" /></label>
+            <Submit className="btn btn-sm w-fit">Save live URL and mark published</Submit>
           </form>
         )}
       </ActionBox>
@@ -279,7 +283,9 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
   const using = (name: string | null, app: string | null | undefined) => (app ? `${name ?? 'Someone'}, using ${app}` : name)
   const out: HistoryEntry[] = events.map((e) => {
     const f = e.fields ?? []
-    const text = e.type === 'created' ? (e.byName ? `Imported from ${e.byName}` : e.note === 'Monthly plan' ? 'Added in the monthly plan' : e.note ? `Added, on ${e.note}` : 'Added')
+    const fromStrategy = e.type === 'created' && !!e.note?.startsWith(STRATEGY_NOTE)
+    const text = e.type === 'created' ? (e.byName ? `Imported from ${e.byName}` : e.note === 'Monthly plan' ? 'Added in the monthly plan' : e.note === 'Plan' ? 'Added in the plan'
+      : e.note === 'From the strategy' ? 'Added from the strategy' : fromStrategy ? `Added from the approved strategy${e.note!.endsWith(', version 1') ? '' : e.note!.slice(STRATEGY_NOTE.length)}` : e.note ? `Added, on ${e.note}` : 'Added')
       : e.type === 'edited' && f.length === 1 && f[0] === 'Publish date' && e.note ? (e.note === 'removed' ? 'Removed the publish date' : `Set the publish date to ${longDay(e.note)}`)
       : e.type === 'edited' && f.length === 1 && f[0] === 'Month' && e.note?.startsWith('Moved to ') ? `Moved to ${monthLabel(`${e.note.slice(9)}-01`)}`
       : e.type === 'edited' && f.length === 1 && f[0] === 'Indexing' && e.note ? `Indexing set to ${(INDEX_LABEL[e.note] ?? e.note).toLowerCase()}`
@@ -291,11 +297,11 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
       : e.type === 'file_removed' ? `Removed the attachment ${e.note ?? ''}`.trim()
       : e.type === 'live_url' ? `Live URL set to ${shortUrl(e.note)}`
       : e.type === 'workflow' ? `Moved to the ${e.note} workflow`
-      : e.type === 'ai_approved' ? (e.note === 'Write anyway' ? 'Sent back to Claude to write anyway' : e.note === 'Retry' ? 'Sent back to Claude to try again' : 'Approved for Claude to write')
+      : e.type === 'ai_approved' ? (e.note === 'Write anyway' ? 'Chose Write anyway after Claude flagged it' : e.note === 'Retry' ? 'Sent back to be written again' : 'Approved for writing')
       : e.type === 'ai_flagged' ? 'Claude stopped and handed it back'
       : e.type === 'ai_failed' ? 'Claude couldn’t write it' : e.type
     const detail = ['note', 'ai_flagged', 'ai_failed'].includes(e.type) ? e.note : null
-    return { at: e.createdAt, text, who: using(by(e), e.via), detail, tone: e.type === 'note' ? 'note' : e.type === 'ai_flagged' || e.type === 'ai_failed' ? 'bad' : null }
+    return { at: e.createdAt, text, who: fromStrategy ? 'The hub' : using(by(e), e.via), detail, tone: e.type === 'note' ? 'note' : e.type === 'ai_flagged' || e.type === 'ai_failed' ? 'bad' : null }
   })
   for (const e of log) {
     // a QA or client decision shows as its review below; one that was taken back shows here, struck out
@@ -303,10 +309,13 @@ function historyOf({ i, events, log, qas, apps, who, team, stageName }: {
     const from = e.fromStatus, to = e.toStatus
     const text = e.via === 'sheets' ? `Status set to ${label(to)}`
       : ['published', 'scheduled', 'optimized'].includes(to) ? `Marked ${label(to).toLowerCase()}`
-      : from && ['planned', 'drafting', 'needs_image', 'qa_failed', 'changes_requested'].includes(from) && ['peer_qa', 'internal_qa', 'final_qa'].includes(to) ? `Sent to ${label(to)}`
+      : from && ['planned', 'ready', 'drafting', 'needs_image', 'qa_failed', 'changes_requested'].includes(from) && ['peer_qa', 'internal_qa', 'final_qa'].includes(to) ? `Sent to ${label(to)}`
+      : to === 'ready' ? 'Moved to Ready to write'
+      : to === 'drafting' && from && ['planned', 'ready'].includes(from) ? 'Writing started'
+      : to === 'planned' && from === 'ready' ? (e.via?.startsWith('app:') ? 'Handed back to planning (flagged)' : 'Taken back to planning')
       : from === 'changes_requested' && to === 'client_review' ? 'Sent the revision to the client'
       : `Moved from ${from ? label(from) : 'nothing'} to ${label(to)}`
-    out.push({ at: e.createdAt, text, who: e.via === 'sheets' ? 'Google Sheets' : e.byUser ? using(who(e.byUser), e.via?.startsWith('app:') ? e.via.slice(4) : null) : null, undone: e.undone })
+    out.push({ at: e.createdAt, text, who: e.via === 'sheets' ? 'Google Sheets' : e.via === 'nightly' ? 'The hub, on its publish date' : e.via === 'tidy' ? 'The hub’s tidy-up' : e.byUser ? using(who(e.byUser), e.via?.startsWith('app:') ? e.via.slice(4) : null) : null, undone: e.undone })
   }
   for (const q of qas) {
     const ticks = Object.keys(q.checklist ?? {}).length

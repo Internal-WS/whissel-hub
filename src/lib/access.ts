@@ -14,10 +14,10 @@ export const PAGES = [
   { key: 'strategy', label: 'Strategy', levels: SIMPLE, hint: 'Each client’s Strategy tab. Edit: write and change sections, reply to client notes, the AI brief.' },
   {
     key: 'calendar', label: 'Content calendar', levels: ['none', 'view', 'edit', 'signoff', 'edit_signoff'],
-    hint: 'The deliverables calendar. Edit: plan a month. Sign off: approve planned keywords on the Plan tab, so Claude writes them (the article is saved as the person who approved it, so they also need Edit on that kind of deliverable).',
+    hint: 'The deliverables calendar. Edit: plan a month. Sign off: send planned keywords to Ready to write on the Plan page, so they get written (the article is saved as the person who approved it, so they also need Edit on that kind of deliverable).',
   },
   { key: 'content', label: 'Content editor', levels: SIMPLE, hint: 'Deliverables other than GBP posts. Edit: add and write them, send them to QA, images, files.' },
-  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: planned keywords with no article yet, what Claude is writing, flagged or couldn’t write, and the prompts to write one by hand in Claude. Search intent is chosen when blogs are planned; changing a deliverable needs Content editor: Edit.' },
+  { key: 'writing', label: 'Content writing', levels: SIMPLE, hint: 'The Content writing page: keywords Ready to write, drafts still to send to QA, fixes needed, and the prompts to write one by hand in Claude. Search intent is chosen when blogs are planned; changing a deliverable needs Content editor: Edit.' },
   { key: 'gbp', label: 'GBP posts', levels: SIMPLE, hint: 'Google Business Profile posts. Edit: the same as the content editor, for GBP posts.' },
   { key: 'images', label: 'Image library', levels: SIMPLE, hint: 'Each client’s photos. Edit: upload, tag and delete them.' },
   {
@@ -107,7 +107,7 @@ export const hubPage = (hub: 'seo' | 'marketing', page: PageKey): PageKey => (hu
 
 const IN_QA = ['peer_qa', 'internal_qa', 'final_qa']
 // getting a deliverable live is publishing's job; every other move by hand is the writer's
-export const PUBLISH_MOVES = ['scheduled', 'published', 'optimized']
+export const PUBLISH_MOVES = ['scheduled', 'published']
 
 // what someone may do with one deliverable. Anyone who works on it at some step (QA, the client, publishing) can open it
 // to read; changing it takes Edit on its page, or QA Edit while it's in QA.

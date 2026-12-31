@@ -24,6 +24,9 @@ const text = (fd: FormData, k: string) => String(fd.get(k) ?? '')
 async function attempt<T>(back: string, fn: () => Promise<T>): Promise<T> {
   try { return await fn() } catch (e) { if (e instanceof WorkflowError) return go(back, 'err', e.message); throw e }
 }
+// after approval the strategy's calendar is added to the plan (src/lib/strategyPlan.ts)
+const plannedText = (n: number | null) =>
+  n === null ? ' Its calendar couldn’t be added to the plan, so add the keywords with Choose from strategy.' : n ? ` ${n} ${n === 1 ? 'keyword' : 'keywords'} from its calendar went into the plan as Planned.` : ''
 const where = (to: { step: { stepType: string; label: string } }, noun: string) =>
   to.step.stepType === 'client' ? 'It’s with the client now.' : to.step.stepType === 'work' ? 'It’s back with the writer.' : to.step.stepType === 'review' ? `It’s with ${to.step.label} now.` : noun === 'report' ? 'It’s in the client’s portal now.' : 'It’s locked.'
 
@@ -53,16 +56,16 @@ async function roundOf(id: string) {
 export async function reviewStrategyAction(roundId: string, stepKey: string, fd: FormData) {
   const me = await requireAccess('qa', 'signoff')
   const r = await roundOf(roundId), back = await stratPath(r.clientId), passed = text(fd, 'decision') === 'pass'
-  const { to } = await attempt(back, () => reviewDoc(me, 'strategy', roundId, stepKey, passed, ticks(fd), text(fd, 'comment')))
-  return go(back, 'ok', `${passed ? 'Passed' : 'Sent back'}. ${where(to, 'strategy')}`)
+  const { to, planned } = await attempt(back, () => reviewDoc(me, 'strategy', roundId, stepKey, passed, ticks(fd), text(fd, 'comment')))
+  return go(back, 'ok', `${passed ? 'Passed' : 'Sent back'}. ${where(to, 'strategy')}${to.status === 'approved' ? plannedText(planned) : ''}`)
 }
 
 // the client answered by email or phone: the team records it (Client approvals: Edit)
 export async function recordStrategyDecision(roundId: string, fd: FormData) {
   const me = await requireAccess('approvals', 'edit')
   const r = await roundOf(roundId), back = await stratPath(r.clientId), approve = text(fd, 'decision') === 'approved'
-  await attempt(back, () => strategyDecision(me, roundId, approve, text(fd, 'comment')))
-  return go(back, 'ok', approve ? 'Recorded: the client approved it. The strategy is locked.' : 'Recorded: the client asked for changes. It’s back with the writer.')
+  const { planned } = await attempt(back, () => strategyDecision(me, roundId, approve, text(fd, 'comment')))
+  return go(back, 'ok', approve ? `Recorded: the client approved it. The strategy is locked.${plannedText(planned)}` : 'Recorded: the client asked for changes. It’s back with the writer.')
 }
 
 // ── monthly reports

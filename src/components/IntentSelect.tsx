@@ -1,5 +1,5 @@
 'use client'
-// a blog's search intent on the Plan page: saves as soon as it changes, without reloading the page
+// a blog's search intent in its row: saves as soon as it changes, without reloading the page; only a problem is shown
 import { useState, useTransition } from 'react'
 import { INTENTS } from '@/lib/seo'
 import { saveIntent } from '@/actions/aiWriter'
@@ -17,14 +17,13 @@ export function IntentSelect({ id, value, label }: { id: string; value: string |
           setV(next); setMsg(null)
           start(async () => {
             const r = await saveIntent(id, next)
-            if (r.ok) setMsg({ ok: true, text: 'Saved' })
-            else { setV(before); setMsg({ ok: false, text: r.error }) }
+            if (!r.ok) { setV(before); setMsg({ ok: false, text: r.error }) }
           })
         }}>
         <option value="">Choose…</option>
         {INTENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
-      {pending ? <span className="sm">Saving…</span> : msg && <span className={`text-xs ${msg.ok ? 'text-green' : 'text-red'}`}>{msg.text}</span>}
+      {msg && <span className="text-xs text-red">{msg.text}</span>}
     </span>
   )
 }

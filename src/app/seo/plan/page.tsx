@@ -1,5 +1,5 @@
-import { PlanOverview } from '@/views/PlanOverview'
+import { PlanSheet } from '@/views/PlanSheet'
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ m?: string; c?: string; s?: string }> }) {
-  return <PlanOverview sp={await searchParams} />
+export default async function Page({ searchParams }: { searchParams: Promise<{ c?: string; t?: string; q?: string; s?: string; m?: string; open?: string }> }) {
+  return <PlanSheet sp={await searchParams} />
 }

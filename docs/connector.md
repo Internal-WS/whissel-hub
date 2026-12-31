@@ -61,9 +61,9 @@ Paste this into each bot's instructions (the Project's instructions in Claude, t
 > Save with save_draft: the H1 headline (h1), the article in Markdown (## for sections, no title heading, no images),
 > plus the meta title, meta description and URL slug. Never replace an article that's already there without asking me
 > first. Once everything is saved, the hub adds photos from the client's library and sends it to QA1 by itself; tell me
-> if it says it's at Needs image instead (no photo's tags matched).
+> if it says it stayed at Writing instead (no photo's tags matched), so I can add one.
 
-For an agent that works through the writing queue on its own (the keywords approved on each client's Plan tab), use
+For an agent that works through the writing queue on its own (the keywords moved to Ready to write on the client's page), use
 this instead, with the agency's ai-content-creation skill installed. Turn the Claude API writer off on the server
 (`AI_WRITER` unset) so the two don't race for the same keywords:
 
@@ -87,13 +87,13 @@ For bots that publish or check indexing, add:
 |---|---|
 | `list_clients` | The active clients and their deliverable types; also says who it's signed in as and whether it can save |
 | `list_deliverables` | A client's deliverables, filtered by month, type, stage (to write, in QA, with the client, approved, live) or a word |
-| `list_queue` | The writing queue: every keyword approved for writing, across clients, oldest first, with the client, type, intent, the team's notes, any "write anyway" note and `has_writing_prompt`. Only the ones the person may write |
-| `flag_keyword` | Hands a queued keyword back to the team with a reason (cannibalization, doesn't fit): it leaves the queue and the reason shows on the Plan tab |
+| `list_queue` | The writing queue: every keyword Ready to write, across clients, oldest first, with the client, type, intent, the team's notes, any "write anyway" note and `has_writing_prompt`. Only the ones the person may write |
+| `flag_keyword` | Hands a queued keyword back to the team with a reason (cannibalization, doesn't fit): it goes back to Planned and the reason shows on the client's page |
 | `get_client_strategy` | A client's strategy as their Strategy tab shows it, as Markdown (each section a `#` heading), all of it or one `section`: version, status, last updated, a link. Needs Strategy: View. Read only |
 | `get_deliverable` | One deliverable: keyword, title, `writing_prompt` (the Content writing page's prompt, filled in, from the same function, `src/lib/writingPrompt.ts`; null with `writing_prompt_note` when there's none, as for GBP posts), brief, the H1 and the article (Markdown), meta fields, QA and client feedback, live URL |
 | `add_deliverables` | Adds planned deliverables to a month, one per keyword; keywords the client already has are skipped |
-| `save_draft` | Saving an article on a queued keyword takes it out of the queue. Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. A planned deliverable moves to Drafting. Once a first draft has every field, it gets library photos by their tags and goes to QA1 (or Needs image when no photo matches); `send_to_qa: false` keeps it with the writer |
-| `save_live_url` | Saves the live address once it's approved, and can mark it published |
+| `save_draft` | Saves the H1, the article, meta title, meta description, slug, title, keyword, category (GBP posts: the post copy and button) while it's with the writer. The first article moves it to Writing, which takes it out of the queue. Once a first draft has every field, it gets library photos by their tags and goes to QA1 (with no matching photo it stays at Writing for the person to add one); `send_to_qa: false` keeps it with the writer |
+| `save_live_url` | Saves the live address once it's approved; on an approved or scheduled page it also marks it published (needs Publishing: Edit; `mark_published: false` only saves the address) |
 | `record_indexing` | Records whether Google has indexed the page, with a note on what was checked |
 | `add_note` | A team-only note in the deliverable's History |
 | `list_client_images` | A client's image library, newest first: id, file name, address (opens only for people signed in), alt text, description, tags, size, added on and by, how many deliverables use it; search, `tag`, `limit` and `offset`; and the client's tags with their counts. Needs Image library: View (or Marketing Hub) |

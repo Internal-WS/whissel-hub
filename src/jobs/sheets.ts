@@ -20,10 +20,10 @@ export const kindOfTab = (title: string) => TABS.find(([re]) => re.test(title))?
 
 // the sheets' status words → the hub's statuses
 const STATUS: [RegExp, string][] = [
-  [/^to.?do$/i, 'planned'], [/need(s)? image|insert image/i, 'needs_image'], [/need(s)? adjust/i, 'changes_requested'], [/need(s)? review|internal review/i, 'internal_qa'],
+  [/^to.?do$/i, 'planned'], [/need(s)? image|insert image/i, 'drafting'], [/need(s)? adjust/i, 'changes_requested'], [/need(s)? review|internal review/i, 'internal_qa'],
   [/final qa/i, 'final_qa'], [/client.?s? (review|approval)|need(s)? approval/i, 'client_review'], [/^approved?\b/i, 'approved'], [/schedul/i, 'scheduled'],
   // "For Optimization" isn't implemented yet: still a draft
-  [/for optimi[sz]ation/i, 'drafting'], [/optimi[sz]ed/i, 'optimized'], [/implemented|posted|index/i, 'published'],
+  [/for optimi[sz]ation/i, 'drafting'], [/optimi[sz]ed/i, 'published'], [/implemented|posted|index/i, 'published'],
   [/need(s)? to create|keyword strategy|create content/i, 'planned'],
 ]
 export const statusOf = (s: string) => STATUS.find(([re]) => re.test(s.trim()))?.[1]

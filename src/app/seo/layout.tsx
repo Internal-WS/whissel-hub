@@ -5,9 +5,10 @@ import { requireAgency, can, isSuperAdmin } from '@/lib/perm'
 export default async function SeoLayout({ children }: { children: React.ReactNode }) {
   const me = await requireAgency()
   const nav: (NavItem | false)[] = [
-    isSuperAdmin(me) && { href: '/seo/dashboard', label: 'Dashboard' },
-    can(me, 'clients') && { href: '/seo', label: 'Clients', match: ['/seo', '/seo/clients', '/seo/items'] },
-    (can(me, 'calendar', 'edit') || can(me, 'calendar', 'signoff')) && { href: '/seo/plan', label: 'Plan' },
+    can(me, 'clients') && { href: '/seo', label: 'Dashboard', match: ['/seo', '/seo/dashboard', '/seo/clients', '/seo/items', '/seo/plan'] },
+    { href: '/seo/work', label: 'My work' },
+    // planning starts from the Dashboard's Planning toggle; Plan stays in the menu only for planners without the Dashboard
+    !can(me, 'clients') && (can(me, 'calendar', 'edit') || can(me, 'calendar', 'signoff')) && { href: '/seo/plan', label: 'Plan' },
     can(me, 'writing') && { href: '/seo/writing', label: 'Content writing' },
     can(me, 'qa') && { href: '/seo/qa', label: 'Quality Assurance' },
     can(me, 'publishing') && { href: '/seo/publishing', label: 'Publishing' },

@@ -43,14 +43,14 @@ export default async function MarketingClients({ searchParams }: { searchParams:
                 {A ? (
                   <>
                     <div className="grid grid-cols-3 gap-2">
-                      <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[10.5px] font-bold uppercase tracking-[.08em] text-muted">Ads running</div><b className="font-display text-[28px] font-normal">{A.activeAds}</b></div>
+                      <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[12.5px] font-medium text-muted">Ads running</div><b className="font-display text-[28px] font-normal">{A.activeAds}</b></div>
                       {A.roas != null
-                        ? <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[10.5px] font-bold uppercase tracking-[.08em] text-muted">Return</div><b className="font-display text-[28px] font-normal">{A.roas.toFixed(2)}×</b></div>
-                        : <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[10.5px] font-bold uppercase tracking-[.08em] text-muted">Cost per lead</div><b className="font-display text-[28px] font-normal">{A.cpa != null ? money(A.cpa, A.currency) : '—'}</b>{A.cpa != null && A.prevCpa != null && <Change value={pct(A.cpa, A.prevCpa)} invert />}</div>}
-                      <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[10.5px] font-bold uppercase tracking-[.08em] text-muted">Daily spend</div><b className="font-display text-[28px] font-normal">{money(A.avgDaily7, A.currency)}</b></div>
+                        ? <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[12.5px] font-medium text-muted">Return</div><b className="font-display text-[28px] font-normal">{A.roas.toFixed(2)}×</b></div>
+                        : <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[12.5px] font-medium text-muted">Cost per lead</div><b className="font-display text-[28px] font-normal">{A.cpa != null ? money(A.cpa, A.currency) : '—'}</b>{A.cpa != null && A.prevCpa != null && <Change value={pct(A.cpa, A.prevCpa)} invert />}</div>}
+                      <div className="rounded-lg bg-[#1b1b1b] px-3 py-2.5"><div className="text-[12.5px] font-medium text-muted">Daily spend</div><b className="font-display text-[28px] font-normal">{money(A.avgDaily7, A.currency)}</b></div>
                     </div>
                     <div>
-                      <div className="mb-1.5 flex justify-between text-sm"><span className="text-[11px] font-bold uppercase tracking-[.08em] text-muted">Spend · last {days} days</span><span><b>{money(A.spend, A.currency)}</b><Change value={pct(A.spend, A.prevSpend)} /></span></div>
+                      <div className="mb-1.5 flex justify-between text-sm"><span className="text-[13px] font-medium text-muted">Spend · last {days} days</span><span><b>{money(A.spend, A.currency)}</b><Change value={pct(A.spend, A.prevSpend)} /></span></div>
                       <SpendBars daily={A.daily} currency={A.currency} />
                       {A.through && <p className="mt-1 text-[11px] text-muted">{money(A.spendLast, A.currency)} on {shortDay(A.through)}</p>}
                     </div>

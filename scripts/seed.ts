@@ -153,8 +153,8 @@ function article(kw: string, client: string) {
 async function seedDeliverables(c: Client, types: { kind: string; target?: number | null }[], team: User[]) {
   const [jaden, mark, diego, alex] = team
   const now = new Date(), svc = SERVICE[c.slug] ?? c.name.split(' ')[0].toLowerCase() + ' services', site = (c.website ?? `https://${c.slug}.com`).replace(/\/$/, '')
-  const months: [number, string[]][] = [[-2, ['published', 'published', 'optimized']], [-1, ['published', 'published', 'published', 'scheduled', 'optimized']],
-    [0, ['planned', 'drafting', 'needs_image', 'peer_qa', 'internal_qa', 'internal_qa', 'final_qa', 'qa_failed', 'client_review', 'changes_requested', 'approved', 'approved', 'scheduled', 'published', 'published']],
+  const months: [number, string[]][] = [[-2, ['published', 'published', 'published']], [-1, ['published', 'published', 'published', 'scheduled', 'published']],
+    [0, ['planned', 'ready', 'drafting', 'peer_qa', 'internal_qa', 'internal_qa', 'final_qa', 'qa_failed', 'client_review', 'changes_requested', 'approved', 'approved', 'scheduled', 'published', 'published']],
     [1, ['planned', 'planned', 'drafting', 'drafting', 'peer_qa', 'internal_qa', 'final_qa', 'client_review', 'approved']]]
   const usedKw = new Set<string>()
   for (const t of types) {
@@ -166,7 +166,7 @@ async function seedDeliverables(c: Client, types: { kind: string; target?: numbe
         let kw = ''
         for (let tries = 0; tries < 12 && (!kw || usedKw.has(kw)); tries++) kw = mk ? `${pick(MK_NAMES[t.kind])} ${pick(SEASON)}${tries > 3 ? ` ${k + 1}` : ''}` : pick(pool).replace('{s}', svc).replace('{c}', pick(CITIES)) + ((t.kind === 'blog' && rnd() < 0.5) || tries > 4 ? ` ${pick(CITIES)}` : '')
         usedKw.add(kw)
-        const live = ['published', 'optimized'].includes(status), written = !['planned'].includes(status), planned = dayIn(m, k, n)
+        const live = ['published', 'optimized'].includes(status), written = !['planned', 'ready'].includes(status), planned = dayIn(m, k, n)
         // live pieces went out on or before today
         const date = live && planned > iso(now) ? iso(new Date(now.getTime() - (1 + (k % 5)) * 864e5)) : planned
         // marketing has one QA step (Diego): QA1 and Final QA don't apply
@@ -177,7 +177,10 @@ async function seedDeliverables(c: Client, types: { kind: string; target?: numbe
           keyword: t.kind === 'gbp' ? null : kw, title, category: t.kind === 'gbp' ? pick(['Services', 'Offer', 'Update', 'Event']) : t.kind === 'blog' ? 'Guides' : null,
           body: t.kind === 'gbp' ? `${pick(GBP)} ${c.name} serves ${pick(CITIES)} and the GTA. Tap below to learn more.` : written ? `Aim for 1,200 words. Mention ${pick(CITIES)} and link to the booking page.` : null,
           cta: t.kind === 'gbp' ? pick(['Book', 'Learn more', 'Call now']) : null,
-          content: t.kind !== 'gbp' && written && status !== 'drafting' ? article(kw, c.name) : null,
+          content: t.kind !== 'gbp' && written ? article(kw, c.name) : null,
+          // blogs carry the search intent chosen when they were planned; Ready to write ones were approved by Jaden
+          intent: t.kind === 'blog' ? pick(['informational', 'informational', 'commercial', 'transactional']) : null,
+          ...(status === 'ready' ? { approvedAt: new Date(now.getTime() - 864e5), approvedBy: jaden.id } : {}),
           metaTitle: t.kind !== 'gbp' && written ? `${title} | ${c.name}`.slice(0, 60) : null,
           metaDescription: t.kind !== 'gbp' && written ? `Everything you need to know about ${kw}: costs, timing and what to expect, from the ${c.name} team. Book a free quote today.` : null,
           urlSlug: t.kind === 'gbp' ? null : slugify(kw), linkedUrl: t.kind === 'gbp' ? site : null,

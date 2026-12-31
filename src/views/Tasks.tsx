@@ -44,7 +44,7 @@ export async function TaskBoard({ base, sp }: { base: string; sp: { who?: string
           const shown = k === 'done' ? col.slice(0, 15) : col
           return (
             <section key={k} className="col" aria-label={l}>
-              <div className="mb-3 flex items-center justify-between px-1"><b className="text-xs font-bold uppercase tracking-[.1em] text-muted">{l}</b><span className="pill">{col.length}</span></div>
+              <div className="mb-3 flex items-center justify-between px-1"><b className="text-[13px] font-semibold text-muted">{l}</b><span className="pill">{col.length}</span></div>
               {shown.map((t) => { const p = pmap.get(t.assigneeId ?? ''), c = cmap.get(t.clientId ?? ''), it = items.find((x) => x.id === t.itemId), prev = COLS[n - 1], next = COLS[n + 1]
                 return (
                   <article key={t.id} className="tcard">
