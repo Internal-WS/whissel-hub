@@ -10,8 +10,9 @@ import type { LiveRun } from '@/lib/liveImagesRun'
 type Option = { id: string; name: string; blogs: number; all: number }
 const mins = (ms: number) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`)
 
-export function LivePhotos({ options, initial }: { options: Option[]; initial: LiveRun | null }) {
-  const [run, setRun] = useState(initial), [client, setClient] = useState(''), [kinds, setKinds] = useState<'blog' | 'all'>('blog')
+// `fixed`: on one client's Images tab, only that client (no client picker)
+export function LivePhotos({ options, initial, fixed = false }: { options: Option[]; initial: LiveRun | null; fixed?: boolean }) {
+  const [run, setRun] = useState(initial), [client, setClient] = useState(fixed ? (options[0]?.id ?? '') : ''), [kinds, setKinds] = useState<'blog' | 'all'>('blog')
   const [err, setErr] = useState<string | null>(null), [pending, start] = useTransition(), router = useRouter()
   const running = !!run && !run.finishedAt
   const pick = options.find((o) => o.id === client)
@@ -37,7 +38,7 @@ export function LivePhotos({ options, initial }: { options: Option[]; initial: L
   const would = run ? run.clients.reduce((n, c) => n + c.withPhotos, 0) : 0
 
   return (
-    <details className="panel mb-6" open={running || undefined}>
+    <details className={`panel ${fixed ? 'mb-4' : 'mb-6'}`} open={running || undefined}>
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
         <b>Photos from live pages</b>
         <span className="sm">{running ? (run.phase === 'saving' ? 'Saving photos…' : 'Reading pages…') : `${count} live ${kinds === 'all' ? 'pages' : 'blogs'} with no photo`}</span>
@@ -45,10 +46,10 @@ export function LivePhotos({ options, initial }: { options: Option[]; initial: L
       <div className="mt-3 grid gap-3">
         <p className="sm m-0 max-w-[80ch]">Live deliverables with no photo in the hub (most came from the Sheets without their images) get the photos from their own live page: the featured image and the post’s own pictures, not the site’s header, footer or related posts. They’re saved in the client’s library, tagged Website, and the first is featured. Preview first: it reads the pages and saves nothing. Safe to run again.</p>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={client} onChange={(e) => setClient(e.target.value)} disabled={running || pending} aria-label="Client" className="w-auto">
+          {!fixed && <select value={client} onChange={(e) => setClient(e.target.value)} disabled={running || pending} aria-label="Client" className="w-auto">
             <option value="">Every client</option>
             {options.map((o) => <option key={o.id} value={o.id}>{o.name} ({kinds === 'all' ? o.all : o.blogs})</option>)}
-          </select>
+          </select>}
           <div className="seg">
             <button type="button" aria-pressed={kinds === 'blog'} onClick={() => setKinds('blog')} disabled={running || pending}>Blogs</button>
             <button type="button" aria-pressed={kinds === 'all'} onClick={() => setKinds('all')} disabled={running || pending}>All live pages</button>

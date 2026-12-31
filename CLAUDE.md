@@ -23,7 +23,7 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   (31 Dec 2026; `scripts/tasks-catch-up.ts`, matched by title, safe to run again). Preview without `--write`.
 - `pnpm images:from-live [--client=<slug>] [--kinds=blog|all] [--limit=N] [--write]`: photos for live deliverables with none in the hub, from their own live pages (`src/lib/liveImages.ts`: the featured/social image and the post's own photos, not related posts, author box or footer; photos on 3+ of a client's pages left out; WordPress full-size originals first; saved in the library tagged Website, `source_ref` = `site:<url>`, first one featured, History via `live site`). Preview without `--write`; safe to run again. The same run is a button for super admins on
   the Agency Hub's All clients page (**Photos from live pages**: client or every client, blogs or all live pages, Preview or
-  Add photos; `src/lib/liveImagesRun.ts` runs it in the hub's background, one at a time, `startLivePhotos` in
+  Add photos; also on each SEO client's Images tab, for that client only; `src/lib/liveImagesRun.ts` runs it in the hub's background, one at a time, `startLivePhotos` in
   `src/actions/library.ts`, logged in `audit_log`; a restart stops it and starting again carries on).
 - `pnpm library:import --client=<slug> | --clients-from-folders --from=s3://bucket/folder/ [--write]`: bulk import photos from another S3 bucket into image libraries (`src/lib/s3Import.ts`, keys in `LIBRARY_IMPORT_S3_*`; folders become tags; preview without `--write`; never twice, via `source_ref`).
 - `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload a skill from the command line (normally done in **Agency Hub → Claude skills**, `docs/ai-writer.md`).
