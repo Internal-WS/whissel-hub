@@ -50,7 +50,7 @@ export async function newStrategyRoundAction(clientId: string) {
 
 async function roundOf(id: string) {
   const r = isId(id) ? await db.query.strategyRounds.findFirst({ where: eq(strategyRounds.id, id), columns: { clientId: true } }) : undefined
-  return r ?? go('/seo/qa', 'err', 'That strategy version no longer exists.')
+  return r ?? go('/seo/work?show=qa', 'err', 'That strategy version no longer exists.')
 }
 
 export async function reviewStrategyAction(roundId: string, stepKey: string, fd: FormData) {

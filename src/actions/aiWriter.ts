@@ -24,7 +24,7 @@ const go = (path: string, key: 'ok' | 'err', msg: string): never => { revalidate
 const isId = (v: unknown): v is string => typeof v === 'string' && z.uuid().safeParse(v).success
 const back = (slug: string, m: string | null) => `/seo/clients/${encodeURIComponent(slug)}/plan${m ? `?m=${m.slice(0, 7)}` : ''}`
 // the Plan sheet (src/views/PlanSheet.tsx) sends its own address back, so people stay on it
-const safeBack = (fallback: string, from: unknown) => (typeof from === 'string' && /^\/seo\/(plan|clients\/[\w-]+\/[\w-]+)(\?[\w=&%.+-]*)?$/.test(from) ? from : fallback)
+const safeBack = (fallback: string, from: unknown) => (typeof from === 'string' && /^\/seo\/(plan|automations|work|clients\/[\w-]+\/[\w-]+)(\?[\w=&%.+-]*)?$/.test(from) ? from : fallback)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 // the planned keywords that can go to Ready to write (no article yet, Edit on them, a blog's intent chosen), moved there

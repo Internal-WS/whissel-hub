@@ -19,6 +19,8 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
 - `pnpm work:tidy [--client=<slug>] [--list] [--write]`: the one-time tidy for the cleaner deliverable flow, after migration 0028 (`src/jobs/workTidy.ts`: approved or scheduled pages with a live URL and Optimized ones → Published, scheduled GBP posts past their date → Published, Writing with no article → Ready to write or Planned; logged in `status_log` with via `tidy`). Preview without `--write`; show the preview before running it on the server.
 - `pnpm strategy:plan [--client=<slug>] [--list] [--write]`: puts approved strategies' content calendars into the plan, for
   strategies approved before the hub did it on approval (`src/lib/strategyPlan.ts`). Preview without `--write`.
+- `pnpm tasks:catch-up --user=<username> [--write]`: one-time catch-up of a super admin's task board to where the hub is
+  (31 Dec 2026; `scripts/tasks-catch-up.ts`, matched by title, safe to run again). Preview without `--write`.
 - `pnpm library:import --client=<slug> | --clients-from-folders --from=s3://bucket/folder/ [--write]`: bulk import photos from another S3 bucket into image libraries (`src/lib/s3Import.ts`, keys in `LIBRARY_IMPORT_S3_*`; folders become tags; preview without `--write`; never twice, via `source_ref`).
 - `pnpm ai:skills list|upload <folder> [--skill=<id>]`: upload a skill from the command line (normally done in **Agency Hub → Claude skills**, `docs/ai-writer.md`).
 - `pnpm data:export` / `pnpm data:import --from=<folder> [--write]`: move all the data to another database, ids kept (`docs/data-migration.md`).
@@ -59,7 +61,8 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   written, failed; flagged ones go back to Planned with `ai_note`). Marketing keeps "Start creating" by hand. Planning happens on the
   client page and the Plan page: each type tab (Blogs, Location pages…, `src/views/ClientTypeSheet.tsx` → `src/views/MonthSheet.tsx`) has
   a box per month (this month and the next three open, past months folded into a dropdown with a one-line summary),
-  search and status filter. People with Content calendar access also get an add row under this month and the ones
+  search and status filter; rows already signed off (past Planned, except ones the AI failed or flagged) are hidden unless
+  Show signed off (`?done=1`) or a filter is on. People with Content calendar access also get an add row under this month and the ones
   ahead (`addTopics`, Edit: keyword, working title, blog intent), "Move N to this
   month" on past months (`closeMonth`) and tick boxes to send planned keywords to Ready to write (`approveIds`, Sign off);
   keyword and blog intent are typed over in their row until writing starts (`saveKeyword`, `saveIntent`). The client
@@ -88,8 +91,15 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   Markdown tables by their headers (keyword bank, keyword-to-URL map, blog topics, content calendar; competitor, Business
   Profile, tracking, linking and redirect tables skipped) and dates the calendar from "Month 1 = January 2027".  Ones
   the client already has aren't listed. No Claude API use. **My work** (`src/app/seo/work`, every team member, each
-  part gated by page access): fixes on work they wrote, their drafts at Writing, Ready to write, QA steps they own,
-  keywords to review and flagged ones, publishing to do.
+  part gated by page access; it is also where SEO QA lives: the QA tile is the old Quality Assurance page, `QaQueue` in
+  `src/views/QaQueue.tsx`, with stage chips, client and month, Start session, others' items and fixes sent back;
+  `/seo/qa` forwards there and sessions exit there through `qaHome` in `src/lib/seo.ts`; marketing keeps `/marketing/qa`): fixes on work they wrote, their drafts at Writing, QA steps they own,
+  and planning: the Keywords to sign off tile shows clients still short of keywords next month (by type, with Plan →) and each client's Planned
+  keywords (this month, next, and flagged ones) with tick boxes, a blog's intent picker and Send ticked to Ready to write
+  (`approveIds`), which hands them to the AI queue on Automations (Ready to write and publishing live there). A count tile per part; the chosen one (`?show=`) opens every deliverable in it below,
+  a box per month grouped by client like the QA page (`ByMonth` in `src/components/QueueTable.tsx`; by default the first
+  tile with something in it). Super admins also get a Your open tasks tile with their task board, compact
+  (`MyTasks` in `src/views/Tasks.tsx`).
 - `src/lib/workflow.ts`: the only place a deliverable's status changes. SEO deliverables follow their workflow: tables
   `workflows`, `workflow_versions`, `workflow_steps`, `workflow_transitions` (migration 0015; a trigger keeps
   `content_items.step_id` in line with the status), read by `src/lib/flow.ts` (plain module). Super admins set who does each
@@ -122,6 +132,12 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   connector): Writing, library photos by tags, QA1, the AI check. Flagged (cannibalization) ones go back to Planned with
   `ai_note` on the client's type tab; failed ones stay Ready to write with the reason (Retry, or write by hand on Content writing). Each run's tokens and estimated cost are in `ai_runs`; the day's
   spend is capped by `AI_WRITER_DAILY_USD`.
+- **Automations** (`src/app/seo/automations`, in the SEO menu for Content writing or Publishing access): the AI queue,
+  with Content writing and Publishing as the tab's other two pages (`src/components/AutomationTabs.tsx`). The queue lists
+  every keyword handed to the AI (Ready to write; the Claude API writer or an agent through the connector): AI status
+  (queued, writing, written in the last 30 days, flagged, failed), when it was sent and by whom, how long it waited and
+  took, runs and cost from `ai_runs`, the error, and Retry / Write anyway / Take back (Content calendar: Sign off,
+  `src/actions/aiWriter.ts`); no writer status or spend line. Below it, publishing counts; publishing isn't done by the AI yet.
 - Content writing (`src/app/seo/writing`, `src/views/Writing.tsx`, page access `writing`): the month's SEO keywords that
   are Ready to write (while `AI_WRITER=on` only the ones the API writer couldn't write; keywords are reviewed on the Plan
   page, typed over in their row (`saveKeyword`, before writing starts) and moved back to planning in one go

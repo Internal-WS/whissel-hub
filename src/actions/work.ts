@@ -11,7 +11,7 @@ import { db } from '@/db'
 import { clients, contentItems, comments, tasks, strategySections, strategyRevisions, strategyComments, strategyBriefs } from '@/db/schema'
 import { requireAgency, requireSuperAdmin, requireAccess, can, homeFor, itemRights, itemPage, hubPage } from '@/lib/perm'
 import { cleanUrl, isMkt } from '@/lib/format'
-import { HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hasIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
+import { qaHome, HUB_BASE, HUB_KINDS, KIND_PATH, PLAN_OPEN, cleanIntent, hasIntent, hubOf, itemHref, normKw, parsePlanLines, personName, spreadDays, toPeriod, typesFor, type Hub } from '@/lib/seo'
 import { AiError, aiCheck, makeBrief } from '@/lib/aiReview'
 import { sanitizeDoc, storedArticle, type ImageScope } from '@/lib/article'
 import { WorkflowError, aiCheckSoon, flows, moveItem, startWriting, submitItem, reviewItem, marketingReview, clientDecision, undoLast, writersOf } from '@/lib/workflow'
@@ -192,7 +192,7 @@ async function afterReview(fd: FormData, id: string, hub: Hub, status: string, m
   const run = str(fd, 'run'), base = HUB_BASE[hub]
   if (!run) return done(await itemPath(id), msg)
   const next = await nextInQueue(status, hub, str(fd, 'c'), str(fd, 'm'), id)
-  if (!next) return done(`${base}/qa?stage=${run}${str(fd, 'c') ? `&c=${str(fd, 'c')}` : ''}${str(fd, 'm') ? `&m=${str(fd, 'm')}` : ''}`, `${msg}. That was the last one waiting.`)
+  if (!next) return done(qaHome(base, run, str(fd, 'c'), str(fd, 'm')), `${msg}. That was the last one waiting.`)
   return done(`${base}/items/${next}?${runQuery(fd)}`, msg)
 }
 

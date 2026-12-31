@@ -1,29 +1,36 @@
 import Link from 'next/link'
-import { and, count, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
-import { clients, contentImages, contentItems, statusLog } from '@/db/schema'
-import { requireAgency, can, itemRights } from '@/lib/perm'
-import { queue, team } from '@/lib/seoData'
+import { clients, contentImages, contentItems, statusLog, tasks } from '@/db/schema'
+import { requireAgency, can, itemRights, isSuperAdmin } from '@/lib/perm'
+import { queue, seoClients, team } from '@/lib/seoData'
 import { flows, writersOf } from '@/lib/workflow'
 import { flowOf, stepOf, ownsStep } from '@/lib/flow'
 import { docsAt } from '@/lib/docflow'
 import { missingForQa } from '@/lib/firstDraft'
 import { WRITER_KINDS } from '@/lib/aiWriter'
-import { writerOn } from '@/lib/writerEnv'
-import { FIXES, KIND_PATH, QA_STAGES, addMonths, cap, itemHref, itemName, monthLabel, personName, statusLabel, thisMonth, torontoDay, typeOne } from '@/lib/seo'
+import { FIXES, addMonths, cap, hasIntent, itemHref, itemName, monthLabel, personName, thisMonth, typeOne, typesFor } from '@/lib/seo'
 import { PageHead } from '@/components/PageHead'
-import { StatusPill } from '@/components/seo'
-import { KIND_LABEL } from '@/lib/format'
+import { ByMonth } from '@/components/QueueTable'
+import { QaQueue, type QaSP } from '@/views/QaQueue'
+import { ClientLogo } from '@/components/ClientLogo'
+import { IntentSelect } from '@/components/IntentSelect'
+import { approveIds } from '@/actions/aiWriter'
+import { MyTasks } from '@/views/Tasks'
 
 // My work: everything waiting on the signed-in person, across clients, each part shown only with the page access it needs:
 // fixes on work they wrote, their drafts still at Writing, keywords Ready to write, QA steps they own (deliverables,
-// strategies, monthly reports), keywords to review or flagged (Content calendar: Sign off) and publishing to do.
-export default async function MyWork() {
+// strategies, monthly reports), and planning (Content calendar: Sign off): clients still short of keywords next month, then the planned
+// keywords to tick and send to Ready to write (the AI queue on Automations), with a blog's search intent picked in the row.
+// Super admins also get their own task board (tasks are super admins only). A tile per part; the chosen one (?show=) opens
+// its list below, by default the first with something in it.
+export default async function MyWork({ searchParams }: { searchParams: Promise<{ show?: string } & QaSP> }) {
+  const sp = await searchParams
   const me = await requireAgency()
   const fl = await flows()
   const people = await team()
   const who = (id: string | null) => personName(people.find((p) => p.id === id)) || 'Someone'
-  const now = thisMonth(), today = torontoDay()
+  const now = thisMonth()
 
   // ── work they wrote that came back, and their drafts at Writing
   const writes = can(me, 'content', 'edit') || can(me, 'gbp', 'edit')
@@ -48,132 +55,138 @@ export default async function MyWork() {
   const photos = new Map((drafts.length ? await db.select({ itemId: contentImages.itemId, n: count() }).from(contentImages).where(inArray(contentImages.itemId, drafts.map((r) => r.id))).groupBy(contentImages.itemId) : []).map((x) => [x.itemId, x.n]))
   const needs = (r: (typeof drafts)[number]) => [...(photos.get(r.id) || r.kind === 'refresh' ? [] : ['a photo']), ...missingForQa(r)]
 
-  // ── Ready to write, per client and month (not the ones the Claude API writer has while it's on)
-  const api = writerOn()
-  const ready = can(me, 'writing') ? await db.select({ slug: clients.slug, client: clients.name, period: contentItems.period, n: count() })
-    .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), eq(contentItems.status, 'ready'), inArray(contentItems.kind, WRITER_KINDS), lte(contentItems.period, addMonths(now, 1)),
-      ...(api ? [eq(contentItems.aiStatus, 'failed')] : [])))
-    .groupBy(clients.slug, clients.name, contentItems.period).orderBy(contentItems.period, clients.name) : []
+  // the deliverables in some statuses that also meet a condition, as QA-page rows (active clients only)
+  const pick = async (statuses: string[], ...where: (SQL | undefined)[]) => {
+    const ids = new Set((await db.select({ id: contentItems.id }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+      .where(and(eq(clients.active, true), inArray(contentItems.status, statuses), ...where))).map((r) => r.id))
+    return ids.size ? (await queue(statuses)).filter((r) => ids.has(r.id)) : []
+  }
 
   // ── QA steps they own (QA: Sign off and one of the step's people), deliverables and strategies / monthly reports
-  const signs = can(me, 'qa', 'signoff')
-  const inQa = signs ? await queue(['peer_qa', 'internal_qa', 'final_qa']) : []
+  const seesQa = can(me, 'qa'), signs = can(me, 'qa', 'signoff')
+  const inQa = seesQa ? await queue(['peer_qa', 'internal_qa', 'final_qa']) : []
   const qaWriters = await writersOf(inQa.map((r) => r.id), fl)
-  const myQa = inQa.filter((r) => { const f = flowOf(fl, r), st = f && stepOf(f, r.status); return !!st && ownsStep(me, st, qaWriters.get(r.id) ?? null) })
+  const myQa = !signs ? [] : inQa.filter((r) => { const f = flowOf(fl, r), st = f && stepOf(f, r.status); return !!st && ownsStep(me, st, qaWriters.get(r.id) ?? null) })
   const myDocs = signs ? (await docsAt(['peer_qa', 'internal_qa', 'final_qa'])).filter((d) => {
     if (!can(me, d.subject === 'strategy' ? 'strategy' : 'reports')) return false
     const f = flowOf(fl, d), st = f && stepOf(f, d.status)
     return !!st && ownsStep(me, st, d.submittedBy)
   }) : []
 
-  // ── keywords to review and flagged ones (Content calendar: Sign off), this month and next
+  // ── keywords to review this month and next, and flagged ones from any month (Content calendar: Sign off)
   const approves = can(me, 'calendar', 'signoff')
-  const plan = approves ? await db.select({ period: contentItems.period, slug: clients.slug, client: clients.name, kind: contentItems.kind, flagged: sql<boolean>`${contentItems.aiStatus} = 'flagged'`.mapWith(Boolean), n: count() })
-    .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), eq(contentItems.status, 'planned'), inArray(contentItems.kind, WRITER_KINDS), inArray(contentItems.period, [now, addMonths(now, 1)]),
-      or(isNull(contentItems.content), eq(contentItems.content, ''))))
-    .groupBy(contentItems.period, clients.slug, clients.name, contentItems.kind, sql`${contentItems.aiStatus} = 'flagged'`).orderBy(clients.name) : []
-  const flagged = approves ? await db.select({ id: contentItems.id, kind: contentItems.kind, keyword: contentItems.keyword, title: contentItems.title, aiNote: contentItems.aiNote, client: clients.name, slug: clients.slug, period: contentItems.period })
-    .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), eq(contentItems.status, 'planned'), eq(contentItems.aiStatus, 'flagged'), inArray(contentItems.kind, WRITER_KINDS)))
-    .orderBy(contentItems.period).limit(50) : []
+  const review = approves ? await pick(['planned'], inArray(contentItems.kind, WRITER_KINDS),
+    or(and(inArray(contentItems.period, [now, addMonths(now, 1)]), or(isNull(contentItems.content), eq(contentItems.content, ''))), eq(contentItems.aiStatus, 'flagged'))) : []
+  const extra = new Map(review.length ? (await db.select({ id: contentItems.id, aiStatus: contentItems.aiStatus, aiNote: contentItems.aiNote, intent: contentItems.intent }).from(contentItems)
+    .where(inArray(contentItems.id, review.map((r) => r.id)))).map((r) => [r.id, r]) : [])
 
-  // ── publishing (Publishing: Edit): approved with no date, dated and due, scheduled past their date with no live URL
-  const publishes = can(me, 'publishing', 'edit')
-  const pub = publishes ? await queue(['approved', 'scheduled']) : []
-  const noDate = pub.filter((r) => r.status === 'approved' && !r.publishDate)
-  const due = pub.filter((r) => r.status === 'approved' && r.publishDate && r.publishDate <= today)
-  const late = pub.filter((r) => r.status === 'scheduled' && r.publishDate && r.publishDate < today && r.kind !== 'gbp' && !r.liveUrl)
+  // clients short of keywords next month, by type (GBP posts included), for the planning tile
+  const nextM = addMonths(now, 1)
+  const planClients = approves ? (await seoClients()).clients : []
+  const nextCounts = planClients.length ? await db.select({ clientId: contentItems.clientId, kind: contentItems.kind, n: count() }).from(contentItems)
+    .where(and(inArray(contentItems.clientId, planClients.map((c) => c.id)), eq(contentItems.period, nextM))).groupBy(contentItems.clientId, contentItems.kind) : []
+  const gaps = planClients.map((c) => ({
+    slug: c.slug, name: c.name, logoUrl: c.logoUrl, website: c.website,
+    short: typesFor(c, 'seo').map((t) => ({ ...t, n: nextCounts.find((x) => x.clientId === c.id && x.kind === t.kind)?.n ?? 0 })).filter((t) => t.target && t.n < t.target),
+  })).filter((g) => g.short.length)
 
-  const total = fixes.length + drafts.length + ready.reduce((n, r) => n + r.n, 0) + myQa.length + myDocs.length + plan.reduce((n, r) => n + r.n, 0) + noDate.length + due.length + late.length
-  const mq = (p: string | null) => (p && p !== now ? `m=${p.slice(0, 7)}` : '')
-  const qaCount = (status: string) => myQa.filter((r) => r.status === status).length + myDocs.filter((d) => d.status === status).length
+  const admin = isSuperAdmin(me)
+  const openTasks = admin ? (await db.select({ n: count() }).from(tasks).where(and(eq(tasks.assigneeId, me.id), ne(tasks.status, 'done'))))[0]?.n ?? 0 : 0
+  const nQa = myQa.length + myDocs.length
+  const total = fixes.length + drafts.length + nQa + review.length
+
+  // the count tiles: one per part the person can use, most urgent first; each opens its list below
+  const tiles: [string, string, number, string?][] = [
+    ...(writes ? [['fixes', 'Fixes needed', fixes.length, 'text-red'], ['drafts', 'Your drafts', drafts.length]] as [string, string, number, string?][] : []),
+    ...(seesQa ? [signs ? ['qa', 'QA for you', nQa] : ['qa', 'In QA', inQa.length]] as [string, string, number][] : []),
+    ...(approves ? [['review', 'Keywords to sign off', review.length]] as [string, string, number][] : []),
+    ...(admin ? [['tasks', 'Your open tasks', openTasks]] as [string, string, number][] : []),
+  ]
+
+  // what each tile opens below it: every deliverable, a box per month, grouped by client (like the QA page)
+  const draftIds = new Set(drafts.map((r) => r.id))
+  const draftRows = drafts.length ? (await queue(['drafting'])).filter((r) => draftIds.has(r.id)).map((r) => { const d = drafts.find((x) => x.id === r.id)!, need = needs(d); return { ...r, note: need.length ? `Needs ${need.join(', ')}` : 'Ready to send to QA1' } }) : []
+  const panels: Record<string, React.ReactNode> = {
+    fixes: fixes.length ? <><Hint>Work you wrote that QA or the client sent back. Open one to fix it.</Hint><ByMonth rows={fixes.map((r) => ({ ...r, note: sentBack.get(r.id) ? `Sent back by ${sentBack.get(r.id)}` : null }))} showStage run="" /></> : null,
+    drafts: draftRows.length ? <><Hint>Started and not sent to QA1 yet.</Hint><ByMonth rows={draftRows} showStage run="" /></> : null,
+    qa: <QaQueue me={me} sp={sp} />,
+    review: approves ? <>
+      <Hint action={<span className="flex gap-2"><Link href="/seo?view=planning" className="btn btn-sm">Planning →</Link><Link href="/seo/plan/strategy" className="btn btn-sm btn-ghost">Strategy checklist</Link></span>}>
+        Keywords come from the approved strategy as Planned. Tick the ones to write and send them to Ready to write: they go to the AI queue on Automations.
+      </Hint>
+      {gaps.length > 0 && <>
+        <h3 className="mb-1 text-[22px]">Still to plan <span className="pill">{gaps.length}</span></h3>
+        <p className="sm mb-3">Clients short of keywords in {monthLabel(addMonths(now, 1))}: add them from the strategy on the plan.</p>
+        <div className="panel mb-8 divide-y divide-line p-0">{gaps.map((g) => (
+          <div key={g.slug} className="flex flex-wrap items-center gap-3 px-5 py-3">
+            <ClientLogo client={{ name: g.name, logoUrl: g.logoUrl, website: g.website }} size={28} /><b>{g.name}</b>
+            <span className="flex flex-wrap gap-1.5">{g.short.map((t) => <span key={t.kind} className="pill">{t.label} {t.n}/{t.target}</span>)}</span>
+            <Link href={`/seo/plan?c=${g.slug}&t=${g.short[0].kind}&m=${addMonths(now, 1).slice(0, 7)}`} className="btn btn-sm ml-auto">Plan →</Link>
+          </div>
+        ))}</div>
+      </>}
+      <h3 className="mb-1 text-[22px]">To sign off <span className="pill">{review.length}</span></h3>
+      <p className="sm mb-3">This month and next, plus any the AI flagged. Blogs need their search intent before they can go.</p>
+      {review.length ? <div className="grid gap-4">{[...new Map(review.map((r) => [r.clientId, r])).values()].map((c) => {
+        const rows = review.filter((r) => r.clientId === c.clientId).sort((a, b) => (a.period ?? '').localeCompare(b.period ?? '') || a.kind.localeCompare(b.kind))
+        const form = `send-${c.clientId}`
+        return (
+          <section key={c.clientId} className="panel p-0">
+            <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
+              <ClientLogo client={{ name: c.clientName, logoUrl: c.logoUrl, website: c.website }} size={28} />
+              <b className="font-display text-[22px] font-normal">{c.clientName}</b><span className="pill">{rows.length}</span>
+              <Link href={`/seo/plan?c=${c.clientSlug}`} className="sm ml-auto text-orange-soft">Open the plan →</Link>
+              <form id={form} action={approveIds.bind(null, c.clientId, '/seo/work?show=review')}><button className="btn btn-primary btn-sm">Send ticked to Ready to write</button></form>
+            </div>
+            <div className="overflow-x-auto p-1.5"><table className="table">
+              <thead><tr><th className="w-8" /><th>Keyword</th><th>Type</th><th>Month</th><th>Intent</th></tr></thead>
+              <tbody>{rows.map((r) => { const x = extra.get(r.id), flagged = x?.aiStatus === 'flagged', needsIntent = hasIntent(r.kind) && !x?.intent
+                return (
+                  <tr key={r.id}>
+                    <td>{!flagged && <input type="checkbox" form={form} name="ids" value={r.id} aria-label={`Ready to write: ${itemName(r)}`} />}</td>
+                    <td className="max-w-md"><Link href={itemHref(r)} className="font-semibold no-underline hover:underline">{itemName(r)}</Link>
+                      {flagged && <p className="mt-1 mb-0 line-clamp-3 text-xs text-amber">Flagged by the AI{x?.aiNote ? `: ${x.aiNote}` : ''} Retry it on Automations, or change the keyword.</p>}</td>
+                    <td className="sm whitespace-nowrap">{cap(typeOne({ contentTypes: r.contentTypes }, r.kind))}</td>
+                    <td className="sm whitespace-nowrap">{monthLabel(r.period)}</td>
+                    <td>{hasIntent(r.kind) ? <IntentSelect id={r.id} value={x?.intent ?? null} label={itemName(r)} /> : <span className="sm">—</span>}{needsIntent && !flagged && <span className="sr-only">Needs a search intent</span>}</td>
+                  </tr>
+                ) })}</tbody>
+            </table></div>
+          </section>
+        ) })}</div> : <div className="panel text-center text-muted">Nothing waiting for sign-off this month or next.</div>}
+    </> : null,
+    tasks: admin ? <>
+      <Hint action={<span className="flex gap-2"><Link href="/seo/tasks?new=1" className="btn btn-sm">+ New task</Link><Link href="/seo/tasks" className="btn btn-sm btn-ghost">Task board →</Link></span>}>Only super admins see this.</Hint>
+      <MyTasks meId={me.id} />
+    </> : null,
+  }
+  // the open tile: the one asked for, else the first with something in it (tasks last)
+  const open = tiles.find(([id]) => id === sp.show)?.[0] ?? tiles.find(([id, , n]) => n && id !== 'tasks')?.[0] ?? (admin ? 'tasks' : tiles[0]?.[0])
+  const current = tiles.find(([id]) => id === open)
 
   return (
     <>
       <PageHead title="My work"><span className="sm">{total ? `${total} waiting on you` : 'Nothing waiting on you'}</span></PageHead>
-      {total === 0 && <div className="panel text-center text-muted">Nothing is waiting on you right now.</div>}
-      <div className="grid gap-6">
-        {fixes.length > 0 && (
-          <Section title="Fixes needed" n={fixes.length} tone="pill-red" hint="Work you wrote that QA or the client sent back">
-            {fixes.map((r) => (
-              <Row key={r.id} href={itemHref(r)} name={itemName(r)} meta={`${r.clientName} · ${cap(typeOne(r, r.kind))}`} action="Fix it →">
-                <StatusPill status={r.status} kind={r.kind} />{sentBack.get(r.id) && <span className="sm">sent back by {sentBack.get(r.id)}</span>}
-              </Row>
-            ))}
-          </Section>
-        )}
-        {drafts.length > 0 && (
-          <Section title="Your drafts at Writing" n={drafts.length} hint="Started and not sent to QA1 yet">
-            {drafts.map((r) => { const need = needs(r)
-              return (
-                <Row key={r.id} href={itemHref(r)} name={itemName(r)} meta={`${r.clientName} · ${cap(typeOne(r, r.kind))} · ${monthLabel(r.period)}`} action={need.length ? 'Finish it →' : 'Send it →'}>
-                  {need.length ? <span className="text-[13px] text-amber">Needs {need.join(', ')}</span> : <span className="sm">Ready to send to QA1</span>}
-                </Row>
-              ) })}
-          </Section>
-        )}
-        {ready.length > 0 && (
-          <Section title="Ready to write" n={ready.reduce((n, r) => n + r.n, 0)} hint={api ? 'Ones the Claude API writer couldn’t write' : 'Sent from the Plan page'}>
-            {ready.map((r) => (
-              <Row key={`${r.slug}-${r.period}`} href={`/seo/writing?${new URLSearchParams([['c', r.slug], ...(mq(r.period) ? [['m', r.period!.slice(0, 7)]] : [])])}`} name={r.client} meta={monthLabel(r.period)} action={`▶ Write (${r.n})`} />
-            ))}
-          </Section>
-        )}
-        {(myQa.length > 0 || myDocs.length > 0) && (
-          <Section title="QA for you" n={myQa.length + myDocs.length} hint="Steps you check">
-            {QA_STAGES.filter(([, , s]) => qaCount(s)).map(([k, label, s]) => (
-              <Row key={k} href={`/seo/qa?stage=${k}`} name={label} meta={`${myQa.filter((r) => r.status === s).length} deliverables${myDocs.some((d) => d.status === s) ? `, ${myDocs.filter((d) => d.status === s).map((d) => `${d.clientName} ${d.name.toLowerCase()}`).join(', ')}` : ''}`} action={`▶ Start (${qaCount(s)})`} />
-            ))}
-          </Section>
-        )}
-        {plan.length > 0 && (
-          <Section title="Keywords to review" n={plan.reduce((n, r) => n + r.n, 0)} hint="Planned keywords waiting for Ready to write">
-            {[...new Set(plan.map((r) => `${r.slug} ${r.kind}`))].map((key) => {
-              const mine = plan.filter((r) => `${r.slug} ${r.kind}` === key), [first] = mine
-              const by = (p: string) => mine.filter((r) => r.period === p && !r.flagged).reduce((n, r) => n + r.n, 0), fl = mine.filter((r) => r.flagged).reduce((n, r) => n + r.n, 0)
-              const meta = [[now, by(now)], [addMonths(now, 1), by(addMonths(now, 1))]].filter(([, n]) => n).map(([p, n]) => `${n} in ${monthLabel(p as string)}`).concat(fl ? [`${fl} flagged by Claude`] : []).join(', ')
-              return <Row key={key} href={`/seo/clients/${first.slug}/${KIND_PATH[first.kind]}`} name={`${first.client} · ${KIND_LABEL[first.kind] ?? first.kind}`} meta={meta} action="Open →" />
-            })}
-          </Section>
-        )}
-        {flagged.length > 0 && (
-          <Section title="Flagged by Claude" n={flagged.length} tone="pill-amber" hint="Back at Planned with Claude’s reason: change the keyword, or choose Write anyway">
-            {flagged.map((r) => (
-              <Row key={r.id} href={`/seo/clients/${r.slug}/${KIND_PATH[r.kind]}`} name={r.keyword || r.title || 'Untitled'} meta={`${r.client} · ${monthLabel(r.period)}`} action="Open →">
-                {r.aiNote && <span className="sm line-clamp-2 max-w-xl">{r.aiNote}</span>}
-              </Row>
-            ))}
-          </Section>
-        )}
-        {noDate.length + due.length + late.length > 0 && (
-          <Section title="Publishing" n={noDate.length + due.length + late.length} hint="Approved work to date, schedule or confirm live">
-            {noDate.length > 0 && <Row href="/seo/publishing" name="Needs a publish date" meta={`${noDate.length} approved`} action="Open →" />}
-            {due.length > 0 && <Row href="/seo/publishing" name="Dated and due" meta={`${due.length} approved with a date that’s come: schedule or publish them`} action="Open →" />}
-            {late.map((r) => <Row key={r.id} href={itemHref(r)} name={itemName(r)} meta={`${r.clientName} · scheduled for ${r.publishDate}, no live URL yet`} action="Add the live URL →"><span className="pill pill-blue">{statusLabel(r.status, r.kind)}</span></Row>)}
-          </Section>
-        )}
-      </div>
+      {tiles.length > 0 && (
+        <nav aria-label="What’s waiting" className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3">
+          {tiles.map(([id, label, n, tone]) => (
+            <Link key={id} href={`/seo/work?show=${id}`} scroll={false} aria-current={id === open ? 'page' : undefined}
+              className={`stat ${id === open ? 'ring-2 ring-orange' : n ? '' : 'opacity-50'}`}><span>{label}</span><b className={n ? tone ?? '' : ''}>{n}</b></Link>
+          ))}
+        </nav>
+      )}
+      {current && (
+        <section aria-label={current[1]}>
+          <h2 className="mb-3 text-[26px]">{current[1]} <span className={`pill ${current[3] === 'text-red' && current[2] ? 'pill-red' : ''}`}>{current[2]}</span></h2>
+          {panels[current[0]] ?? <div className="panel text-center text-muted">Nothing here right now.</div>}
+        </section>
+      )}
+      {!tiles.length && <div className="panel text-center text-muted">Nothing is waiting on you right now.</div>}
     </>
   )
 }
 
-function Section({ title, n, hint, tone, children }: { title: string; n: number; hint: string; tone?: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-1 text-[22px]">{title} <span className={`pill ${tone ?? ''}`}>{n}</span></h2>
-      <p className="sm mb-3">{hint}</p>
-      <div className="panel divide-y divide-line p-0">{children}</div>
-    </section>
-  )
-}
-
-function Row({ href, name, meta, action, children }: { href: string; name: string; meta: string; action: string; children?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 px-5 py-3">
-      <b>{name}</b><span className="sm">{meta}</span>{children}
-      <Link href={href} className="btn btn-sm ml-auto">{action}</Link>
-    </div>
-  )
+// the line under the open tile's title, with its page's button
+function Hint({ action, children }: { action?: React.ReactNode; children: React.ReactNode }) {
+  return <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="sm m-0">{children}</p>{action}</div>
 }

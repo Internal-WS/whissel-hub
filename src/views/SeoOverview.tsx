@@ -110,9 +110,9 @@ export async function SeoOverview() {
           <DeliveryBar live={live} sched={sched} review={review} draft={draft} target={target} />
         </Tracker>
 
-        <Tracker title="Quality Assurance" href="/seo/qa" big={qa.filter((r) => r.status !== 'qa_failed').length + docs.length} label="waiting for a check"
-          boxes={[['QA1', qa.filter((r) => r.status === 'peer_qa').length, '/seo/qa?stage=qa1'], ['QA2', qa.filter((r) => r.status === 'internal_qa').length, '/seo/qa?stage=qa2'],
-            ['Final QA', qa.filter((r) => r.status === 'final_qa').length, '/seo/qa?stage=final_qa'], ['Fixes needed', qa.filter((r) => r.status === 'qa_failed').length],
+        <Tracker title="Quality Assurance" href="/seo/work?show=qa" big={qa.filter((r) => r.status !== 'qa_failed').length + docs.length} label="waiting for a check"
+          boxes={[['QA1', qa.filter((r) => r.status === 'peer_qa').length, '/seo/work?show=qa&stage=qa1'], ['QA2', qa.filter((r) => r.status === 'internal_qa').length, '/seo/work?show=qa&stage=qa2'],
+            ['Final QA', qa.filter((r) => r.status === 'final_qa').length, '/seo/work?show=qa&stage=final_qa'], ['Fixes needed', qa.filter((r) => r.status === 'qa_failed').length],
             ['Strategies', docs.filter((d) => d.subject === 'strategy').length], ['Reports', docs.filter((d) => d.subject === 'report').length]]} />
 
         <Tracker title="Reports" href={`/seo/reports?m=${mParam(lastMonth)}`} big={rep.filter((r) => r?.sentAt).length} of={clients.length} label={`${monthLabel(lastMonth)} reports sent`}

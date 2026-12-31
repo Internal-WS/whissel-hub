@@ -3,9 +3,9 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { contentItems, type clients } from '@/db/schema'
 import { ITEM_COLS } from '@/lib/seoData'
-import { KIND_PATH, LIVE, NOT_STARTED, PLAN_OPEN, STATUSES, addMonths, dayOf, hasIntent, intentLabel, itemHref, itemName, monthLabel, planState, statusLabel, thisMonth, typesFor } from '@/lib/seo'
+import { LIVE, NOT_STARTED, PLAN_OPEN, STATUSES, addMonths, dayOf, hasIntent, intentLabel, itemHref, itemName, monthLabel, planState, statusLabel, thisMonth, typesFor } from '@/lib/seo'
 import { shortDay } from '@/lib/format'
-import { can, itemPage, itemRights, type Me } from '@/lib/perm'
+import { can, itemRights, type Me } from '@/lib/perm'
 import { WRITER_KINDS, dailyCap, spentToday, writerProblems } from '@/lib/aiWriter'
 import { writerOn } from '@/lib/writerEnv'
 import { addTopics, closeMonth } from '@/actions/plan'
@@ -21,13 +21,16 @@ import { IndexPill, StatusPill } from '@/components/seo'
 // the strategy are added on the client's "Choose from strategy" page (src/views/FromStrategy.tsx). Search and status filter.
 type Client = Pick<typeof clients.$inferSelect, 'id' | 'slug' | 'name' | 'contentTypes'>
 
-export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; client: Client; kind: string; here: string; sp: { q?: string; s?: string } }) {
+
+// marks which line of a row is the keyword
+const KW = <span className="mr-1 flex-none text-[11px] font-bold tracking-wide text-orange-soft">KW:</span>
+export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; client: Client; kind: string; here: string; sp: { q?: string; s?: string; done?: string } }) {
   const t = typesFor(client, 'seo').find((x) => x.kind === kind)!
   const plans = can(me, 'calendar', 'edit'), approves = can(me, 'calendar', 'signoff')
   const now = thisMonth(), gbp = kind === 'gbp', idx = !gbp, writer = WRITER_KINDS.includes(kind)
   const q = (sp.q ?? '').trim(), s = sp.s ?? '', fq = q.toLowerCase(), filtered = !!(q || s)
   // the list's own columns plus what planning needs (whether an article exists, not the article itself)
-  const all = await db.select({ ...ITEM_COLS, intent: contentItems.intent, aiStatus: contentItems.aiStatus, aiNote: contentItems.aiNote,
+  const all = await db.select({ ...ITEM_COLS, h1: contentItems.h1, intent: contentItems.intent, aiStatus: contentItems.aiStatus, aiNote: contentItems.aiNote,
     content: sql<string | null>`case when coalesce(btrim(${contentItems.content}), '') = '' then null else 'x' end` })
     .from(contentItems).where(and(eq(contentItems.clientId, client.id), eq(contentItems.kind, kind)))
   const rows = all.filter((i) => (!s || i.status === s) && (!fq || [i.keyword, i.title, i.body, i.liveUrl].join(' ').toLowerCase().includes(fq)))
@@ -38,6 +41,12 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
   if (!filtered) for (let k = 0; k <= 3; k++) set.add(addMonths(now, k))
   const ahead = [...set].filter((m) => m >= now).sort(), past = [...set].filter((m) => m < now).sort().reverse()
   const undated = rows.filter((r) => !r.period)
+  // signed off = sent on past Planned (Ready to write and beyond), hidden unless asked for or filtering; ones the AI
+  // couldn't write or flagged stay, since they need someone
+  const signedOff = (r: Row) => r.status !== 'planned' && !['failed', 'flagged'].includes(r.aiStatus ?? '')
+  const showDone = sp.done === '1' || filtered, hidden = showDone ? 0 : rows.filter(signedOff).length
+  const shows = (r: Row) => showDone || !signedOff(r)
+  const doneLink = `${here}${here.includes('?') ? '&' : '?'}done=1`
   const inMonth = (m: string) => rows.filter((r) => r.period === m).sort((a, b) => String(dayOf(a) ?? '9999').localeCompare(String(dayOf(b) ?? '9999')) || (a.slot ?? 0) - (b.slot ?? 0))
 
   const notStarted = (r: Row) => NOT_STARTED.includes(r.status) && !(r.content ?? '').trim() && r.aiStatus !== 'writing'
@@ -48,7 +57,6 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
   const waiting = rows.filter(tick).length
   const at = (r: Row) => [client.id, client.slug, r.period ?? now] as const
   const api = (approves || plans) && writerOn() && writer ? { spent: await spentToday(), missing: await writerProblems() } : null
-  const addNew = can(me, itemPage(kind), 'edit')
 
   const state = (r: Row) => {
     if (!PLAN_OPEN.includes(r.status) || !writer) return <StatusPill status={r.status} kind={r.kind} />
@@ -73,12 +81,16 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
   }
   const head = <tr><th className="w-8" /><th>{gbp ? 'Post' : 'Keyword / page'}</th>{hasIntent(kind) && <th>Intent</th>}<th>Date</th><th>Status</th>{idx && <th>Indexing</th>}<th /></tr>
   const liveOf = (r: Row) => (gbp ? r.linkedUrl : r.liveUrl) || null
+  // blogs past planning: the page title (H1, or the working title) on top and the keyword under it
+  const titled = (r: Row) => { const t = (r.h1 || r.title || '').trim(); return r.kind === 'blog' && !typing(r) && r.keyword && t && t !== r.keyword ? t : '' }
   const row = (r: Row) => (
     <tr key={r.id}>
       <td>{tick(r) && <input type="checkbox" form="send" name="ids" value={r.id} aria-label={`Ready to write: ${itemName(r)}`} />}</td>
       <td className="max-w-md break-words">
-        {!gbp && typing(r) ? <KeywordInput id={r.id} value={r.keyword || r.title || ''} /> : <Link href={itemHref(r)} className="font-semibold no-underline hover:underline">{itemName(r)}</Link>}
-        {gbp ? <div className="sm truncate">{r.body}</div> : r.title && r.title !== r.keyword ? <Link href={itemHref(r)} className="sm block truncate no-underline hover:underline">{r.title}</Link> : null}
+        {!gbp && typing(r) ? <div className="flex items-center gap-1.5">{KW}<div className="min-w-0 flex-1"><KeywordInput id={r.id} value={r.keyword || r.title || ''} /></div></div>
+          : titled(r) ? <><Link href={itemHref(r)} className="font-semibold no-underline hover:underline">{titled(r)}</Link><div className="sm truncate">{KW}{r.keyword}</div></>
+          : <>{!gbp && r.keyword && itemName(r) === r.keyword && KW}<Link href={itemHref(r)} className="font-semibold no-underline hover:underline">{itemName(r)}</Link></>}
+        {gbp || titled(r) ? gbp && <div className="sm truncate">{r.body}</div> : r.title && r.title !== r.keyword ? <Link href={itemHref(r)} className="sm block truncate no-underline hover:underline">{r.title}</Link> : null}
       </td>
       {hasIntent(kind) && <td>{typing(r) ? <IntentSelect id={r.id} value={r.intent} label={itemName(r)} /> : <span className="sm">{intentLabel(r.intent) ?? '—'}</span>}</td>}
       <td className="whitespace-nowrap text-muted">{dayOf(r) ? shortDay(dayOf(r)) : '—'}</td>
@@ -136,9 +148,9 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
           <select name="s" defaultValue={s} aria-label="Status" className="min-h-0 w-auto py-1.5 text-[13px]"><option value="">All statuses</option>{STATUSES.map((x) => <option key={x} value={x}>{statusLabel(x, kind)}</option>)}</select>
           <button className="btn btn-sm">Filter</button>
           {filtered && <Link href={here} className="text-[13px] text-orange-soft">Clear</Link>}
+          {!filtered && (sp.done === '1' ? <Link href={here} className="text-[13px] text-orange-soft">Hide signed off</Link> : hidden > 0 && <Link href={doneLink} className="text-[13px] text-orange-soft">Show signed off ({hidden})</Link>)}
         </form>
         {waiting > 0 && <button form="send" className="btn btn-primary btn-sm">Send ticked to Ready to write</button>}
-        {addNew && <Link href={`/seo/clients/${client.slug}/${KIND_PATH[kind]}/new`} className="btn btn-sm">+ Add {t.one ?? 'one'}</Link>}
       </div>
       {api && <p className={`mb-3 text-[13px] ${api.missing.length ? 'text-amber' : 'text-muted'}`}>{api.missing.length ? `The Claude API writer isn’t running on this server yet, so keywords Ready to write wait in the queue. Still needed: ${api.missing.join(', ')}.` : `Claude API writer today: about $${api.spent.toFixed(2)} of $${dailyCap()}.`}</p>}
       {filtered && <p className="sm mb-3">{rows.length} of {all.length} match.</p>}
@@ -150,7 +162,7 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
           return (
             <section key={m} className={`panel p-0 ${m === now ? 'ring-1 ring-orange/50' : ''}`}>
               <header className="flex flex-wrap items-center gap-3 px-5 py-3.5">{summary(m, list)}</header>
-              {table(list, m) || <p className="sm m-0 border-t border-line px-5 py-3">Nothing planned yet.</p>}
+              {table(list.filter(shows), m) || <p className="sm m-0 border-t border-line px-5 py-3">{list.length ? 'All signed off.' : 'Nothing planned yet.'}</p>}
             </section>
           )
         })}
@@ -164,7 +176,7 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
                 {unfinished > 0 && <span className="pill pill-amber">{unfinished} unfinished</span>}
                 {plans && unfinished > 0 && <button form={`move-${m}`} name="move" value="all" className="btn btn-sm btn-ghost ml-auto">Move {unfinished} to {monthLabel(now)}</button>}
               </summary>
-              {table(list) || <p className="sm m-0 border-t border-line px-5 py-3">Nothing planned.</p>}
+              {table(list.filter(shows)) || <p className="sm m-0 border-t border-line px-5 py-3">{list.length ? 'All signed off.' : 'Nothing planned.'}</p>}
             </details>
           )
         })}
@@ -174,7 +186,7 @@ export async function MonthSheet({ me, client, kind, here, sp }: { me: Me; clien
               <span aria-hidden className="text-muted transition-transform group-open:rotate-90">▸</span>
               <b className="font-display text-[22px] font-normal">No month</b><span className="pill">{undated.length}</span>
             </summary>
-            {table(undated)}
+            {table(undated.filter(shows)) || <p className="sm m-0 border-t border-line px-5 py-3">All signed off.</p>}
           </details>
         )}
       </div>

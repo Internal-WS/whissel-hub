@@ -38,35 +38,53 @@ export async function TaskBoard({ base, sp }: { base: string; sp: { who?: string
           item={item ? { id: item.id, name: itemName(item), href: itemHref(item) } : null}
           t={{ assigneeId: who === 'mine' ? me.id : !['all', 'none'].includes(who) ? who : '', clientId: item?.clientId ?? client?.id ?? '' }} /></div>
       </details>
-      <div className="board">
-        {COLS.map(([k, l], n) => {
-          const col = list.filter((t) => t.status === k).sort((a, b) => k === 'done' ? String(b.doneAt ?? b.updatedAt).localeCompare(String(a.doneAt ?? a.updatedAt)) : (a.due || '9999').localeCompare(b.due || '9999'))
-          const shown = k === 'done' ? col.slice(0, 15) : col
-          return (
-            <section key={k} className="col" aria-label={l}>
-              <div className="mb-3 flex items-center justify-between px-1"><b className="text-[13px] font-semibold text-muted">{l}</b><span className="pill">{col.length}</span></div>
-              {shown.map((t) => { const p = pmap.get(t.assigneeId ?? ''), c = cmap.get(t.clientId ?? ''), it = items.find((x) => x.id === t.itemId), prev = COLS[n - 1], next = COLS[n + 1]
-                return (
-                  <article key={t.id} className="tcard">
-                    <div className="flex items-start justify-between gap-2"><Link href={`${base}/${t.id}`} className="font-semibold no-underline hover:underline">{t.title}</Link>{c && <span className="pill flex-none">{c.name}</span>}</div>
-                    {it && <Link href={itemHref(it)} className="text-xs text-orange-soft no-underline">{itemName(it)}</Link>}
-                    {t.notes && <p className="text-[13px] text-muted">{t.notes.length > 110 ? t.notes.slice(0, 110) + '…' : t.notes}</p>}
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="flex items-center gap-1.5">{p ? <><span className="grid size-5 place-items-center rounded-full bg-orange-bg text-[10px] font-bold text-orange-soft">{personName(p)[0]?.toUpperCase()}</span>{personName(p)}</> : <span className="text-muted">Unassigned</span>}</span>
-                      <DueChip due={t.due} status={t.status} />
-                      <span className="ml-auto flex gap-1">
-                        {prev && <form action={moveTask.bind(null, t.id, prev[0], here)}><Submit className="btn btn-sm btn-ghost min-h-7 px-2">←<span className="sr-only">Move to {prev[1]}</span></Submit></form>}
-                        {next && <form action={moveTask.bind(null, t.id, next[0], here)}><Submit className="btn btn-sm btn-ghost min-h-7 px-2">→<span className="sr-only">Move to {next[1]}</span></Submit></form>}
-                      </span>
-                    </div>
-                  </article>
-                ) })}
-              {!shown.length && <p className="sm px-1 py-4">{k === 'done' ? 'Finished tasks land here.' : 'Nothing here.'}</p>}
-              {col.length > shown.length && <p className="sm px-1">Showing the latest {shown.length} of {col.length}.</p>}
-            </section>
-          )
-        })}
-      </div>
+      <Columns list={list} items={items} pmap={pmap} cmap={cmap} base={base} here={here} />
     </>
   )
+}
+
+type Task = typeof tasks.$inferSelect
+type Item = { id: string; kind: string; slot: number | null; period: string | null; keyword: string | null; title: string | null }
+
+// the three columns (the task board, and compact at the bottom of My work: no notes, the first 6 open and the last 5 done)
+function Columns({ list, items, pmap, cmap, base, here, compact }: { compact?: boolean; list: Task[]; items: Item[]; pmap: Map<string, Awaited<ReturnType<typeof team>>[number]>; cmap: Map<string, { name: string }>; base: string; here: string }) {
+  return (
+    <div className="board">
+      {COLS.map(([k, l], n) => {
+        const col = list.filter((t) => t.status === k).sort((a, b) => k === 'done' ? String(b.doneAt ?? b.updatedAt).localeCompare(String(a.doneAt ?? a.updatedAt)) : (a.due || '9999').localeCompare(b.due || '9999'))
+        const shown = k === 'done' ? col.slice(0, compact ? 5 : 15) : compact ? col.slice(0, 6) : col
+        return (
+          <section key={k} className="col" aria-label={l}>
+            <div className="mb-3 flex items-center justify-between px-1"><b className="text-[13px] font-semibold text-muted">{l}</b><span className="pill">{col.length}</span></div>
+            {shown.map((t) => { const p = pmap.get(t.assigneeId ?? ''), c = cmap.get(t.clientId ?? ''), it = items.find((x) => x.id === t.itemId), prev = COLS[n - 1], next = COLS[n + 1]
+              return (
+                <article key={t.id} className="tcard">
+                  <div className="flex items-start justify-between gap-2"><Link href={`${base}/${t.id}`} className="font-semibold no-underline hover:underline">{t.title}</Link>{c && <span className="pill flex-none">{c.name}</span>}</div>
+                  {it && <Link href={itemHref(it)} className="text-xs text-orange-soft no-underline">{itemName(it)}</Link>}
+                  {t.notes && !compact && <p className="text-[13px] text-muted">{t.notes.length > 110 ? t.notes.slice(0, 110) + '…' : t.notes}</p>}
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="flex items-center gap-1.5">{p ? <><span className="grid size-5 place-items-center rounded-full bg-orange-bg text-[10px] font-bold text-orange-soft">{personName(p)[0]?.toUpperCase()}</span>{personName(p)}</> : <span className="text-muted">Unassigned</span>}</span>
+                    <DueChip due={t.due} status={t.status} />
+                    <span className="ml-auto flex gap-1">
+                      {prev && <form action={moveTask.bind(null, t.id, prev[0], here)}><Submit className="btn btn-sm btn-ghost min-h-7 px-2">←<span className="sr-only">Move to {prev[1]}</span></Submit></form>}
+                      {next && <form action={moveTask.bind(null, t.id, next[0], here)}><Submit className="btn btn-sm btn-ghost min-h-7 px-2">→<span className="sr-only">Move to {next[1]}</span></Submit></form>}
+                    </span>
+                  </div>
+                </article>
+              ) })}
+            {!shown.length && <p className="sm px-1 py-4">{k === 'done' ? 'Finished tasks land here.' : 'Nothing here.'}</p>}
+            {col.length > shown.length && (compact ? <Link href={base} className="sm block px-1 text-orange-soft no-underline hover:underline">{col.length - shown.length} more on the task board →</Link> : <p className="sm px-1">Showing the latest {shown.length} of {col.length}.</p>)}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+// My work's task board: a super admin's own open tasks and the latest done, moved from there (super admins only)
+export async function MyTasks({ meId }: { meId: string }) {
+  const [people, cl, list] = await Promise.all([team(), db.select({ id: clients.id, name: clients.name }).from(clients), db.select().from(tasks).where(eq(tasks.assigneeId, meId)).orderBy(asc(tasks.createdAt))])
+  const itemIds = [...new Set(list.map((t) => t.itemId).filter(Boolean))] as string[]
+  const items = itemIds.length ? await db.select({ id: contentItems.id, kind: contentItems.kind, slot: contentItems.slot, period: contentItems.period, keyword: contentItems.keyword, title: contentItems.title }).from(contentItems).where(inArray(contentItems.id, itemIds)) : []
+  return <Columns list={list} items={items} pmap={new Map(people.map((p) => [p.id, p]))} cmap={new Map(cl.map((c) => [c.id, c]))} base="/seo/tasks" here="/seo/work" compact />
 }

@@ -5,7 +5,7 @@ import { requirePage, itemPage } from '@/lib/perm'
 import { MonthSheet } from '@/views/MonthSheet'
 
 // a client's SEO type tab (Blogs, Location pages…): the same month view as the Plan page (src/views/MonthSheet.tsx)
-export async function ClientTypeSheet({ slug, type, sp }: { slug: string; type: string; sp: { q?: string; s?: string } }) {
+export async function ClientTypeSheet({ slug, type, sp }: { slug: string; type: string; sp: { q?: string; s?: string; done?: string } }) {
   const kind = PATH_KIND[type]
   if (!kind) notFound()
   const me = await requirePage(itemPage(kind))

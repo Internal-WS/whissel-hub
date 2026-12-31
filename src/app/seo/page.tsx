@@ -80,7 +80,7 @@ export default async function SeoDashboard({ searchParams }: { searchParams: Pro
             const target = sum('target'), live = sum('live'), sched = sum('sched'), review = sum('review'), draft = sum('draft')
             const st = (s: string) => mine.filter((i) => i.status === s).length
             const href = `/seo/clients/${c.slug}`
-            const qaHref = (stage: string) => `/seo/qa?stage=${stage}&c=${c.slug}&m=${mParam(m)}`
+            const qaHref = (stage: string) => `/seo/work?show=qa&stage=${stage}&c=${c.slug}&m=${mParam(m)}`
             const pills: [string, number, string, string?][] = [['Not started', Math.max(0, target - live - sched - review - draft), 'bg-panel-2'], ['Draft', draft, 's-draft'], ['QA1', st('peer_qa'), 's-review', qaHref('qa1')], ['QA2', st('internal_qa'), 's-review', qaHref('qa2')], ['Final QA', st('final_qa'), 's-review', qaHref('final_qa')], ['Client', st('client_review'), 's-review'], ['Scheduled', sched, 's-sched'], ['Live', live, 's-live']]
             return (
               <article key={c.id} className="panel relative flex flex-col gap-4 hover:ring-1 hover:ring-orange">

@@ -131,7 +131,7 @@ export const canMove = (r: ReturnType<typeof itemRights>, to: string) => (PUBLIS
 export function hubLinks(me: Person) {
   const first = (...pairs: [boolean, string][]) => pairs.find(([ok]) => ok)?.[1] ?? null
   return {
-    seo: first([can(me, 'clients'), '/seo'], [can(me, 'qa'), '/seo/qa'], [can(me, 'publishing'), '/seo/publishing']),
+    seo: first([can(me, 'clients'), '/seo'], [can(me, 'qa'), '/seo/work?show=qa'], [can(me, 'publishing'), '/seo/publishing']),
     marketing: first([can(me, 'marketing'), '/marketing']),
     agency: first([can(me, 'clients'), '/agency'], [can(me, 'analytics'), '/agency/analytics'], [can(me, 'onboarding'), '/agency/onboarding']),
   }

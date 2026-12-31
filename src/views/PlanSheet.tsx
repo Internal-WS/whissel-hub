@@ -14,7 +14,7 @@ import { PlanBoard } from '@/views/PlanBoard'
 
 // Plan (SEO header): pick a client, a tab per deliverable type, and the same month view as the client's type tabs
 // (src/views/MonthSheet.tsx). Content calendar: Edit or Sign off.
-export async function PlanSheet({ sp }: { sp: { c?: string; t?: string; q?: string; s?: string; m?: string; open?: string; by?: string } }) {
+export async function PlanSheet({ sp }: { sp: { c?: string; t?: string; q?: string; s?: string; m?: string; open?: string; by?: string; done?: string } }) {
   const me = await requirePage('calendar')
   if (!can(me, 'calendar', 'edit') && !can(me, 'calendar', 'signoff')) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
   const list = (await db.select({ id: clients.id, name: clients.name, slug: clients.slug, contentTypes: clients.contentTypes })

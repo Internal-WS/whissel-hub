@@ -9,7 +9,7 @@ import { queue } from '@/lib/seoData'
 import { canUndo, flows, writersOf } from '@/lib/workflow'
 import { flowOf, flowChoices, stepOf, follow, submitTo, ownsStep, ownerText, writerOf, workStatuses } from '@/lib/flow'
 import { shortDay, longDay, shortUrl } from '@/lib/format'
-import { HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, INDEX_LABEL, LIVE, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
+import { qaHome, HUB_BASE, KIND_PATH, PLAN_OPEN, MQA, MQA_NAME, MKT_STEPS, SUBMIT_FROM, INDEX_LABEL, LIVE, hubOf, mktStep, movesFor, qaStage, statusLabel, itemName, monthLabel, typeLabel, typeOne, when, words, pageKeyOf, personName, toPeriod } from '@/lib/seo'
 import { StatusPill, IndexPill, Stepper, Serp, Ext } from '@/components/seo'
 import { History, type HistoryEntry } from '@/components/History'
 import { MarketingView } from '@/components/MarketingView'
@@ -87,7 +87,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
     if (at >= 0) runBar = (
       <div className="panel mb-4 flex flex-wrap items-center justify-between gap-3 border-orange py-3">
         <div><b>{mk ? MQA : stageName(run)} session</b> <span className="sm">· {at + 1} of {q.length} waiting for you</span></div>
-        <div className="flex gap-2">{next && next.id !== id && <Link href={`${base}/items/${next.id}?${keep}`} className="btn btn-sm">Skip for now →</Link>}<Link href={`${base}/qa?stage=${run}${sp.c ? `&c=${sp.c}` : ''}${sp.m ? `&m=${sp.m}` : ''}`} className="btn btn-sm btn-ghost">Exit</Link></div>
+        <div className="flex gap-2">{next && next.id !== id && <Link href={`${base}/items/${next.id}?${keep}`} className="btn btn-sm">Skip for now →</Link>}<Link href={qaHome(base, run, sp.c, sp.m)} className="btn btn-sm btn-ghost">Exit</Link></div>
       </div>
     )
   }

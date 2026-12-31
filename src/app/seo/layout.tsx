@@ -9,9 +9,8 @@ export default async function SeoLayout({ children }: { children: React.ReactNod
     { href: '/seo/work', label: 'My work' },
     // planning starts from the Dashboard's Planning toggle; Plan stays in the menu only for planners without the Dashboard
     !can(me, 'clients') && (can(me, 'calendar', 'edit') || can(me, 'calendar', 'signoff')) && { href: '/seo/plan', label: 'Plan' },
-    can(me, 'writing') && { href: '/seo/writing', label: 'Content writing' },
-    can(me, 'qa') && { href: '/seo/qa', label: 'Quality Assurance' },
-    can(me, 'publishing') && { href: '/seo/publishing', label: 'Publishing' },
+    // Automations: the AI queue, with Content writing (by hand) and Publishing as its other two pages
+    (can(me, 'writing') || can(me, 'publishing')) && { href: '/seo/automations', label: 'Automations', match: ['/seo/automations', '/seo/writing', '/seo/publishing'] },
     can(me, 'reports') && { href: '/seo/reports', label: 'Reports' },
     isSuperAdmin(me) && { href: '/seo/tasks', label: 'Tasks' },
   ]

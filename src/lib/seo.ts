@@ -13,6 +13,13 @@ export const MQA_NAME = 'Diego', MQA = `${MQA_NAME} - QA`
 export type Hub = 'seo' | 'marketing'
 export const HUB_BASE: Record<Hub, string> = { seo: '/seo', marketing: '/marketing' }
 export const HUB_KINDS: Record<Hub, string[]> = { seo: SEO_KINDS, marketing: MKT_KINDS }
+// where a QA session goes back to: SEO QA lives on My work's QA tile, marketing keeps its own QA page
+export const qaHome = (base: string, stage: string, c?: string | null, m?: string | null) => {
+  const p = new URLSearchParams(base === '/seo' ? { show: 'qa', stage } : { stage })
+  if (c) p.set('c', c)
+  if (m) p.set('m', m)
+  return `${base === '/seo' ? '/seo/work' : `${base}/qa`}?${p}`
+}
 export const hubOf = (kind: string): Hub => (isMkt(kind) ? 'marketing' : 'seo')
 export const itemHref = (i: { id: string; kind: string }) => `${HUB_BASE[hubOf(i.kind)]}/items/${i.id}`
 

@@ -18,6 +18,7 @@
     "library:import": "tsx scripts/library-import.ts",
     "work:tidy": "tsx scripts/work-tidy.ts",
     "strategy:plan": "tsx scripts/strategy-plan.ts",
+    "tasks:catch-up": "tsx scripts/tasks-catch-up.ts",
     "data:export": "tsx scripts/data-migration.ts export",
     "data:import": "tsx scripts/data-migration.ts import",
     "jobs:nightly": "tsx src/jobs/nightly.ts",

@@ -16,7 +16,7 @@ Tailwind CSS 4 · Tiptap (article editor) · file storage on disk or S3 · Sentr
 | Database tables | `src/db/schema.ts` (migrations in `drizzle/`) |
 | Agency Hub: All clients, Analytics, Pipeline, Onboarding, Users | `src/app/agency` |
 | Client account: Overview, Onboarding, Settings, Connections, Portal access | `src/app/agency/clients/[slug]` |
-| SEO Hub: Clients, Quality Assurance, Publishing, Tasks | `src/app/seo` |
+| SEO Hub: Dashboard, My work (with QA), Content writing, Publishing, Reports, Tasks | `src/app/seo` |
 | SEO client pages: Overview, Analytics, Deliverables (calendar and a list per type), Plan, Strategy | `src/app/seo/clients/[slug]` |
 | A deliverable: the article, edit form, files, QA checklist, comments, tasks, history, undo | `src/views/ItemPage.tsx` |
 | Article editor (Tiptap): headings, bold, italic, links, lists, quotes, tables, images with position, size and alt text | `src/components/ArticleEditor.tsx`, `src/lib/articleSchema.ts` |
