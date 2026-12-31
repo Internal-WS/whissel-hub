@@ -5,8 +5,8 @@
 // attach them, the first as featured. Used by `pnpm images:from-live` (scripts/images-from-live.ts).
 // Pages and photos are fetched with src/lib/remoteImage.ts (https only, private addresses refused, size and time limits).
 // Plain module (no server-only): the script runs outside Next.js.
-import { and, eq, isNull, max } from 'drizzle-orm'
-import { contentImages, libraryImages, libraryImageTags } from '../db/schema'
+import { and, eq, inArray, isNull, max, notExists, sql } from 'drizzle-orm'
+import { clients, contentImages, contentItems, libraryImages, libraryImageTags } from '../db/schema'
 import { logEvent } from './events'
 import type { Db } from './files'
 import { ImageError, cleanFileName, libraryTagId, saveLibraryFile, sha256 } from './library'
@@ -22,7 +22,7 @@ export function articleRegion(html: string): string | null {
   const art = arts.sort((a, b) => b.length - a.length)[0]
   let region = art && art.length > 800 ? art : null
   if (!region) {
-    const at = html.search(/class\s*=\s*["'][^"']*\b(elementor-widget-theme-post-content|entry-content|post-content|blog-content|article-content|article-body|post-body|single-content|blog-post-content|rich-text)\b/i)
+    const at = html.search(/class\s*=\s*["'][^"']*\b(elementor-widget-theme-post-content|entry-content|post-content|blog-content|article-content|article-body|post-body|single-content|blog-post-content|rich-text|w-richtext)\b/i)
     if (at >= 0) region = html.slice(at, at + 150_000)
   }
   if (!region) region = /<main\b[\s\S]*?<\/main>/i.exec(html)?.[0] ?? null
@@ -81,3 +81,71 @@ export async function attachInOrder(db: Db, itemId: string, picks: { id: string;
 }
 
 export const websiteTag = (db: Db, clientId: string) => libraryTagId(db, clientId, 'Website')
+
+// ── the whole fill, shared by the command and the hub's button (Agency Hub → Photos from live pages)
+export type FillOptions = { clientId?: string | null; slug?: string | null; kinds?: string[]; limit?: number; most?: number; common?: number; write: boolean; by: string | null }
+export type FillClient = { clientId: string; name: string; pages: number; withPhotos: number; photos: number; unread: number; siteWide: number; attached: number; examples: string[]; why: string[] }
+export type FillProgress = { phase: 'reading' | 'saving' | 'done'; total: number; read: number; unread: number; saved: number; attached: number; photoErrors: number; clients: FillClient[] }
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+// the live deliverables with no photo at all (an https live URL; GBP posts never)
+export async function liveWithoutPhotos(db: Db, o: Pick<FillOptions, 'clientId' | 'slug' | 'kinds' | 'limit'>) {
+  const kinds = o.kinds?.length ? o.kinds : ['blog']
+  return db.select({ id: contentItems.id, clientId: contentItems.clientId, client: clients.name, url: contentItems.liveUrl })
+    .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+    .where(and(eq(clients.active, true), o.clientId ? eq(clients.id, o.clientId) : undefined, o.slug ? eq(clients.slug, o.slug) : undefined,
+      kinds.includes('all') ? sql`${contentItems.kind} <> 'gbp'` : inArray(contentItems.kind, kinds),
+      sql`${contentItems.liveUrl} ~* '^https?://'`,
+      notExists(db.select({ x: sql`1` }).from(contentImages).where(eq(contentImages.itemId, contentItems.id)))))
+    .orderBy(clients.name, contentItems.period)
+    .limit(o.limit || 100_000)
+}
+
+// reads every page first, leaves out photos on `common` or more of a client's pages, then (write) saves and attaches;
+// `tick` is called as it goes with the progress so far
+export async function fillFromLive(db: Db, o: FillOptions, tick: (p: FillProgress) => void = () => {}): Promise<FillProgress> {
+  const most = Math.min(10, Math.max(1, o.most ?? 4)), common = Math.max(2, o.common ?? 3)
+  const items = await liveWithoutPhotos(db, o)
+  const p: FillProgress = { phase: 'reading', total: items.length, read: 0, unread: 0, saved: 0, attached: 0, photoErrors: 0, clients: [] }
+  tick(p)
+  const found = new Map<string, SiteImage[]>(), failed = new Map<string, string>()
+  for (const it of items) {
+    try { found.set(it.id, await scanArticle(it.url!.replace(/^http:/i, 'https:'), most + 3)) } catch (e) { failed.set(it.id, e instanceof Error ? e.message : String(e)); p.unread++ }
+    p.read++
+    tick(p)
+    await pause(250)
+  }
+  const seenOn = new Map<string, number>()
+  for (const it of items) for (const img of found.get(it.id) ?? []) seenOn.set(`${it.clientId} ${img.url}`, (seenOn.get(`${it.clientId} ${img.url}`) ?? 0) + 1)
+  const picks = new Map(items.map((it) => [it.id, (found.get(it.id) ?? []).filter((img) => (seenOn.get(`${it.clientId} ${img.url}`) ?? 0) < common).slice(0, most)]))
+  for (const [clientId, name] of new Map(items.map((i) => [i.clientId, i.client]))) {
+    const mine = items.filter((i) => i.clientId === clientId), withPhotos = mine.filter((i) => picks.get(i.id)!.length)
+    p.clients.push({
+      clientId, name, pages: mine.length, withPhotos: withPhotos.length, photos: withPhotos.reduce((n, i) => n + picks.get(i.id)!.length, 0),
+      unread: mine.filter((i) => failed.has(i.id)).length, siteWide: [...seenOn.entries()].filter(([k, v]) => k.startsWith(`${clientId} `) && v >= common).length, attached: 0,
+      examples: withPhotos.slice(0, 2).map((i) => `${i.url} → ${picks.get(i.id)!.map((x) => x.url.split('/').pop()).join(', ')}`),
+      why: [...new Set(mine.map((i) => failed.get(i.id)).filter((w): w is string => !!w))].slice(0, 2),
+    })
+  }
+  if (o.write) {
+    p.phase = 'saving'
+    tick(p)
+    for (const c of p.clients) {
+      const todo = items.filter((i) => i.clientId === c.clientId && picks.get(i.id)!.length)
+      if (!todo.length) continue
+      const tag = await websiteTag(db, c.clientId)
+      for (const it of todo) {
+        const ids: { id: string; alt: string | null; name: string | null }[] = []
+        for (const img of picks.get(it.id)!) {
+          try { ids.push({ id: await siteImageId(db, c.clientId, img, o.by, tag), alt: img.alt, name: img.url.split('/').pop() ?? null }) } catch { p.photoErrors++ }
+          await pause(150)
+        }
+        if (ids.length) { const n = await attachInOrder(db, it.id, ids, o.by); c.attached += n; p.attached += n; p.saved++ }
+        tick(p)
+      }
+    }
+  }
+  p.phase = 'done'
+  tick(p)
+  return p
+}

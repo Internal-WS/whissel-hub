@@ -10,6 +10,10 @@ import { PageHead } from '@/components/PageHead'
 import { Stat } from '@/components/Stat'
 import { TierPill } from '@/components/Pills'
 import { RowLink } from '@/components/Buttons'
+import { LivePhotos } from '@/components/library/LivePhotos'
+import { liveRun } from '@/lib/liveImagesRun'
+import { sql } from 'drizzle-orm'
+import { contentImages, contentItems } from '@/db/schema'
 
 const FILTERS = [['', 'All clients'], ['seo', 'SEO'], ['marketing', 'Marketing'], ['both', 'Both']] as const
 
@@ -23,6 +27,12 @@ export default async function AllClients({ searchParams }: { searchParams: Promi
   const list = rows.filter((r) => match(r, s))
   const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((a, r) => a + f(r), 0)
   const gaps = rows.filter((r) => r.gaps.length).length
+  // Photos from live pages: per client, live deliverables with no photo (blogs, and every type but GBP posts)
+  const live = await db.select({ id: clients.id, name: clients.name,
+    blogs: sql<number>`count(*) filter (where ${contentItems.kind} = 'blog')::int`, all: sql<number>`count(*)::int` })
+    .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
+    .where(sql`${clients.active} and ${contentItems.kind} <> 'gbp' and ${contentItems.liveUrl} ~* '^https?://' and not exists (select 1 from ${contentImages} where ${contentImages.itemId} = ${contentItems.id})`)
+    .groupBy(clients.id, clients.name).orderBy(clients.name)
   return (
     <>
       <PageHead title="All clients" note={hidden ? <Link href="/agency/onboarding" className="-mt-3 mb-4 inline-block text-[13px] text-muted no-underline hover:text-orange-soft">{hidden} client{hidden === 1 ? ' is' : 's are'} onboarding and hidden here · see Onboarding →</Link> : null}>
@@ -33,6 +43,7 @@ export default async function AllClients({ searchParams }: { searchParams: Promi
         <Stat label="SEO clients" value={rows.filter((r) => r.seo.length).length} note={`${sum((r) => r.seoOpen)} deliverables in progress`} />
         <Stat label="Marketing clients" value={rows.filter((r) => r.mkt.length).length} note={`${sum((r) => r.mktOpen)} creative in progress`} />
       </div>
+      {live.length > 0 && <LivePhotos options={live} initial={liveRun()} />}
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <nav className="chips" aria-label="Filter">
           {FILTERS.map(([k, l]) => <Link key={k} href={k ? `/agency?s=${k}` : '/agency'} aria-current={s === k ? 'page' : undefined}>{l}<b>{rows.filter((r) => match(r, k)).length}</b></Link>)}

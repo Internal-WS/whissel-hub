@@ -12,6 +12,8 @@ import { ImageError, libraryTagId, libraryUrl, saveLibraryFile } from '@/lib/lib
 import { logEvent } from '@/lib/events'
 import { archiveLibraryImage, attachLibraryImages, promoteFeatured } from '@/lib/imageMatch'
 import { driveRun, folderIdOf, startDriveImport } from '@/lib/driveImport'
+import { liveRun, startLiveRun } from '@/lib/liveImagesRun'
+import { audit } from '@/lib/audit'
 
 const tagId = (clientId: string, name: string) => libraryTagId(db, clientId, name)
 
@@ -229,4 +231,25 @@ export async function importFromDrive(clientId: string, link: string) {
 export async function driveImportStatus(clientId: string) {
   await requireSuperAdmin()
   return driveRun(clientId)
+}
+
+// Agency Hub → "Photos from live pages" (super admins): live deliverables with no photo get the photos from their own live
+// page, in the background (src/lib/liveImagesRun.ts); a preview first reads the pages and saves nothing
+export async function startLivePhotos(clientId: string, kinds: 'blog' | 'all', write: boolean) {
+  const me = await requireSuperAdmin()
+  let scope = 'every client'
+  if (clientId) {
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId), columns: { name: true } })
+    if (!c) return fail('That client no longer exists.')
+    scope = c.name
+  }
+  const kindList = kinds === 'all' ? ['all'] : ['blog']
+  if (!startLiveRun({ clientId: clientId || null, scope: `${scope}, ${kinds === 'all' ? 'all live pages' : 'live blogs'}`, kinds: kindList, write: !!write, by: me.id, byName: me.name || me.username }))
+    return fail('A run is already going. Wait for it to finish.')
+  await audit(me, write ? 'live_photos.start' : 'live_photos.preview', null, { client: scope, kinds })
+  return { ok: true as const }
+}
+export async function livePhotosStatus() {
+  await requireSuperAdmin()
+  return liveRun()
 }
