@@ -306,7 +306,7 @@ export function markdownToDoc(md: string | null | undefined): ArticleDoc | null 
       const rows: string[] = []
       while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++])
       const cells = (r: string) => r.trim().replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim())
-      const sep = (r: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(r)
+      const sep = (r: string) => /^\s*\|?\s*(?::-+:?|-+:|-{2,})\s*(\|\s*(?::-+:?|-+:|-{2,})\s*)*\|?\s*$/.test(r)
       const head = rows.length > 1 && sep(rows[1]) ? cells(rows[0]) : null, body = rows.slice(head ? 2 : 0).filter((r) => !sep(r))
       const row = (cs: string[], type: string): ArticleNode => ({ type: 'tableRow', content: cs.map((c) => ({ type, content: [para(c)] })) })
       const all = [...(head ? [row(head, 'tableHeader')] : []), ...body.map((r) => row(cells(r), 'tableCell'))]

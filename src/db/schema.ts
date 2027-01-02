@@ -711,7 +711,7 @@ export const leads = pgTable('leads', {
 
 // ───────────────────────────────────────────── stored files (images and attachments). The bytes live in file storage
 // (the server's disk under UPLOADS_DIR, or S3: src/lib/storage.ts) at storage_key; this table is the database's record of them.
-export type FilePurpose = 'library' | 'library_preview' | 'attachment' | 'doc_image'
+export type FilePurpose = 'library' | 'library_preview' | 'attachment' | 'doc_image' | 'logo'
 export const files = pgTable('files', {
   id: uuid('id').primaryKey().defaultRandom(),
   storageKey: text('storage_key').notNull().unique(), // e.g. library/<clientId>/<uuid>.webp, the same on disk and in S3

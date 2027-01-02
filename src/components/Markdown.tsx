@@ -52,7 +52,7 @@ export function Markdown({ text, className = 'article' }: { text: string | null 
       const rows: string[] = []
       while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++])
       const cells = (r: string) => r.trim().replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim())
-      const sep = (r: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(r)
+      const sep = (r: string) => /^\s*\|?\s*(?::-+:?|-+:|-{2,})\s*(\|\s*(?::-+:?|-+:|-{2,})\s*)*\|?\s*$/.test(r)
       const head = rows.length > 1 && sep(rows[1]) ? cells(rows[0]) : null, body = rows.slice(head ? 2 : 0).filter((r) => !sep(r))
       out.push(<div key={k} className="overflow-x-auto"><table>
         {head && <thead><tr>{head.map((c, n) => <th key={n}>{inline(c, `${k}h${n}`)}</th>)}</tr></thead>}

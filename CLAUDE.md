@@ -50,6 +50,9 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   Super admins can import a Google Drive folder's photos on the Images tab (`src/lib/driveImport.ts`: in the background,
   tagged with their subfolder names, HEIC as Google's JPEG copy, each remembered in `library_images.source_ref`,
   migration 0026, so never imported twice). Needs the Google sign-in's Drive read-only access (`pnpm google:token`).
+- Client logos: uploaded on the client's Agency Hub Settings (`uploadLogo` / `removeLogo`), `src/lib/logo.ts` (checked by
+  their bytes, no SVG, 256px WebP under `logos/<clientId>/`, `files.purpose` = `logo`), served by `src/app/media/logo`
+  to the team and that client's logins only; `clients.logo_url` holds `/media/logo/…` (or a pasted https address).
 - Files: `src/lib/storage.ts` (one API for disk or S3, `STORAGE_DRIVER`; the same keys either way: `library/…`, `images/<item>/…` for Docs images, `files/<client>/…` for attachments), `src/lib/files.ts` (every stored file gets a `files` row; types checked by their bytes), `src/lib/serveFile.ts` (serving: nosniff, sandbox CSP, signed S3 links). Attachments on deliverables: `src/components/ItemFiles.tsx`, `src/actions/files.ts`, downloads through `src/app/files/[id]`.
 - Articles: `src/lib/article.ts` (cleaning editor JSON, Markdown ↔ Tiptap JSON, the H1 and heading helpers), `src/lib/articleSchema.ts` (the editor's schema), `src/components/ArticleEditor.tsx`, and `src/components/Article.tsx`, the one renderer for the team, QA and the portal.
 - Sign-in: `src/auth.ts` (Credentials + JWT; bumping `users.session_version` signs someone out everywhere), `src/lib/password.ts` (scrypt), `src/lib/login.ts` (lockout and throttling). People: `src/app/agency/users`, `src/lib/accounts.ts`, `scripts/users.ts`; changes are logged in `audit_log` (`src/lib/audit.ts`).
@@ -93,7 +96,10 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   a failure there never blocks the approval (Sentry gets it). The team still ticks them to send them to Ready to write. Actions in `src/actions/plan.ts`
   and `src/actions/aiWriter.ts`. Marketing's type tabs are still `src/views/TypeList.tsx`. `src/lib/strategyKeywords.ts` (plain module) reads the strategy's
   Markdown tables by their headers (keyword bank, keyword-to-URL map, blog topics, content calendar; competitor, Business
-  Profile, tracking, linking and redirect tables skipped) and dates the calendar from "Month 1 = January 2027".  Ones
+  Profile, tracking, linking and redirect tables skipped) and dates the calendar from "Month 1 = January 2027" (without one, Month 1 is the strategy's own month), also
+  from a roadmap's Priority cell ("1 (Month 1)"), and reads tables copied from Google Docs (empty header row, `:-:`).
+  Keywords whose type the client doesn't use ("B2B page", "Core page") get a type picker on Choose from strategy;
+  approval only plans keywords with a month and a type the client uses.  Ones
   the client already has aren't listed. No Claude API use. **My work** (`src/app/seo/work`, every team member, each
   part gated by page access; it is also where SEO QA lives: the QA tile is the old Quality Assurance page, `QaQueue` in
   `src/views/QaQueue.tsx`, with stage chips, client and month, Start session, others' items and fixes sent back;

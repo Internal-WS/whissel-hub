@@ -82,8 +82,9 @@ export function monthOf(cell: string, start: string | null, fallback: string): s
     const from = start ?? fallback, fy = Number(from.slice(0, 4)), fm = Number(from.slice(5, 7)) - 1
     return period(mi >= fm ? fy : fy + 1, mi)
   }
-  const nth = t.match(/month\s*(\d{1,2})/)
-  if (nth && start) return period(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1 + Number(nth[1]) - 1)
+  // "Month 3", "1 (Month 1)", "Month 4+": counted from the calendar's start, or the strategy's own month when it has none
+  const nth = t.match(/month\s*(\d{1,2})/), from = start ?? fallback
+  if (nth) return period(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1 + Number(nth[1]) - 1)
   return null
 }
 
@@ -106,14 +107,16 @@ export function strategyKeywords(sections: Section[], asOf: string): StrategyKey
     let heading = ''
     for (let i = 0; i < lines.length; i++) {
       if (/^#{1,6}\s/.test(lines[i])) { heading = lines[i].toLowerCase(); continue }
-      if (!/^\s*\|/.test(lines[i]) || !/^\s*\|\s*:?-{2,}/.test(lines[i + 1] ?? '')) continue
+      if (!/^\s*\|/.test(lines[i]) || !/^\s*\|\s*(?::-+:?|-+:|-{2,})/.test(lines[i + 1] ?? '')) continue
+      // tables copied from Google Docs have an empty header row and their real headings as the first row under it
+      if (cells(lines[i]).every((h) => !h) && /^\s*\|/.test(lines[i + 2] ?? '')) { lines.splice(i, 3, lines[i + 2], lines[i + 1]) }
       const head = cells(lines[i]).map((h) => h.toLowerCase())
       const col = (re: RegExp) => head.findIndex((h) => re.test(h))
       const kc = col(KEYWORD_COL)
       if (kc < 0 || head.some((h) => /competitor|reason removed|gmb placement|local rel/.test(h))) { i++; continue }
       const c = {
         title: col(/blog title|page title|^title$|working title|title \/ url|content piece/),
-        path: col(/url slug|^url$|target url|assigned url|target page$|blog post target|collection url|title \/ url|content piece/),
+        path: col(/url slug|^url$|target url|new url|page url|assigned url|target page$|blog post target|collection url|title \/ url|content piece/),
         type: col(/^type$|page type|content type|post type/),
         intent: col(/^intent$|funnel|stage/),
         volume: col(/^vol|volume/),
@@ -139,7 +142,8 @@ export function strategyKeywords(sections: Section[], asOf: string): StrategyKey
           volume: c.volume >= 0 && !none(r[c.volume]) ? num(r[c.volume]) : null,
           kd: c.kd >= 0 && !none(r[c.kd]) ? num(r[c.kd]) : null,
           priority: c.priority >= 0 && !none(r[c.priority]) ? r[c.priority] : null,
-          month: c.month >= 0 ? monthOf(r[c.month] ?? '', start, asOf) : null,
+          // a Month column, or a priority cell that names one ("1 (Month 1)", as in a build roadmap)
+          month: c.month >= 0 ? monthOf(r[c.month] ?? '', start, asOf) : c.priority >= 0 && /month\s*\d/i.test(r[c.priority] ?? '') ? monthOf(r[c.priority], start, asOf) : null,
           sources: [s.title],
         }
         const had = out.get(key)

@@ -77,7 +77,8 @@ export async function addFromStrategy(clientId: string, month: string, from: str
   for (const key of picks) {
     const k = bank.get(key)
     if (!k || used.has(key)) { had++; continue }
-    const kind = k.kind ?? ''
+    // the type picked on the page (for keywords the strategy gives no type the client uses), else the strategy's own
+    const chosen = String(fd.get(`type_${key}`) ?? ''), kind = kinds.includes(chosen) ? chosen : k.kind ?? ''
     if (!kinds.includes(kind)) { noType++; continue }
     used.add(key)
     const refresh = k.live ? flowChoices(all, kind).find((f) => f.key === 'refresh') : undefined
@@ -88,12 +89,12 @@ export async function addFromStrategy(clientId: string, month: string, from: str
       ...(refresh ? { workflowId: refresh.id, workflowVersion: refresh.version } : {}),
     })
   }
-  if (!rows.length) go(to, 'err', noType ? 'Nothing to add: the strategy gives those keywords a type this client doesn’t use.' : 'Nothing to add: the client already has those keywords.')
+  if (!rows.length) go(to, 'err', noType ? 'Nothing to add: choose a type for those keywords first.' : 'Nothing to add: the client already has those keywords.')
   await db.transaction(async (tx) => {
     const added = await tx.insert(contentItems).values(rows).returning({ id: contentItems.id })
     await logEvents(tx, added.map((r) => ({ itemId: r.id, type: 'created', byUser: me.id, note: 'From the strategy' })))
   })
-  const skipped = [had && `${plural(had, 'was', 'were')} already planned`, noType && `${noType} had a type this client doesn’t use`].filter(Boolean).join(', ')
+  const skipped = [had && `${plural(had, 'was', 'were')} already planned`, noType && `${noType} had no type chosen`].filter(Boolean).join(', ')
   go(to, 'ok', `${plural(rows.length, 'keyword')} added${m ? ` to ${monthLabel(m)}` : ''}.${skipped ? ` ${skipped}.` : ''}`)
 }
 

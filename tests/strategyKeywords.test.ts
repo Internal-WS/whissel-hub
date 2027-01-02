@@ -91,3 +91,37 @@ describe('strategy keywords', () => {
     assert.equal(intentOf(''), null)
   })
 })
+
+// a strategy copied from Google Docs (SOVA's layout): empty header rows, ":-:" separators, months in a roadmap's Priority
+describe('Google Docs tables', () => {
+  const map = { title: 'Phase 9: Keyword Research & Keyword-to-URL Map', body: `## **B2B URLs**
+
+|  |  |  |  |
+| :-: | :-: | :-: | :-: |
+| Target URL | Type | Primary Keyword | Vol |
+| /pages/wholesale (live) | B2B Page | wholesale candles canada | 90 |
+| /pages/toronto-soy-candles | Location Page | corporate gifts toronto | 40 |
+` }
+  const roadmap = { title: 'Phase 10: New Money Pages & Priority Build Roadmap', body: `|  |  |  |
+| :-: | :-: | :-: |
+| Priority | New URL | Primary Keyword |
+| 1 (Month 1) | /pages/custom-branded-candles | branded candles |
+| 5 (Month 3) | /pages/toronto-soy-candles | corporate gifts toronto |
+| 9 (Month 4+) | /blogs/news/how-to-fix-candle-tunneling | how to fix candle tunneling |
+` }
+  const ks = strategyKeywords([map, roadmap], '2027-01-01')
+  const by = (kw: string) => ks.find((k) => k.keyword === kw)!
+
+  test('reads the real headings from the first row', () => {
+    assert.equal(ks.length, 4)
+    assert.equal(by('wholesale candles canada').live, true)
+    assert.equal(by('corporate gifts toronto').kind, 'location')
+    assert.equal(by('wholesale candles canada').kind, null) // "B2B Page": the team picks the type
+  })
+  test('months from the Priority cell, Month 1 being the strategy’s own month', () => {
+    assert.equal(by('branded candles').month, '2027-01-01')
+    assert.equal(by('corporate gifts toronto').month, '2027-03-01')
+    assert.equal(by('how to fix candle tunneling').month, '2027-04-01')
+    assert.equal(by('how to fix candle tunneling').kind, 'blog')
+  })
+})

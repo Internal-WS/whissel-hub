@@ -12,6 +12,8 @@ import { KIND_LABEL, cleanUrl, isMkt, today } from '@/lib/format'
 import { ONBOARD_TEMPLATE } from '@/lib/onboarding'
 import { cleanEmail, cleanUsername, emailProblem, usernameFromEmail, usernameProblem, usernameTaken } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
+import { isUploadedLogo, saveLogo } from '@/lib/logo'
+import { ImageError } from '@/lib/library'
 import { hashPassword } from '@/lib/password'
 import { passwordProblem } from '@/lib/loginRules'
 
@@ -50,12 +52,13 @@ export async function saveAccount(id: string, fd: FormData) {
   const slug = await slugOf(id), name = String(fd.get('name') || '').trim(), logo = String(fd.get('logo') || '').trim()
   if (!name) fail(`${base(slug)}/settings`, 'Give the client a name.')
   if (logo && !/^https:\/\/\S+$/.test(logo)) fail(`${base(slug)}/settings`, 'The logo needs to be an https:// image address.')
-  const was = await db.query.clients.findFirst({ where: eq(clients.id, id), columns: { state: true, privateTo: true } })
+  const was = await db.query.clients.findFirst({ where: eq(clients.id, id), columns: { state: true, privateTo: true, logoUrl: true } })
   if (!was) fail('/agency', 'That client wasn’t found.')
   const raw = String(fd.get('state') || 'active'), state = (['active', 'paused', 'lost'] as const).find((s) => s === raw) ?? 'active'
   const test = fd.get('test') === 'on', privateTo = test ? (was!.privateTo ?? me.id) : null
   await db.update(clients).set({
-    name, website: cleanUrl(String(fd.get('website') || '')), logoUrl: logo || null, active: state === 'active', state, privateTo,
+    // a blank address keeps an uploaded logo (the field only shows web addresses); Remove logo takes it off
+    name, website: cleanUrl(String(fd.get('website') || '')), logoUrl: logo || (isUploadedLogo(was!.logoUrl) ? was!.logoUrl : null), active: state === 'active', state, privateTo,
     ...(state !== was!.state ? { stateChangedAt: new Date() } : {}),
   }).where(eq(clients.id, id))
   if (state !== was!.state) {
@@ -66,6 +69,27 @@ export async function saveAccount(id: string, fd: FormData) {
   }
   if (!!was!.privateTo !== test) await audit(me, 'client.test', null, { client: slug, private: test })
   done(`${base(slug)}/settings`, state === 'active' ? 'Account saved' : `Client ${state}: off the main pages, and the AI stops writing for them`)
+}
+
+// a logo file from the person's computer, shrunk and stored by the hub (src/lib/logo.ts)
+export async function uploadLogo(id: string, fd: FormData) {
+  const me = await requireSuperAdmin()
+  const slug = await slugOf(id), back = `${base(slug)}/settings`
+  if (!slug) fail('/agency', 'That client wasn’t found.')
+  const f = fd.get('logoFile')
+  if (!(f instanceof File) || !f.size) fail(back, 'Choose a logo image first.')
+  let url: string
+  try { url = await saveLogo(db, id, Buffer.from(await (f as File).arrayBuffer()), { uploadedBy: me.id, originalName: (f as File).name.slice(0, 200) }) }
+  catch (e) { if (e instanceof ImageError) fail(back, `Couldn’t use that logo: ${e.message}.`); throw e }
+  await db.update(clients).set({ logoUrl: url! }).where(eq(clients.id, id))
+  done(back, 'Logo uploaded')
+}
+
+export async function removeLogo(id: string) {
+  await requireSuperAdmin()
+  const slug = await slugOf(id)
+  await db.update(clients).set({ logoUrl: null }).where(eq(clients.id, id))
+  done(`${base(slug)}/settings`, 'Logo removed: their website’s icon shows instead')
 }
 
 export async function saveSettings(id: string, fd: FormData) {
