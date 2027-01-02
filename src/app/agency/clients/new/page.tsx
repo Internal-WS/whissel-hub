@@ -28,6 +28,7 @@ export default async function NewClient({ searchParams }: { searchParams: Promis
           <label>Web address name<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={slug} placeholder="northside-physio" /><span className="sm font-normal">Lowercase letters, numbers and dashes. Used in links.</span></label>
         </div>
         <TypesFields value={types} />
+        <label className="flex items-start gap-3 font-normal"><input type="checkbox" name="test" className="mt-1" /><span><b className="font-semibold">Test client: only I can see it</b><br /><span className="sm">Hidden from everyone else, and skips onboarding. Untick it later in Settings to show it to the team.</span></span></label>
         <div className="flex gap-2.5"><Submit>Add client</Submit><Link className="btn" href={deal ? '/agency/onboarding' : '/agency'}>Cancel</Link></div>
         {!deal && <p className="sm m-0">New clients start in onboarding, so they stay off the dashboards until they’re set up.</p>}
       </form>

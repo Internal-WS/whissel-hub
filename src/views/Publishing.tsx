@@ -11,6 +11,7 @@ import { AutoSubmit, Submit } from '@/components/Buttons'
 import { Ext } from '@/components/seo'
 import { setPublishDate, spreadAction } from '@/actions/work'
 import { requirePage, can, hubPage } from '@/lib/perm'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 // SEO: approved → dated → scheduled → published (saving the live URL, or on its date: the nightly job). Marketing: approved →
 // scheduled to launch → live
@@ -25,7 +26,7 @@ export async function PublishingView({ hub, sp }: { hub: Hub; sp: { k?: string; 
     queue(['approved', 'scheduled'], hub),
     db.select({ id: contentItems.id, kind: contentItems.kind, slot: contentItems.slot, period: contentItems.period, keyword: contentItems.keyword, title: contentItems.title, liveUrl: contentItems.liveUrl, publishedAt: contentItems.publishedAt, clientName: clients.name })
       .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-      .where(and(inArray(contentItems.status, ['published', 'optimized']), inArray(contentItems.kind, KINDS))).orderBy(desc(contentItems.publishedAt)).limit(12),
+      .where(and(inArray(contentItems.status, ['published', 'optimized']), inArray(contentItems.kind, KINDS), notHidden(contentItems.clientId, await hiddenIds()))).orderBy(desc(contentItems.publishedAt)).limit(12),
   ])
   const pool = ready.filter((i) => (!kf || i.kind === kf) && (!sp.c || i.clientSlug === sp.c))
   const back = `${base}${kf || sp.c ? `?${new URLSearchParams({ ...(kf ? { k: kf } : {}), ...(sp.c ? { c: sp.c } : {}) })}` : ''}`

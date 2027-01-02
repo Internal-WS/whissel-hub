@@ -287,7 +287,9 @@ const apiReason = (e: InstanceType<typeof Anthropic.APIError>) => {
 async function claim(): Promise<Item | null> {
   const next = db.select({ id: contentItems.id }).from(contentItems)
     .where(and(inArray(contentItems.status, WRITER_FROM), or(isNull(contentItems.aiStatus), eq(contentItems.aiStatus, 'queued')), inArray(contentItems.kind, WRITER_KINDS),
-      or(isNull(contentItems.content), eq(contentItems.content, ''))))
+      or(isNull(contentItems.content), eq(contentItems.content, '')),
+      // paused or lost clients' keywords wait in the queue untouched until the client is active again
+      sql`exists (select 1 from ${clients} where ${clients.id} = ${contentItems.clientId} and ${clients.active})`))
     .orderBy(asc(contentItems.approvedAt)).limit(1).for('update', { skipLocked: true })
   const [it] = await db.update(contentItems).set({ aiStatus: 'writing' }).where(sql`${contentItems.id} = (${next})`).returning()
   return it ?? null
@@ -305,7 +307,7 @@ export async function writeNext(): Promise<string> {
   const [run] = await db.insert(aiRuns).values({ itemId: it.id, clientId: it.clientId, byUser: it.approvedBy }).returning({ id: aiRuns.id })
   let outcome: 'written' | 'flagged' | 'failed' = 'failed', note: string | null = null, status: string | null = 'failed'
   try {
-    if (!c?.active) throw new Stop('The client is archived.')
+    if (!c?.active) throw new Stop('The client is paused or lost.')
     const me = await approver(it)
     const r = await writeOne(it, me, c, tally)
     outcome = r.outcome; note = r.note; status = 'written'

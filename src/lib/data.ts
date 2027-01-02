@@ -4,6 +4,7 @@ import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, pipelineDeals, clientMembers, contentItems, analyticsDaily, adMetricsDaily } from '@/db/schema'
 import { isMkt } from './format'
+import { hiddenIds, notHidden } from './hidden'
 
 const IN_PROGRESS = ['planned', 'ready', 'drafting', 'qa_failed', 'changes_requested', 'peer_qa', 'internal_qa', 'final_qa', 'client_review']
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -13,7 +14,7 @@ export type ClientRow = Awaited<ReturnType<typeof clientOverview>>[number]
 // every active client with its services, setup gaps, logins, ads running and pipeline tier
 export async function clientOverview({ includeOnboarding = false } = {}) {
   const [list, deals, members, open, ads] = await Promise.all([
-    db.select().from(clients).where(eq(clients.active, true)).orderBy(clients.name),
+    db.select().from(clients).where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()))).orderBy(clients.name),
     db.select({ clientId: pipelineDeals.clientId, tier: pipelineDeals.tier, stage: pipelineDeals.stage, id: pipelineDeals.id }).from(pipelineDeals),
     db.select({ clientId: clientMembers.clientId, n: sql<number>`count(*)::int` }).from(clientMembers).groupBy(clientMembers.clientId),
     db.select({ clientId: contentItems.clientId, kind: contentItems.kind, n: sql<number>`count(*)::int` }).from(contentItems).where(inArray(contentItems.status, IN_PROGRESS)).groupBy(contentItems.clientId, contentItems.kind),

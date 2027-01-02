@@ -19,8 +19,9 @@ export default async function Settings({ params }: { params: Promise<{ slug: str
           <label>Business name<input name="name" required maxLength={120} defaultValue={client.name} /></label>
           <label>Website<input name="website" inputMode="url" defaultValue={client.website ?? ''} /></label>
           <label>Logo image address<input name="logo" inputMode="url" defaultValue={client.logoUrl?.startsWith('https://') ? client.logoUrl : ''} placeholder="https://…/logo.png" /><span className="sm font-normal">Blank uses their website’s icon.</span></label>
-          <label>Status<select name="active" defaultValue={client.active ? '1' : '0'}><option value="1">Active</option><option value="0">Not active</option></select><span className="sm font-normal">Not active hides the client from the hub: the client lists, dashboards, QA, publishing, reports, the nightly pull and their portal. Nothing is deleted.</span></label>
+          <label>Status<select name="state" defaultValue={client.state}><option value="active">Active</option><option value="paused">Paused</option><option value="lost">Lost</option></select><span className="sm font-normal">Paused or lost: off the main pages (dashboards, QA, publishing, the writing queue, the nightly pull), and the AI stops writing for them. Their pages still open from Paused and lost clients. Nothing is deleted.{client.state !== 'active' && client.stateChangedAt ? ` ${client.state === 'paused' ? 'Paused' : 'Lost'} since ${client.stateChangedAt.toLocaleDateString('en-CA', { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric' })}.` : ''}</span></label>
         </div>
+        {check('test', !!client.privateTo, 'Test client: only I can see it', 'Left out of every list, queue, dashboard and page for everyone else, the connector included. Untick to show it to the team.')}
         <div><Submit>Save account</Submit></div>
       </form>
       <form action={saveSettings.bind(null, client.id)} className="panel grid gap-5">

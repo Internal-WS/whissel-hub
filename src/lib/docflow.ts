@@ -9,6 +9,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, qaChecklists, seoReports, strategyRounds, strategySections, workflowLog, REPORT_NOTES, type ReportNotes, type StrategySnapshot } from '@/db/schema'
 import { can, type Me } from './perm'
+import { hiddenIds, notHidden } from './hidden'
 import { WorkflowError, flows } from './workflow'
 import { flowOf, follow, liveFlows, ownsStep, stepOf, submitTo, type Flow } from './flow'
 import { mParam, monthLabel, thisMonth } from './seo'
@@ -248,12 +249,12 @@ export async function reviewDoc(me: Me, subject: Subject, id: string, stepKey: s
 
 // strategies and reports at these statuses (the QA queue), with what the queue shows and where each one opens
 export async function docsAt(statuses: string[]) {
-  const cols = { clientName: clients.name, clientSlug: clients.slug }
+  const cols = { clientName: clients.name, clientSlug: clients.slug }, hidden = await hiddenIds()
   const [rounds, reports] = await Promise.all([
     db.select({ id: strategyRounds.id, status: strategyRounds.status, round: strategyRounds.round, submittedBy: strategyRounds.submittedBy, submittedAt: strategyRounds.submittedAt, workflowId: strategyRounds.workflowId, workflowVersion: strategyRounds.workflowVersion, ...cols })
-      .from(strategyRounds).innerJoin(clients, eq(clients.id, strategyRounds.clientId)).where(inArray(strategyRounds.status, statuses)),
+      .from(strategyRounds).innerJoin(clients, eq(clients.id, strategyRounds.clientId)).where(and(inArray(strategyRounds.status, statuses), notHidden(strategyRounds.clientId, hidden))),
     db.select({ id: seoReports.id, status: seoReports.status, month: seoReports.month, submittedBy: seoReports.submittedBy, submittedAt: seoReports.submittedAt, workflowId: seoReports.workflowId, workflowVersion: seoReports.workflowVersion, ...cols })
-      .from(seoReports).innerJoin(clients, eq(clients.id, seoReports.clientId)).where(inArray(seoReports.status, statuses)),
+      .from(seoReports).innerJoin(clients, eq(clients.id, seoReports.clientId)).where(and(inArray(seoReports.status, statuses), notHidden(seoReports.clientId, hidden))),
   ])
   return [
     ...rounds.map((r) => ({ ...r, subject: 'strategy' as const, name: r.round > 1 ? `Strategy, version ${r.round}` : 'Strategy', href: `/seo/clients/${r.clientSlug}/strategy` })),

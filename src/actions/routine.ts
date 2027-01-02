@@ -26,8 +26,10 @@ export async function runClaude(fd: FormData) {
   let client: { id: string; name: string; slug: string } | null = null
   if (pick) {
     if (!z.uuid().safeParse(pick).success) go('err', 'Pick a client.')
-    const c = await db.query.clients.findFirst({ where: eq(clients.id, pick), columns: { id: true, name: true, slug: true, active: true, contentTypes: true } })
-    if (!c?.active || !typesFor(c, 'seo').length) go('err', 'That client is archived or has no SEO deliverables.')
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, pick), columns: { id: true, name: true, slug: true, active: true, contentTypes: true, privateTo: true } })
+    if (!c || (c.privateTo && c.privateTo !== me.id)) go('err', 'That client wasn’t found.')
+    if (!c!.active) go('err', `${c!.name} is paused or lost, so Claude doesn’t write for them.`)
+    if (!typesFor(c!, 'seo').length) go('err', 'That client has no SEO deliverables.')
     client = { id: c!.id, name: c!.name, slug: c!.slug }
   }
 

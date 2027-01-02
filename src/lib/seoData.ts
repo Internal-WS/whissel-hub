@@ -5,6 +5,8 @@ import { notFound } from 'next/navigation'
 import { db } from '@/db'
 import { clients, contentItems, pipelineDeals, users } from '@/db/schema'
 import { HUB_KINDS, typesFor, type Hub } from './seo'
+import { getMe } from './perm'
+import { hiddenIds, notHidden, seesClient } from './hidden'
 
 // the columns lists and calendars need (not the article text)
 export const ITEM_COLS = {
@@ -17,7 +19,7 @@ export const ITEM_COLS = {
 // active clients of a hub (those with its deliverable types), leaving out clients still onboarding
 export async function seoClients({ includeOnboarding = false, hub = 'seo' as Hub } = {}) {
   const [list, onboarding] = await Promise.all([
-    db.select().from(clients).where(eq(clients.active, true)).orderBy(clients.name),
+    db.select().from(clients).where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()))).orderBy(clients.name),
     db.select({ id: pipelineDeals.clientId }).from(pipelineDeals).where(and(eq(pipelineDeals.stage, 'onboarding'), isNotNull(pipelineDeals.clientId))),
   ])
   const ob = new Set(onboarding.map((o) => o.id))
@@ -27,7 +29,7 @@ export async function seoClients({ includeOnboarding = false, hub = 'seo' as Hub
 
 export async function seoClient(slug: string) {
   const c = await db.query.clients.findFirst({ where: eq(clients.slug, slug) })
-  if (!c) notFound()
+  if (!c || !seesClient(c, (await getMe())?.id)) notFound()
   return c
 }
 
@@ -46,7 +48,7 @@ export async function team() {
 export async function queue(statuses: string[], hub: Hub = 'seo') {
   return db.select({ ...ITEM_COLS, clientName: clients.name, clientSlug: clients.slug, logoUrl: clients.logoUrl, website: clients.website, contentTypes: clients.contentTypes })
     .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(inArray(contentItems.status, statuses), inArray(contentItems.kind, HUB_KINDS[hub])))
+    .where(and(inArray(contentItems.status, statuses), inArray(contentItems.kind, HUB_KINDS[hub]), notHidden(contentItems.clientId, await hiddenIds())))
     .orderBy(clients.name, contentItems.period, sql`${contentItems.publishDate} nulls last`, contentItems.slot, contentItems.updatedAt)
 }
 export type QueueRow = Awaited<ReturnType<typeof queue>>[number]

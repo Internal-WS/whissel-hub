@@ -28,14 +28,17 @@ function readTypes(fd: FormData): ContentType[] {
 }
 
 export async function createClient(fd: FormData) {
-  await requireSuperAdmin()
+  const me = await requireSuperAdmin()
   const name = String(fd.get('name') || '').trim(), slug = String(fd.get('slug') || '').trim().toLowerCase(), deal = String(fd.get('deal') || '')
   const back = `/agency/clients/new${deal ? `?deal=${deal}` : ''}`
   if (!name) fail(back, 'Give the client a name.')
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(back, 'The web address name can only use lowercase letters, numbers and dashes.')
   if (await db.query.clients.findFirst({ where: eq(clients.slug, slug) })) fail(back, 'Another client already uses that web address name.')
   const types = readTypes(fd)
-  const [c] = await db.insert(clients).values({ name, slug, website: cleanUrl(String(fd.get('website') || '')), contentTypes: types }).returning()
+  const test = fd.get('test') === 'on'
+  const [c] = await db.insert(clients).values({ name, slug, website: cleanUrl(String(fd.get('website') || '')), contentTypes: types, privateTo: test ? me.id : null }).returning()
+  // a test client skips onboarding and the pipeline, so it's ready to use straight away
+  if (test) { await audit(me, 'client.test', null, { client: slug, private: true }); done(base(slug), 'Test client added: only you can see it') }
   const services = [types.some((t) => !isMkt(t.kind)) && 'seo', types.some((t) => isMkt(t.kind)) && 'marketing'].filter(Boolean) as string[]
   if (deal && z.uuid().safeParse(deal).success) await db.update(pipelineDeals).set({ clientId: c.id, services, updatedAt: new Date() }).where(eq(pipelineDeals.id, deal))
   else await db.insert(pipelineDeals).values({ name, website: c.website, services, stage: 'onboarding', signedOn: today(), clientId: c.id })
@@ -43,13 +46,26 @@ export async function createClient(fd: FormData) {
 }
 
 export async function saveAccount(id: string, fd: FormData) {
-  await requireSuperAdmin()
+  const me = await requireSuperAdmin()
   const slug = await slugOf(id), name = String(fd.get('name') || '').trim(), logo = String(fd.get('logo') || '').trim()
   if (!name) fail(`${base(slug)}/settings`, 'Give the client a name.')
   if (logo && !/^https:\/\/\S+$/.test(logo)) fail(`${base(slug)}/settings`, 'The logo needs to be an https:// image address.')
-  const active = fd.get('active') !== '0'
-  await db.update(clients).set({ name, website: cleanUrl(String(fd.get('website') || '')), logoUrl: logo || null, active }).where(eq(clients.id, id))
-  done(active ? `${base(slug)}/settings` : '/agency', active ? 'Account saved' : 'Client set to not active: hidden from the hub')
+  const was = await db.query.clients.findFirst({ where: eq(clients.id, id), columns: { state: true, privateTo: true } })
+  if (!was) fail('/agency', 'That client wasn’t found.')
+  const raw = String(fd.get('state') || 'active'), state = (['active', 'paused', 'lost'] as const).find((s) => s === raw) ?? 'active'
+  const test = fd.get('test') === 'on', privateTo = test ? (was!.privateTo ?? me.id) : null
+  await db.update(clients).set({
+    name, website: cleanUrl(String(fd.get('website') || '')), logoUrl: logo || null, active: state === 'active', state, privateTo,
+    ...(state !== was!.state ? { stateChangedAt: new Date() } : {}),
+  }).where(eq(clients.id, id))
+  if (state !== was!.state) {
+    await audit(me, 'client.state', null, { client: slug, from: was!.state, to: state })
+    // the sales pipeline follows: lost there too, and back to active when they return
+    if (state === 'lost') await db.update(pipelineDeals).set({ stage: 'lost', updatedAt: new Date() }).where(eq(pipelineDeals.clientId, id))
+    else if (was!.state === 'lost') await db.update(pipelineDeals).set({ stage: 'active', updatedAt: new Date() }).where(and(eq(pipelineDeals.clientId, id), eq(pipelineDeals.stage, 'lost')))
+  }
+  if (!!was!.privateTo !== test) await audit(me, 'client.test', null, { client: slug, private: test })
+  done(`${base(slug)}/settings`, state === 'active' ? 'Account saved' : `Client ${state}: off the main pages, and the AI stops writing for them`)
 }
 
 export async function saveSettings(id: string, fd: FormData) {

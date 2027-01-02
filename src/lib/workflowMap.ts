@@ -62,7 +62,7 @@ export const WORKFLOW_MAP: MapRow[] = [
       { col: 3, kind: 'hub', planned: true, title: 'Planned · DataForSEO', text: 'Search volume and keyword research on the Plan page' },
       { col: 4, kind: 'ai', title: 'Cannibalization check', text: 'The AI writer checks the client’s other pages first and flags clashes back to Planned' },
       { col: 5, kind: 'qa', title: 'Sign off', text: 'The final send-off: My work → Send to writing (or the plan) ticks Planned keywords to Ready to write' },
-      { col: 9, kind: 'hub', title: 'Ready to write', text: 'Signed-off keywords join the AI queue on Automations' },
+      { col: 9, kind: 'hub', title: 'Ready to write', text: 'Signed-off keywords join the AI queue on Automations; paused or lost clients’ keywords wait there unwritten' },
     ],
   },
   {

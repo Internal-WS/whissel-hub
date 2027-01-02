@@ -26,6 +26,7 @@ import { ItemFields } from '@/components/ItemFields'
 import { Submit } from '@/components/Buttons'
 import { aiReady, itemText, lastAiReview, reviewHash } from '@/lib/aiReview'
 import { updateItem, deleteItem, addComment, addNote, aiCheckAction, moveAction, submitAction, reviewAction, marketingQaAction, recordClientDecision, undoAction, setLiveUrl } from '@/actions/work'
+import { seesClient } from '@/lib/hidden'
 
 export type ItemSP = { tab?: string; run?: string; c?: string; m?: string }
 
@@ -37,7 +38,7 @@ export async function ItemPage({ id, sp }: { id: string; sp: ItemSP }) {
   const me = await requireAgency()
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   const [row] = await db.select({ i: contentItems, c: clients }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId)).where(eq(contentItems.id, id))
-  if (!row) notFound()
+  if (!row || !seesClient(row.c, me.id)) notFound()
   const { i, c } = row
   // what this person may do here, from their page access (src/lib/access.ts); the actions check the same
   const rights = itemRights(me, i.kind, i.status)

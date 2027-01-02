@@ -25,6 +25,7 @@ import { strategyToPlan } from '@/lib/docflow'
 import { strategyKeywords } from '@/lib/strategyKeywords'
 import { PickCount } from '@/components/PickCount'
 import { MyTasks } from '@/views/Tasks'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 // My work: everything waiting on the signed-in person, across clients, each part shown only with the page access it needs:
 // images needed (the AI's drafts waiting for a photo), fixes (work QA or the client sent back, and drafts stuck for anything else), QA steps they own (deliverables,
@@ -58,7 +59,7 @@ export default async function MyWork({ searchParams }: { searchParams: Promise<{
     content: sql<string>`left(coalesce(${contentItems.content}, ''), 1)`, h1: contentItems.h1, metaTitle: contentItems.metaTitle, metaDescription: contentItems.metaDescription, urlSlug: contentItems.urlSlug, liveUrl: contentItems.liveUrl,
     clientName: clients.name, contentTypes: clients.contentTypes,
   }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), eq(contentItems.status, 'drafting')))
+    .where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()), eq(contentItems.status, 'drafting')))
     .orderBy(contentItems.period, clients.name)).filter((r) => itemRights(me, r.kind, r.status).edit) : []
   const photos = new Map((drafts.length ? await db.select({ itemId: contentImages.itemId, n: count() }).from(contentImages).where(inArray(contentImages.itemId, drafts.map((r) => r.id))).groupBy(contentImages.itemId) : []).map((x) => [x.itemId, x.n]))
   const needs = (r: (typeof drafts)[number]) => [...(photos.get(r.id) || r.kind === 'refresh' ? [] : ['a photo']), ...missingForQa(r)]
@@ -66,7 +67,7 @@ export default async function MyWork({ searchParams }: { searchParams: Promise<{
   // the deliverables in some statuses that also meet a condition, as QA-page rows (active clients only)
   const pick = async (statuses: string[], ...where: (SQL | undefined)[]) => {
     const ids = new Set((await db.select({ id: contentItems.id }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-      .where(and(eq(clients.active, true), inArray(contentItems.status, statuses), ...where))).map((r) => r.id))
+      .where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()), inArray(contentItems.status, statuses), ...where))).map((r) => r.id))
     return ids.size ? (await queue(statuses)).filter((r) => ids.has(r.id)) : []
   }
 

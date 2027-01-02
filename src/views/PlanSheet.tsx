@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
 import { db } from '@/db'
 import { clients } from '@/db/schema'
@@ -11,6 +11,7 @@ import { PageHead } from '@/components/PageHead'
 import { AutoSubmit } from '@/components/Buttons'
 import { MonthSheet } from '@/views/MonthSheet'
 import { PlanBoard } from '@/views/PlanBoard'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 // Plan (SEO header): pick a client, a tab per deliverable type, and the same month view as the client's type tabs
 // (src/views/MonthSheet.tsx). Content calendar: Edit or Sign off.
@@ -18,7 +19,7 @@ export async function PlanSheet({ sp }: { sp: { c?: string; t?: string; q?: stri
   const me = await requirePage('calendar')
   if (!can(me, 'calendar', 'edit') && !can(me, 'calendar', 'signoff')) redirect(withFlash(homeFor(me), 'err', 'You don’t have access to that page. A super admin can change that.'))
   const list = (await db.select({ id: clients.id, name: clients.name, slug: clients.slug, contentTypes: clients.contentTypes })
-    .from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name)))
+    .from(clients).where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()))).orderBy(asc(clients.name)))
     .filter((c) => typesFor(c, 'seo').length)
   const c = list.find((x) => x.slug === sp.c)
   const types = c ? typesFor(c, 'seo') : []

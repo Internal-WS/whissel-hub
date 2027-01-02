@@ -1,3 +1,4 @@
+import { seesClient } from '@/lib/hidden'
 import { desc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, leads } from '@/db/schema'
@@ -10,7 +11,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ slug: stri
   if (!can(me, 'marketing')) return new Response('Not allowed', { status: 403 })
   const { slug } = await params
   const c = await db.query.clients.findFirst({ where: eq(clients.slug, slug) })
-  if (!c) return new Response('Not found', { status: 404 })
+  if (!c || !seesClient(c, me?.id)) return new Response('Not found', { status: 404 })
   const rows = await db.select().from(leads).where(eq(leads.clientId, c.id)).orderBy(desc(leads.receivedAt))
   const extra = [...new Set(rows.flatMap((l) => Object.keys(l.fields)))]
   // a cell can't start with = + - @ (spreadsheets would run it as a formula)

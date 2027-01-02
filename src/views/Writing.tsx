@@ -11,6 +11,7 @@ import { MonthStep, StatusPill } from '@/components/seo'
 import { CopyText } from '@/components/CopyText'
 import { writerOn } from '@/lib/writerEnv'
 import { writingPrompt } from '@/lib/writingPrompt'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 // Content writing: the month's keywords that are Ready to write (sent from the Plan page; the connector's queue too). While
 // the Claude API writer is on (AI_WRITER=on) those are its own (src/lib/aiWriter.ts) and only the ones it couldn't write
@@ -39,11 +40,11 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
     body: contentItems.body, h1: contentItems.h1, metaTitle: contentItems.metaTitle, metaDescription: contentItems.metaDescription, urlSlug: contentItems.urlSlug,
   }
   const rows: Row[] = await db.select(cols).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), eq(contentItems.period, m), inArray(contentItems.kind, KINDS), inArray(contentItems.status, ['ready', 'drafting'])))
+    .where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()), eq(contentItems.period, m), inArray(contentItems.kind, KINDS), inArray(contentItems.status, ['ready', 'drafting'])))
     .orderBy(clients.name, contentItems.kind, contentItems.keyword)
   // sent back by QA or the client, in any month: these come first
   const fixes: Row[] = await db.select(cols).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), inArray(contentItems.kind, KINDS), inArray(contentItems.status, FIXES)))
+    .where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()), inArray(contentItems.kind, KINDS), inArray(contentItems.status, FIXES)))
     .orderBy(contentItems.updatedAt)
 
   // drafts at Writing with an article: what's still missing before QA1 (a photo, the H1, metas…), and who wrote the last change
@@ -148,7 +149,7 @@ export async function WritingView({ sp }: { sp: { m?: string; c?: string; i?: st
       id: contentItems.id, kind: contentItems.kind, status: contentItems.status, keyword: contentItems.keyword, title: contentItems.title, intent: contentItems.intent,
       aiStatus: contentItems.aiStatus, client: clients.name, slug: clients.slug, contentTypes: clients.contentTypes,
     }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-      .where(and(eq(clients.active, true), eq(contentItems.period, m), inArray(contentItems.kind, KINDS)))
+      .where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()), eq(contentItems.period, m), inArray(contentItems.kind, KINDS)))
       .orderBy(clients.name, contentItems.kind, contentItems.keyword)
     const byClient = [...new Map(items.map((r) => [r.slug, r.client])).entries()].map(([slug, client]) => ({ slug, client, rows: items.filter((r) => r.slug === slug) }))
     const writing = (r: (typeof items)[number]) => r.status === 'ready' ? (r.aiStatus === 'writing' ? <span className="pill pill-orange">Claude is writing it</span> : r.aiStatus === 'failed' ? <span className="pill pill-red">Claude couldn’t write it</span> : <span className="sm">Waiting to be written</span>)

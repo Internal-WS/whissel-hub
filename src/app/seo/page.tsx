@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
-import { contentItems } from '@/db/schema'
+import { clients as clientsT, contentItems } from '@/db/schema'
+import { InactiveClients } from '@/components/InactiveClients'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 import { seoClients } from '@/lib/seoData'
 import { shortUrl, SEO_KINDS } from '@/lib/format'
 import { DRAFT, LIVE, REVIEW, SCHEDULED, addMonths, seoTypes, thisMonth, toPeriod, mParam } from '@/lib/seo'
@@ -32,6 +34,8 @@ export default async function SeoDashboard({ searchParams }: { searchParams: Pro
     seoClients(),
     view !== 'deliverables' ? [] : db.select({ clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status }).from(contentItems).where(and(eq(contentItems.period, m), inArray(contentItems.kind, SEO_KINDS))),
   ])
+  // paused and lost SEO clients, folded under the cards so they can still be found
+  const off = view !== 'deliverables' ? [] : (await db.select().from(clientsT).where(and(eq(clientsT.active, false), notHidden(clientsT.id, await hiddenIds()))).orderBy(clientsT.name)).filter((c) => seoTypes(c).length)
   const per = resolvePeriod(sp.p, sp.m)
   // clients with less than three months of keywords left to write (planned and not started, plus strategy topics not planned)
   const short = analytics ? [] : (await keywordRunway(clients)).filter((r) => r.months != null && r.months < RUNWAY_WARN_MONTHS).sort((a, b) => a.months! - b.months!)
@@ -114,6 +118,7 @@ export default async function SeoDashboard({ searchParams }: { searchParams: Pro
         </div>
       ) : <p className="panel text-center text-muted">No SEO clients yet. Give a client SEO deliverables in the Agency Hub (Settings).</p>}
       <BarLegend />
+      <InactiveClients list={off} href={(slug) => `/seo/clients/${slug}`} hint="Off the main pages, and the AI doesn’t write for them. Their pages still open." />
     </>
   )
 }

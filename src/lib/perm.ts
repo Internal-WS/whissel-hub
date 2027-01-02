@@ -117,5 +117,7 @@ export async function requireClientAccess(slug: string) {
   const client = await db.query.clients.findFirst({ where: eq(clients.slug, slug) })
   if (!client) notFound()
   if (!me.agencyRole && !me.memberships.some((m) => m.clientId === client.id)) notFound()
+  // a test client kept private to someone else (client logins on it still see their portal)
+  if (me.agencyRole && client.privateTo && client.privateTo !== me.id) notFound()
   return { me, client }
 }

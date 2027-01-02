@@ -216,6 +216,16 @@ Hosted on a Contabo VPS (Caddy + systemd), deployed with `git pull` on the serve
   `requireSuperAdminPage()`) itself, the actions behind them `requireSuperAdmin()`, the team side of `saveQuestionnaire`
   too, and `hubLinks` never sends anyone else there. Links into it from the SEO and Marketing hubs and the portal show
   only for super admins. The Clients, Analytics and Client onboarding page-access rows still gate the SEO hub's own pages.
+- **Test clients** (`clients.private_to`, migration 0030): a client ticked "Test client: only I can see it" (Agency Hub, new
+  client or Settings) is seen only by that person: every list, queue, dashboard, client page and deliverable page, the
+  portal switcher and the connector leave it out for everyone else (`src/lib/hidden.ts`: `hiddenIds`, `notHidden`,
+  `seesClient`; `seoClients`, `seoClient`, `queue`, `clientOverview`, `docsAt` and `requireClientAccess` do it for most
+  pages). A new cross-client list must use them too. A test client skips onboarding and the pipeline.
+- **Paused and lost clients** (`clients.state`, migration 0030; `active` stays false for both, so every list keeps
+  reading it): off the main pages and the nightly pull, and nothing is written for them: the API writer only claims
+  keywords of active clients (they wait in the queue), Run Claude now refuses them, `list_queue` leaves them out and
+  `save_draft` refuses them. Their pages still open, listed under **Paused and lost clients** on the Agency Hub and the
+  SEO Dashboard (Deliverables). Lost also moves the pipeline deal to Lost. Set in the client's Settings, logged in `audit_log`.
 - **Only super admins see and change tasks** (the task board, task pages, and the task panel on client
   pages): pages use `requireSuperAdminPage`, task actions `requireSuperAdmin`.
 - **"View as" is super admins only and view-only** (`src/lib/viewAs.ts`, switch in `src/components/ViewAs.tsx`): `getMe`

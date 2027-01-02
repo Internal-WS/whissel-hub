@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { tasks, clients, contentItems } from '@/db/schema'
 import { requireSuperAdminPage } from '@/lib/perm'
@@ -10,6 +10,7 @@ import { TaskForm } from '@/components/TaskForm'
 import { DueChip } from '@/components/Due'
 import { AutoSubmit, Submit } from '@/components/Buttons'
 import { createTask, moveTask } from '@/actions/work'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 const COLS = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']] as const
 
@@ -17,7 +18,7 @@ const COLS = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']] as const
 export async function TaskBoard({ base, sp }: { base: string; sp: { who?: string; c?: string; new?: string; item?: string } }) {
   const me = await requireSuperAdminPage()
   const who = sp.who || 'mine', cslug = sp.c || ''
-  const [people, cl, all] = await Promise.all([team(), db.select({ id: clients.id, slug: clients.slug, name: clients.name }).from(clients).where(eq(clients.active, true)).orderBy(clients.name), db.select().from(tasks).orderBy(asc(tasks.createdAt))])
+  const [people, cl, all] = await Promise.all([team(), db.select({ id: clients.id, slug: clients.slug, name: clients.name }).from(clients).where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()))).orderBy(clients.name), db.select().from(tasks).orderBy(asc(tasks.createdAt))])
   const client = cl.find((c) => c.slug === cslug)
   const item = sp.item && /^[0-9a-f-]{36}$/i.test(sp.item) ? (await db.select().from(contentItems).where(eq(contentItems.id, sp.item)))[0] : null
   const list = all.filter((t) => (who === 'all' ? true : who === 'none' ? !t.assigneeId : t.assigneeId === (who === 'mine' ? me.id : who)) && (!client || t.clientId === client.id))

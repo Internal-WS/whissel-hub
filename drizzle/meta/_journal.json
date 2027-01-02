@@ -211,6 +211,13 @@
       "when": 1798751212949,
       "tag": "0029_blue_the_fury",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798875421647,
+      "tag": "0030_client_state",
+      "breakpoints": true
     }
   ]
 }

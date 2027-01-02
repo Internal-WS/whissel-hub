@@ -30,7 +30,7 @@ export default async function SeoClientLayout({ children, params }: { children: 
         <div className="flex items-center gap-4">
           <ClientLogo client={client} size={64} />
           <div>
-            <h1 className="m-0">{client.name}</h1>
+            <h1 className="m-0">{client.name}{client.state !== 'active' && <span className="pill ml-3 align-middle font-sans text-sm">{client.state === 'lost' ? 'Lost' : 'Paused'}</span>}{client.privateTo && <span className="pill pill-orange ml-3 align-middle font-sans text-sm" title="Only you can see this client">Test</span>}</h1>
             {client.website && <a href={client.website} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-block text-sm text-orange-soft">{shortUrl(client.website)} ↗</a>}
           </div>
         </div>
@@ -48,6 +48,7 @@ export default async function SeoClientLayout({ children, params }: { children: 
         can(me, 'strategy') && { href: `${base}/strategy`, label: <>Strategy{open?.n ? <span className="pill pill-orange ml-1.5 px-1.5 py-0" title="Open client comments">{open.n}</span> : null}</> },
         can(me, 'reports') && { href: `${base}/reports`, label: 'Reports', also: [`${base}/reports`] },
       ] as (Tab | false)[]).filter((x): x is Tab => !!x)} />
+      {client.state !== 'active' && <p className="panel mb-4 text-muted">{client.name} is {client.state === 'lost' ? 'lost' : 'paused'}: off the main pages, and the AI doesn’t write for them. Their keywords wait in the queue until they’re active again.{isSuperAdmin(me) && <> <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Change in Settings</Link></>}</p>}
       {!allTypes.length && <p className="panel mb-4 text-muted">{client.name} has no SEO deliverables set. {isSuperAdmin(me) && <Link href={`/agency/clients/${slug}/settings`} className="text-orange-soft">Choose them in Settings</Link>}</p>}
       <SubNav base={base} groups={[
         [{ href: `${base}/deliverables`, label: 'All content' }],

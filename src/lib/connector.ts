@@ -25,6 +25,7 @@ import { writingPrompt, type PromptItem } from './writingPrompt'
 import { teamStrategy } from './docflow'
 import { ImageError, cleanFileName, libraryTagId, libraryUrl, saveLibraryFile, sha256 } from './library'
 import { archiveLibraryImage } from './imageMatch'
+import { hiddenIdsFor, notHidden, seesClient } from './hidden'
 import { LinkError, directUrl, downloadImage as download, imageProblem, type DownloadOptions } from './remoteImage'
 
 class Refused extends Error {}
@@ -83,7 +84,8 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
   async function clientBy(ref: string): Promise<ClientRow> {
     const r = ref.trim().toLowerCase()
     if (!r) no('Say which client (its slug or name).')
-    const all = await db.select({ id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes }).from(clients).where(eq(clients.active, true))
+    const all = (await db.select({ id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes, privateTo: clients.privateTo }).from(clients).where(eq(clients.active, true)))
+      .filter((c) => seesClient(c, me.id))
     const exact = all.find((c) => c.slug.toLowerCase() === r || c.name.toLowerCase() === r)
     if (exact) return exact
     const some = all.filter((c) => c.name.toLowerCase().includes(r) || c.slug.toLowerCase().includes(r))
@@ -107,9 +109,9 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
   // a deliverable this person can open (one they can't is "not found", as in the hub)
   async function item(itemId: string) {
     if (!z.uuid().safeParse(itemId).success) no('That isn’t a deliverable id. list_deliverables gives each one’s id.')
-    const [row] = await db.select({ it: contentItems, client: { id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes } })
+    const [row] = await db.select({ it: contentItems, client: { id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes, active: clients.active, privateTo: clients.privateTo } })
       .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId)).where(eq(contentItems.id, itemId)).limit(1)
-    if (!row || !SEO_KINDS.includes(row.it.kind) || !itemRights(me, row.it.kind, row.it.status).open) no('No deliverable has that id.')
+    if (!row || !seesClient(row.client, me.id) || !SEO_KINDS.includes(row.it.kind) || !itemRights(me, row.it.kind, row.it.status).open) no('No deliverable has that id.')
     return { ...row, rights: itemRights(me, row.it.kind, row.it.status) }
   }
   const editNeed = (kind: string) => `${pageLabel(itemPage(kind))}: Edit`
@@ -124,7 +126,8 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     needs('view')
     if (!SEES_WORK.some((p) => can(me, p))) no('Your page access doesn’t include any client work yet. A super admin can change it.')
     const s = search?.trim().toLowerCase()
-    const rows = await db.select({ id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes }).from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name))
+    const rows = (await db.select({ id: clients.id, slug: clients.slug, name: clients.name, website: clients.website, contentTypes: clients.contentTypes, privateTo: clients.privateTo }).from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name)))
+      .filter((c) => seesClient(c, me.id))
     return {
       signed_in_as: personName(me), connector: can(me, 'connector', 'edit') ? 'read and save' : 'read only',
       clients: rows.filter((c) => !s || c.name.toLowerCase().includes(s) || c.slug.includes(s)).map((c) => ({
@@ -181,6 +184,8 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     needs('view')
     // Ready to write, and not being written by the Claude API writer right now
     const where: SQL[] = [eq(contentItems.status, 'ready'), sql`coalesce(${contentItems.aiStatus}, '') <> 'writing'`, inArray(contentItems.kind, WRITER_KINDS), eq(clients.active, true)]
+    const hidden = await hiddenIdsFor(me.id)
+    if (hidden.length) where.push(notHidden(contentItems.clientId, hidden)!)
     if (a.client) where.push(eq(contentItems.clientId, (await clientBy(a.client)).id))
     const rows = (await db.select({
       it: { id: contentItems.id, kind: contentItems.kind, status: contentItems.status, period: contentItems.period, keyword: contentItems.keyword, title: contentItems.title,
@@ -368,6 +373,7 @@ export function hubServer(me: Me, app: string, opts: { download?: DownloadOption
     const { it, client, rights } = await item(a.id)
     if (!rights.edit) no(`Changing a ${typeName(client, it.kind).toLowerCase()} deliverable needs ${editNeed(it.kind)}. A super admin can change your Page access.`)
     if (!SUBMIT_FROM.includes(it.status)) no(`It’s at ${statusLabel(it.status, it.kind)} now, so it can only be changed in the hub (QA can send it back to the writer).`)
+    if (!client.active) no(`${client.name} is paused or lost, so nothing is written for them until a super admin sets them back to Active.`)
     const gbp = it.kind === 'gbp'
     if (gbp && [a.article_markdown, a.h1, a.meta_title, a.meta_description, a.url_slug, a.title, a.keyword].some((v) => v !== undefined)) no('GBP posts have post_copy, button and category, not an article.')
     if (!gbp && (a.post_copy !== undefined || a.button !== undefined)) no('post_copy and button are only for GBP posts.')

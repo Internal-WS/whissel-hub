@@ -48,6 +48,8 @@ export const auditLog = pgTable('audit_log', {
 // ───────────────────────────────────────────── clients
 export type ContentType = { kind: string; target?: number; label?: string }
 
+export const clientState = pgEnum('client_state', ['active', 'paused', 'lost'])
+
 export const clients = pgTable('clients', {
   id: uuid('id').primaryKey().defaultRandom(),
   slug: text('slug').notNull().unique(),
@@ -55,6 +57,11 @@ export const clients = pgTable('clients', {
   website: text('website'),
   logoUrl: text('logo_url'),
   active: boolean('active').notNull().default(true),
+  // why a client isn't active: paused (may come back) or lost; `active` stays the switch every list reads
+  state: clientState('state').notNull().default('active'),
+  stateChangedAt: timestamp('state_changed_at', { withTimezone: true }),
+  // a test client only this person sees (left out of every list, queue and page for everyone else)
+  privateTo: text('private_to').references(() => users.id, { onDelete: 'set null' }),
   // deliverable types and monthly targets, both hubs: [{ kind: 'blog', target: 4 }, { kind: 'ad' }]
   contentTypes: jsonb('content_types').$type<ContentType[]>().notNull().default(sql`'[]'::jsonb`),
   seoClientApproval: boolean('seo_client_approval').notNull().default(true),

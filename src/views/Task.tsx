@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { tasks, clients, contentItems } from '@/db/schema'
 import { team } from '@/lib/seoData'
@@ -9,13 +9,14 @@ import { TaskForm } from '@/components/TaskForm'
 import { Submit } from '@/components/Buttons'
 import { updateTask, deleteTask } from '@/actions/work'
 import { requireSuperAdminPage } from '@/lib/perm'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 export async function TaskPage({ id, base }: { id: string; base: string }) {
   await requireSuperAdminPage()
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   const [t] = await db.select().from(tasks).where(eq(tasks.id, id))
   if (!t) notFound()
-  const [people, cl, [item]] = await Promise.all([team(), db.select({ id: clients.id, name: clients.name }).from(clients).where(eq(clients.active, true)).orderBy(clients.name),
+  const [people, cl, [item]] = await Promise.all([team(), db.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()))).orderBy(clients.name),
     t.itemId ? db.select().from(contentItems).where(eq(contentItems.id, t.itemId)) : Promise.resolve([])])
   const by = people.find((p) => p.id === t.createdBy)
   return (

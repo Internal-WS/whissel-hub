@@ -5,6 +5,7 @@ import { db } from '@/db'
 import { aiRuns, clients, contentItems, routineRuns, statusLog } from '@/db/schema'
 import { requireAgency, can } from '@/lib/perm'
 import { seoClients, team } from '@/lib/seoData'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 import { routineConfigured } from '@/lib/routine'
 import { runClaude } from '@/actions/routine'
 import { Submit } from '@/components/Buttons'
@@ -39,13 +40,13 @@ export default async function Automations({ searchParams }: { searchParams: Prom
   const who = (id: string | null) => personName(people.find((p) => p.id === id)) || ''
 
   // everything handed to the AI: waiting in the queue, being written, and what came back in the last 30 days
-  const since = new Date(Date.now() - 30 * 86400000)
+  const since = new Date(Date.now() - 30 * 86400000), hidden = await hiddenIds()
   const items = await db.select({
     id: contentItems.id, clientId: contentItems.clientId, kind: contentItems.kind, status: contentItems.status, keyword: contentItems.keyword, title: contentItems.title,
     period: contentItems.period, slot: contentItems.slot, aiStatus: contentItems.aiStatus, aiNote: contentItems.aiNote, approvedAt: contentItems.approvedAt, approvedBy: contentItems.approvedBy,
     client: clients.name, slug: clients.slug, logoUrl: clients.logoUrl, website: clients.website, contentTypes: clients.contentTypes,
   }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), inArray(contentItems.kind, WRITER_KINDS), or(
+    .where(and(eq(clients.active, true), notHidden(clients.id, hidden), inArray(contentItems.kind, WRITER_KINDS), or(
       and(inArray(contentItems.status, WRITER_FROM), or(isNull(contentItems.aiStatus), inArray(contentItems.aiStatus, ['queued', 'writing', 'failed']))),
       inArray(contentItems.aiStatus, ['writing', 'flagged', 'failed']),
       and(eq(contentItems.aiStatus, 'written'), gte(contentItems.approvedAt, since)),
@@ -73,7 +74,7 @@ export default async function Automations({ searchParams }: { searchParams: Prom
   const today = torontoDay()
   const pub = can(me, 'publishing') ? await db.select({ id: contentItems.id, kind: contentItems.kind, status: contentItems.status, publishDate: contentItems.publishDate, liveUrl: contentItems.liveUrl })
     .from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), inArray(contentItems.status, ['approved', 'scheduled']))) : []
+    .where(and(eq(clients.active, true), notHidden(clients.id, hidden), inArray(contentItems.status, ['approved', 'scheduled']))) : []
   const noDate = pub.filter((r) => r.status === 'approved' && !r.publishDate).length
   const due = pub.filter((r) => r.status === 'approved' && r.publishDate && r.publishDate <= today).length
   const late = pub.filter((r) => r.status === 'scheduled' && r.publishDate && r.publishDate < today && r.kind !== 'gbp' && !r.liveUrl).length
@@ -84,7 +85,7 @@ export default async function Automations({ searchParams }: { searchParams: Prom
   // (src/lib/routine.ts). Content calendar: Sign off starts it; everyone here sees the last runs.
   const ready = routineConfigured()
   const waiting = await db.select({ clientId: contentItems.clientId, n: sql<number>`count(*)::int` }).from(contentItems).innerJoin(clients, eq(clients.id, contentItems.clientId))
-    .where(and(eq(clients.active, true), eq(contentItems.status, 'ready'), or(isNull(contentItems.aiStatus), sql`${contentItems.aiStatus} <> 'writing'`))).groupBy(contentItems.clientId)
+    .where(and(eq(clients.active, true), notHidden(clients.id, hidden), eq(contentItems.status, 'ready'), or(isNull(contentItems.aiStatus), sql`${contentItems.aiStatus} <> 'writing'`))).groupBy(contentItems.clientId)
   const waitingAll = waiting.reduce((n, w) => n + w.n, 0)
   const runClients = signs && ready ? (await seoClients()).clients.filter((c) => waiting.some((w) => w.clientId === c.id)) : []
   const fires = await db.select({ id: routineRuns.id, at: routineRuns.createdAt, byUser: routineRuns.byUser, max: routineRuns.max, url: routineRuns.sessionUrl, error: routineRuns.error, client: clients.name })

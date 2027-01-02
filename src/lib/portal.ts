@@ -2,12 +2,13 @@
 import 'server-only'
 import { cache } from 'react'
 import { notFound, redirect } from 'next/navigation'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { clients, onboardingSteps, pipelineDeals } from '@/db/schema'
 import { requireClientAccess, can, homeFor } from './perm'
 import { withFlash } from './flash'
 import { typesFor } from './seo'
+import { hiddenIds, notHidden } from './hidden'
 
 // clients only ever see work that has passed internal QA
 export const VISIBLE = ['client_review', 'changes_requested', 'approved', 'scheduled', 'published', 'optimized']
@@ -20,7 +21,7 @@ export const portalContext = cache(async (slug: string) => {
   const [deal, steps, accounts] = await Promise.all([
     db.query.pipelineDeals.findFirst({ where: eq(pipelineDeals.clientId, client.id) }),
     db.select().from(onboardingSteps).where(eq(onboardingSteps.clientId, client.id)).orderBy(asc(onboardingSteps.sort), asc(onboardingSteps.createdAt)),
-    me.agencyRole ? db.select({ slug: clients.slug, name: clients.name }).from(clients).where(eq(clients.active, true)).orderBy(clients.name) : Promise.resolve(me.memberships.map((m) => ({ slug: m.slug, name: m.name }))),
+    me.agencyRole ? db.select({ slug: clients.slug, name: clients.name }).from(clients).where(and(eq(clients.active, true), notHidden(clients.id, await hiddenIds()))).orderBy(clients.name) : Promise.resolve(me.memberships.map((m) => ({ slug: m.slug, name: m.name }))),
   ])
   const onboarding = deal?.stage === 'onboarding' ? steps : []
   // while the client is onboarding, the onboarding page is all they see until every step (theirs and ours) is done

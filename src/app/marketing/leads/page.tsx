@@ -10,15 +10,17 @@ import { ClientLogo } from '@/components/ClientLogo'
 import { LeadPill } from '@/components/LeadPill'
 import { RowLink } from '@/components/Buttons'
 import { requirePage } from '@/lib/perm'
+import { hiddenIds, notHidden } from '@/lib/hidden'
 
 // every client's leads by month for a year, the totals, and the latest leads
 export default async function LeadsOverview({ searchParams }: { searchParams: Promise<{ y?: string }> }) {
   await requirePage('marketing')
   const curY = +torontoDay().slice(0, 4), nowM = +torontoDay().slice(5, 7), y = Number((await searchParams).y) || curY
+  const hidden = await hiddenIds()
   const [list, grid, latest, [fresh], [guess]] = await Promise.all([
-    db.select().from(clients).where(eq(clients.active, true)).orderBy(clients.name),
+    db.select().from(clients).where(and(eq(clients.active, true), notHidden(clients.id, hidden))).orderBy(clients.name),
     leadsByMonth(y),
-    db.select({ l: leads, name: clients.name, slug: clients.slug }).from(leads).innerJoin(clients, eq(clients.id, leads.clientId)).where(ne(leads.status, 'spam')).orderBy(desc(leads.receivedAt)).limit(12),
+    db.select({ l: leads, name: clients.name, slug: clients.slug }).from(leads).innerJoin(clients, eq(clients.id, leads.clientId)).where(and(ne(leads.status, 'spam'), notHidden(leads.clientId, hidden))).orderBy(desc(leads.receivedAt)).limit(12),
     db.select({ n: count() }).from(leads).where(eq(leads.status, 'new')),
     db.select({ n: count() }).from(leads).where(and(eq(leads.status, 'new'), eq(leads.spamGuess, true))),
   ])
